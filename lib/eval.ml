@@ -37,6 +37,8 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
         (fun par -> eval par ~env rhs)
     in
     (match op with
+     | Eq -> Bool (Value.equal par lhs_v rhs_v)
+     | Neq -> Bool (not (Value.equal par lhs_v rhs_v))
      | Plus -> Value.plus par lhs_v rhs_v
      | Minus -> Value.minus par lhs_v rhs_v)
   | If { cond; then_; else_ } ->

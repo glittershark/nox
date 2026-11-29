@@ -49,6 +49,8 @@ and string_part = Types.string_part =
 and bindings = (attr_path * expr) iarray [@@deriving sexp_of]
 
 and bin_op = Types.bin_op =
+  | Eq
+  | Neq
   | Plus
   | Minus
 [@@deriving sexp_of]

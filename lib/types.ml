@@ -69,6 +69,8 @@ and string_part =
 and attrset = (attr_path * expr) iarray
 
 and bin_op =
+  | Eq
+  | Neq
   | Plus
   | Minus
 

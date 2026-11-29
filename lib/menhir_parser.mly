@@ -1,5 +1,5 @@
 %token EOF LPAR RPAR LCURLY RCURLY LSQUARE RSQUARE LET IN SEMI COLN NULL PLUS 
-%token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY WITH
+%token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY WITH EQEQ NEQ
 %token STRING_START STRING_END
 %token <string> STRING_PART
 %token <string> IDENT
@@ -7,6 +7,7 @@
 %token <float> FLOAT
 
 %left PLUS MINUS
+%nonassoc EQEQ NEQ
 
 %start <Types.expr> expr_eof
 
@@ -63,6 +64,10 @@ expr_if:
   ;
 
 expr_op:
+  | lhs=expr_op EQEQ rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Eq; rhs } } }
+  | lhs=expr_op NEQ rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Neq; rhs } } }
   | lhs=expr_op PLUS rhs=expr_op
     { { Ast.desc = Bin_op { lhs; op = Plus; rhs } } }
   | lhs=expr_op MINUS rhs=expr_op
