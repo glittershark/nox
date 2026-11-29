@@ -30,3 +30,32 @@ Attribute sets nest, and their values are arbitrary expressions:
 
   $ nox eval -expr 'let attrs = { x = 1; }; in attrs'
   { x = 1; }
+
+For -expr, paths are relative to the current directory:
+
+  $ nox eval -expr './foo'
+  $TESTCASE_ROOT/foo
+
+  $ nox eval -expr '../foo'
+  /workspace_root/foo
+
+unless they are absolute:
+
+  $ nox eval -expr '/foo/bar/baz'
+  /foo/bar/baz
+
+on the other hand, for -file, paths are relative to the directory containing the file:
+
+  $ mkdir -p dir
+
+  $ cat > dir/test-relative.nix <<EOF
+  > ./path/relative/to/dir
+  > EOF
+  $ nox eval -file dir/test-relative.nix
+  $TESTCASE_ROOT/dir/path/relative/to/dir
+
+  $ cat > dir/test-dotdot.nix <<EOF
+  > ../file
+  > EOF
+  $ nox eval -file dir/test-dotdot.nix
+  $TESTCASE_ROOT/file

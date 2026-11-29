@@ -28,7 +28,7 @@ let%expect_test "strings" =
      (length 4))
     |}];
   test s;
-  [%expect {| ((desc (Lit (String \)))) |}]
+  [%expect {| ((desc (String_lit (parts ((Lit \)))))) |}]
 ;;
 
 let%expect_test "attr select" =
@@ -162,15 +162,17 @@ let%expect_test "string interpolation" =
                       ((
                         desc (
                           String_lit (
-                            parts ((Lit in) (Interp ((desc (Lit (String ner))))))))))))))))
+                            parts (
+                              (Lit in)
+                              (Interp ((desc (String_lit (parts ((Lit ner))))))))))))))))))
                 (path ((Ident_attr a)))
                 (default ())))))
             (Lit " done"))))))
     |}];
   test {|"\${not} $$ $x \"q\""|};
-  [%expect {| ((desc (Lit (String "${not} $$ $x \"q\"")))) |}];
+  [%expect {| ((desc (String_lit (parts ((Lit "${not} $$ $x \"q\"")))))) |}];
   test {|""|};
-  [%expect {| ((desc (Lit (String "")))) |}];
+  [%expect {| ((desc (String_lit (parts ())))) |}];
   test
     {|"foo ${toString config.services.sshd.port} ${toString config.services.httpd.port} ${config.hostName}"|};
   [%expect
@@ -219,9 +221,11 @@ let%expect_test "string interpolation" =
 
 let%expect_test "with" =
   test {|with builtins; stuff|};
-  [%expect {| ((desc (With (attrs ((desc (Ident builtins)))) (body ((desc (Ident stuff))))))) |}];
+  [%expect
+    {| ((desc (With (attrs ((desc (Ident builtins)))) (body ((desc (Ident stuff))))))) |}];
   test {|with builtins; with other; more stuff|};
-  [%expect {|
+  [%expect
+    {|
     ((
       desc (
         With
@@ -265,5 +269,174 @@ let%expect_test "with" =
                 Apply
                 (func ((desc (Ident other))))
                 (args (((desc (Ident things))))))))))))))))
+    |}]
+;;
+
+let%expect_test "paths" =
+  test "./foo";
+  [%expect {| ((desc (Path_lit (parts ((Lit ./foo)))))) |}];
+  test "./foo/bar.nix";
+  [%expect {| ((desc (Path_lit (parts ((Lit ./foo/bar.nix)))))) |}];
+  test "../foo";
+  [%expect {| ((desc (Path_lit (parts ((Lit ../foo)))))) |}];
+  test "/etc/nixos";
+  [%expect {| ((desc (Path_lit (parts ((Lit /etc/nixos)))))) |}];
+  test "a/b";
+  [%expect {| ((desc (Path_lit (parts ((Lit a/b)))))) |}];
+  test "import ./lib.nix";
+  [%expect
+    {|
+    ((
+      desc (
+        Apply
+        (func ((desc (Ident import))))
+        (args (((desc (Path_lit (parts ((Lit ./lib.nix)))))))))))
+    |}];
+  test "./foo + ./bar";
+  [%expect
+    {|
+    ((
+      desc (
+        Bin_op
+        (lhs ((desc (Path_lit (parts ((Lit ./foo)))))))
+        (op Plus)
+        (rhs ((desc (Path_lit (parts ((Lit ./bar))))))))))
+    |}];
+  test "<nixpkgs>";
+  [%expect
+    {|
+    ((
+      desc (
+        Apply
+        (func ((desc (Ident __findFile))))
+        (args (((desc (Ident __nixPath))) ((desc (Lit (String nixpkgs)))))))))
+    |}];
+  test "<nixpkgs/lib>";
+  [%expect
+    {|
+    ((
+      desc (
+        Apply
+        (func ((desc (Ident __findFile))))
+        (args (((desc (Ident __nixPath))) ((desc (Lit (String nixpkgs/lib)))))))))
+    |}];
+  test "[ ./a /b ]";
+  [%expect
+    {|
+    ((
+      desc (
+        List (
+          ((desc (Path_lit (parts ((Lit ./a))))))
+          ((desc (Path_lit (parts ((Lit /b))))))))))
+    |}];
+  test "./foo/";
+  [%expect
+    {|
+    (* CR require-failed: test/test_parser.ml:5:2.
+       Do not 'X' this CR; instead make the required property true,
+       which will make the CR disappear.  For more information, see
+       [Expect_test_helpers_base.require]. *)
+    ("unexpectedly raised" (
+      "Line 1, characters 6-6:\nError: path has a trailing slash\n"))
+    |}]
+;;
+
+let%expect_test "path interpolation" =
+  test "./foo/${x}";
+  [%expect {| ((desc (Path_lit (parts ((Lit ./foo/) (Interp ((desc (Ident x))))))))) |}];
+  test "./${x}";
+  [%expect {| ((desc (Path_lit (parts ((Lit ./) (Interp ((desc (Ident x))))))))) |}];
+  test "/${x}";
+  [%expect {| ((desc (Path_lit (parts ((Lit /) (Interp ((desc (Ident x))))))))) |}];
+  test "foo/${x}";
+  [%expect {| ((desc (Path_lit (parts ((Lit foo/) (Interp ((desc (Ident x))))))))) |}];
+  test "./foo/bar/${x}.nix";
+  [%expect
+    {|
+    ((
+      desc (
+        Path_lit (parts ((Lit ./foo/bar/) (Interp ((desc (Ident x)))) (Lit .nix))))))
+    |}];
+  test "./foo${x}bar/baz";
+  [%expect
+    {|
+    ((
+      desc (
+        Path_lit (parts ((Lit ./foo) (Interp ((desc (Ident x)))) (Lit bar/baz))))))
+    |}];
+  test "./a/${x}/${y}.nix";
+  [%expect
+    {|
+    ((
+      desc (
+        Path_lit (
+          parts (
+            (Lit ./a/)
+            (Interp ((desc (Ident x))))
+            (Lit /)
+            (Interp ((desc (Ident y))))
+            (Lit .nix))))))
+    |}];
+  test "./${ {a = ./b/${c};}.a }/d";
+  [%expect
+    {|
+    ((
+      desc (
+        Path_lit (
+          parts (
+            (Lit ./)
+            (Interp ((
+              desc (
+                Select
+                (source ((
+                  desc (
+                    Attrset ((
+                      ((Ident_attr a))
+                      ((
+                        desc (
+                          Path_lit (
+                            parts ((Lit ./b/) (Interp ((desc (Ident c)))))))))))))))
+                (path ((Ident_attr a)))
+                (default ())))))
+            (Lit /d))))))
+    |}];
+  test "[ ./a/${x} ./b ]";
+  [%expect
+    {|
+    ((
+      desc (
+        List (
+          ((desc (Path_lit (parts ((Lit ./a/) (Interp ((desc (Ident x)))))))))
+          ((desc (Path_lit (parts ((Lit ./b))))))))))
+    |}];
+  test "import ./a/${x} { }";
+  [%expect
+    {|
+    ((
+      desc (
+        Apply
+        (func ((desc (Ident import))))
+        (args (
+          ((desc (Path_lit (parts ((Lit ./a/) (Interp ((desc (Ident x)))))))))
+          ((desc (Attrset ()))))))))
+    |}];
+  test "./foo/${x}+./bar";
+  [%expect
+    {|
+    ((
+      desc (
+        Path_lit (parts ((Lit ./foo/) (Interp ((desc (Ident x)))) (Lit +./bar))))))
+    |}];
+  test "let a = ./a; b = ./b/${x}; in a";
+  [%expect
+    {|
+    ((
+      desc (
+        Let
+        (bindings (
+          (((Ident_attr a)) ((desc (Path_lit (parts ((Lit ./a)))))))
+          (((Ident_attr b))
+           ((desc (Path_lit (parts ((Lit ./b/) (Interp ((desc (Ident x))))))))))))
+        (body ((desc (Ident a)))))))
     |}]
 ;;

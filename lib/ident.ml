@@ -3,6 +3,25 @@ include String
 
 let quickcheck_generator = (String.gen' [@mode portable]) Char.gen_print
 
+(* Identifiers that lex as keywords, and so must be quoted. *)
+let keywords =
+  String.Set.of_list
+    [ "assert"
+    ; "else"
+    ; "false"
+    ; "if"
+    ; "in"
+    ; "inherit"
+    ; "let"
+    ; "null"
+    ; "or"
+    ; "rec"
+    ; "then"
+    ; "true"
+    ; "with"
+    ]
+;;
+
 let to_string =
   let escape_string =
     String.Escaping.escape ~escapeworthy:[ '"'; '$'; '\\' ] ~escape_char:'\\'
@@ -10,6 +29,7 @@ let to_string =
   in
   fun s ->
     if String.is_empty s
+       || Core.Set.mem keywords s
        || not
             (Char.is_alpha (String.nget s 0)
              && String.for_all s ~f:(fun char ->

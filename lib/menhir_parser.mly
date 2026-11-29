@@ -4,6 +4,9 @@
 %token STRING_START STRING_END
 %token <string> STRING_PART
 %token <string> IDENT
+%token <string> PATH
+%token PATH_END
+%token <string> SEARCH_PATH
 %token <int> INT
 %token <float> FLOAT
 
@@ -17,19 +20,14 @@
 %{
 open! Core
 
-(* Merge adjacent literal parts; a string with no interpolations becomes
-   [`Literal s]. *)
-let string_parts (parts : Types.string_part list) =
+let merge_parts (parts : Types.string_part list) =
   let rec merge (acc : Types.string_part list) (parts : Types.string_part list) =
     match acc, parts with
     | _, [] -> List.rev acc
     | Lit l1 :: acc, Lit l2 :: parts -> merge (Lit (l1 ^ l2) :: acc) parts
     | _, part :: parts -> merge (part :: acc) parts
   in
-  match merge [] parts with
-  | [] -> `Literal ""
-  | [ Lit s ] -> `Literal s
-  | parts -> `Interpolated (Iarray.of_list parts)
+  merge [] parts
 %}
 
 
@@ -97,10 +95,21 @@ expr_select:
 expr_simple:
   | i=ident { { Ast.desc = Ident i } }
   | l=literal { { Ast.desc = Lit l } }
-  | s=string_lit
-    { match s with
-      | `Literal s -> { Ast.desc = Lit (String s) }
-      | `Interpolated parts -> { Ast.desc = String_lit { parts } } }
+  | parts=string_lit { { Ast.desc = String_lit { parts = Iarray.of_list parts } } }
+  | p=PATH parts=string_part* PATH_END
+    { { Ast.desc =
+          Path_lit { parts = Iarray.of_list (merge_parts (Lit p :: parts)) } } }
+  (* As in nix, <foo/bar> desugars to [__findFile __nixPath "foo/bar"] *)
+  | p=SEARCH_PATH
+    { { Ast.desc =
+          Apply
+            { func = { desc = Ident (Ident.of_string "__findFile") }
+            ; args =
+                Iarray.of_list
+                  [ { Ast.desc = Ident (Ident.of_string "__nixPath") }
+                  ; { desc = Lit (String p) }
+                  ]
+            } } }
   | LPAR e=expr RPAR { e }
   | LCURLY bindings=binding* RCURLY
     { { Ast.desc = Attrset (Iarray.of_list bindings) } }
@@ -110,16 +119,17 @@ expr_simple:
 
 attr:
   | i=ident { Ident_attr i }
-  | s=string_lit
-    { match s with
-      | `Literal s -> String_attr s
-      | `Interpolated _ ->
+  | parts=string_lit
+    { match (parts : Types.string_part list) with
+      | [] -> String_attr ""
+      | [ Lit s ] -> String_attr s
+      | _ ->
         (* TODO: dynamic attribute names *)
         failwith "Interpolated attribute names are not yet supported" }
   ;
 
 string_lit:
-  | STRING_START parts=string_part* STRING_END { string_parts parts }
+  | STRING_START parts=string_part* STRING_END { merge_parts parts }
   ;
 
 string_part:

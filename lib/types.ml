@@ -7,6 +7,7 @@ type value =
   | Integer of int
   | Float of float
   | String of string (* TODO: context *)
+  | Path of File_path.Absolute.t
   | Attrs of attrs
   | List of value iarray
   | Lambda of lambda
@@ -28,6 +29,7 @@ and expr_desc =
   | Lit of value
   | Ident of Ident.t
   | String_lit of { parts : string_part iarray }
+  | Path_lit of { parts : string_part iarray }
   | Bin_op of
       { lhs : expr
       ; op : bin_op

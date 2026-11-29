@@ -24,6 +24,7 @@ type t = Types.value =
   | Integer of int
   | Float of float
   | String of string (* TODO: context *)
+  | Path of File_path.Absolute.t
   | Attrs of Attrs.t
   | List of t iarray
   | Lambda of Lambda.t
@@ -31,6 +32,13 @@ type t = Types.value =
 [@@deriving sexp_of, quickcheck]
 
 val thunk : (Parallel.t @ local -> t) @ once portable -> t
+
+module (Round_trippable @@ nonportable) : sig @@ portable
+  type nonrec t = t [@@deriving sexp_of]
+
+  [%%rederive.nonportable: type nonrec t = t [@@deriving quickcheck ~generator ~shrinker]]
+end
+
 val plus : Parallel.t @ local -> t -> t -> t
 val minus : Parallel.t @ local -> t -> t -> t
 

@@ -1,10 +1,12 @@
 open! Core
 open Expect_test_helpers_core
 
-(* [Nox.eval] leaves thunks unforced, so force the way the CLI does before looking at the
-   result. *)
+let context =
+  Nox.Eval_context.create ~directory:(File_path.Absolute.of_string "/eval/directory")
+;;
+
 let eval expr =
-  Nox.eval Parallel.sequential expr |> Nox.Value.deep_force Parallel.sequential
+  Nox.eval ~context Parallel.sequential expr |> Nox.Value.deep_force Parallel.sequential
 ;;
 
 let check_evaluates_to expr ~expect =

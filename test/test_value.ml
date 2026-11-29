@@ -1,6 +1,10 @@
 open! Core
 open Expect_test_helpers_core
 
+let context =
+  Nox.Eval_context.create ~directory:(File_path.Absolute.of_string "/eval/directory")
+;;
+
 (* [Nox.Value.equal] takes its [Parallel.t] locally, so it can't be partially applied.
    Eta-expand it into a module that [require_equal] and friends can consume. *)
 module Value = struct
@@ -14,18 +18,22 @@ let%expect_test "weird ident printing" =
   test "$";
   [%expect {| "\$" |}];
   test "\\";
-  [%expect {| "\\" |}]
+  [%expect {| "\\" |}];
+  test "in";
+  [%expect {| "in" |}];
+  test "inx";
+  [%expect {| inx |}]
 ;;
 
 let%expect_test "Value.to_string round-trips with parse+eval" =
-  let%quick_test prop (value : Nox.Value.t) =
+  let%quick_test prop (value : Nox.Value.Round_trippable.t) =
     let string = Nox.Value.to_string Parallel.sequential value in
     let parsed =
       Or_error.try_with ~backtrace:true (fun () -> Nox.Parser.parse_string string)
       |> Or_error.tag_s_lazy ~tag:(lazy [%message (string : string)])
       |> ok_exn
     in
-    let round_tripped = Nox.eval Parallel.sequential parsed in
+    let round_tripped = Nox.eval ~context Parallel.sequential parsed in
     require_equal
       (module Value)
       value
@@ -146,8 +154,8 @@ let rec thunkify (value : Nox.Value.t) : Nox.Value.t =
     match value with
     | List l -> List (Iarray.map l ~f:thunkify)
     | Attrs { attrs } -> Attrs { attrs = Map.map attrs ~f:thunkify }
-    | (Null | Bool _ | Integer _ | Float _ | String _ | Lambda _ | Thunk _) as value ->
-      value
+    | (Null | Bool _ | Integer _ | Float _ | String _ | Path _ | Lambda _ | Thunk _) as
+      value -> value
   in
   Nox.Value.thunk (fun _ -> forced)
 ;;

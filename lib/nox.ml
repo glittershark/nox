@@ -5,9 +5,10 @@ module Ast = Ast
 module Ident = Ident
 module Value = Value
 module Parser = Parser
+module Eval_context = Eval.Context
 
 let () = Parser.pp_exceptions ()
-let eval par expr = Eval.eval par ~env:Eval.Env.empty expr
+let eval par ~context expr = Eval.eval par ~context ~env:Eval.Env.empty expr
 
 let with_parallel ~f =
   Concurrent_in_async.schedule_with_concurrent Terminator.unkillable ~f:(fun conc ->
@@ -42,6 +43,13 @@ module Eval = struct
       | Expr expr -> return expr
       | Path path -> Filesystem_async.read_file path
     ;;
+
+    let directory = function
+      | Expr _ -> Filesystem_async.getcwd ()
+      | Path path ->
+        let%map path = Filesystem_async.realpath_relative_to_cwd path in
+        File_path.Absolute.dirname_exn path
+    ;;
   end
 
   let command =
@@ -50,7 +58,9 @@ module Eval = struct
       (let%map_open.Command () = return ()
        and input = Input.param in
        fun () ->
-         let%bind input = Input.load input in
+         let%bind input = Input.load input
+         and directory = Input.directory input in
+         let context = Eval.Context.create ~directory in
          with_parallel ~f:(fun conc ->
            match Parser.parse_string input with
            | exception exn ->
@@ -58,7 +68,7 @@ module Eval = struct
              Error exn
            | expr ->
              Concurrent.spawn_join conc () ~f:(fun _ par _ : (unit, exn) result ->
-               let res = eval par expr |> Value.recursive_force par in
+               let res = eval par ~context expr |> Value.recursive_force par in
                Core.print_endline (Value.to_string par res);
                Ok ()))
          >>= function

@@ -17,6 +17,7 @@ module T = struct
     | Integer of int
     | Float of (float[@quickcheck.generator Float.gen_normal])
     | String of string (* TODO: context *)
+    | Path of File_path.Absolute.t
     | Attrs of attrs
     | List of t iarray
     | Lambda of lambda [@quickcheck.do_not_generate]
@@ -78,6 +79,67 @@ let minus par v1 v2 =
 
 let thunk f : t = Thunk (Parallel.Lazy.from_fun (fun par : t -> f par))
 
+module Round_trippable = struct
+  type t = T.t =
+    | Null
+    | Bool of bool
+    | Integer of int
+    | Float of float
+    | String of string
+    | Path of File_path.Absolute.t
+    | Attrs of attrs
+    | List of T.t iarray
+    | Lambda of lambda
+    | Thunk of T.t Parallel.Lazy.t
+  [@@deriving variants ~fold, sexp_of]
+
+  let quickcheck_shrinker = Base_quickcheck.Shrinker.atomic
+
+  let path_generator =
+    let open Base_quickcheck.Generator in
+    let open Let_syntax in
+    let component =
+      string_non_empty_of
+        (of_list
+           (String.to_list
+              "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-+"))
+      |> filter ~f:(fun s -> not (String.equal s "." || String.equal s ".."))
+    in
+    let%map components = list_non_empty component in
+    File_path.Absolute.of_string ("/" ^ String.concat ~sep:"/" components)
+  ;;
+
+  let quickcheck_generator =
+    let open Base_quickcheck.Generator in
+    let leaf gen (leaves, nodes) (variant : _ Variant.t) =
+      map gen ~f:variant.constructor :: leaves, nodes
+    in
+    let node gen (leaves, nodes) (variant : _ Variant.t) =
+      leaves, (fun sub -> map (gen sub) ~f:variant.constructor) :: nodes
+    in
+    let leaves, nodes =
+      Variants.fold
+        ~init:([], [])
+        ~null:(fun (leaves, nodes) variant -> return variant.constructor :: leaves, nodes)
+        ~bool:(leaf bool)
+        ~integer:(leaf int)
+        ~float:(leaf Float.gen_normal)
+        ~string:(leaf string)
+        ~path:(leaf path_generator)
+        ~attrs:
+          (node (fun sub ->
+             map
+               (map_t_m (module Ident) Ident.quickcheck_generator sub)
+               ~f:(fun attrs -> { attrs })))
+        ~list:(node (fun sub -> map (list sub) ~f:Iarray.of_list))
+          (* Lambdas print as "<lambda>", which can't be parsed *)
+        ~lambda:(fun acc _ -> acc)
+        ~thunk:(node Parallel.Lazy.quickcheck_generator)
+    in
+    recursive_union leaves ~f:(fun sub -> List.map nodes ~f:(fun node -> node sub))
+  ;;
+end
+
 let rec to_string =
   let escape_string =
     String.Escaping.escape ~escapeworthy:[ '"'; '$'; '\\' ] ~escape_char:'\\'
@@ -93,6 +155,7 @@ let rec to_string =
     | String s ->
       let escaped = escape_string s in
       [%string {|"%{escaped}"|}]
+    | Path p -> File_path.Absolute.to_string p
     | Attrs a ->
       String.concat
         [ "{ "
@@ -124,12 +187,10 @@ let rec coerce_to_string par ~kind t =
   match t, kind with
   | Thunk t, _ -> coerce_to_string par ~kind (Parallel.Lazy.force par t)
   | String s, _ -> s
+  | Path _, { Coercion_kind.import_paths = true; _ } -> failwith "TODO: import path"
+  | Path p, { import_paths = false; _ } -> File_path.Absolute.to_string p
   | _ -> failwith "TODO: other coercions"
 ;;
-
-(* | Path p, { import_paths = true; _ } -> failwith "TODO: import path" *)
-(* | Path p, { import_paths = false; _ } -> *)
-(* p *)
 
 let rec equal par a b =
   match a, b with
@@ -145,6 +206,8 @@ let rec equal par a b =
   | Float _, _ -> false
   | String s1, String s2 -> [%equal: string] s1 s2
   | String _, _ -> false
+  | Path p1, Path p2 -> File_path.Absolute.equal p1 p2
+  | Path _, _ -> false
   | Attrs a1, Attrs a2 ->
     Map.length a1.attrs = Map.length a2.attrs
     && (Map.for_alli a1.attrs ~f:(fun ~key ~data ->

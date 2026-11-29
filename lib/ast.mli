@@ -8,6 +8,7 @@ and expr_desc = Types.expr_desc =
   | Lit of Types.value
   | Ident of Ident.t
   | String_lit of { parts : string_part iarray }
+  | Path_lit of { parts : string_part iarray }
   | Bin_op of
       { lhs : expr
       ; op : bin_op

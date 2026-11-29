@@ -9,18 +9,37 @@ let[@inline] failwith msg = raise (LexError msg)
 let[@inline] illegal c =
   failwith (Printf.sprintf "[lexer] unexpected character: '%c" c)
 
-(* Lexer modes. Nix strings can contain [${ expr }] interpolations, so the
-   lexer has to switch between lexing string contents and lexing code. We keep
-   a stack of modes; the top of the stack determines which rule [next_token]
-   dispatches to. *)
+(* Lexer modes. Nix paths and strings can contain [${ expr }] interpolations, so
+   the lexer has to switch between lexing string contents and lexing code. We
+   keep a stack of modes; the top of the stack determines which rule
+   [next_token] dispatches to. *)
 type mode =
   | Brace
   | Interp
   | String
+  | Path
+  | Path_slash
 
 let modes : mode Vec.t = Vec.create ()
 let push mode = Vec.push_back_imm modes mode
 let pop () = Vec.pop_back_unit_imm_exn modes
+
+let path_mode_after s =
+  if String.is_suffix s ~suffix:"/"
+  then Path_slash
+  else Path
+
+let end_path () =
+  match Vec.last modes with
+  | This Path_slash -> failwith "path has a trailing slash"
+  | _ -> pop (); PATH_END
+
+(* Un-consume the last [n] characters of the current match, which must not
+   contain a newline (ocamllex has no equivalent of flex's [yyless]) *)
+let unread lexbuf n =
+  lexbuf.Lexing.lex_curr_pos <- lexbuf.Lexing.lex_curr_pos - n;
+  lexbuf.lex_curr_p <-
+    { lexbuf.lex_curr_p with pos_cnum = lexbuf.lex_curr_p.pos_cnum - n }
 
 }
 
@@ -42,6 +61,11 @@ let float_literal =
 
 let int_literal =
   decimal_literal
+
+let path_char = ['a'-'z' 'A'-'Z' '0'-'9' '.' '_' '-' '+']
+let path = path_char* ('/' path_char+)+ '/'?
+let path_seg = path_char* '/'
+let search_path = '<' path_char+ ('/' path_char+)* '>'
 
 rule token = parse
   | eof { EOF }
@@ -92,6 +116,16 @@ rule token = parse
     }
   | ident as id { IDENT id }
 
+  (* Must come after the rules for literals and identifiers: those never
+     contain a '/', so any input that matches [path] produces a strictly longer
+     match and is lexed as a path regardless of rule order. *)
+  | path as p { push (path_mode_after p); PATH p }
+  (* Only a path if followed by an interpolation. Leave the "${" to be lexed
+     in [Path_slash] mode. *)
+  | (path_seg as p) "${" { unread lexbuf 2; push Path_slash; PATH p }
+  | search_path as p
+    { SEARCH_PATH (String.sub p ~pos:1 ~len:(String.length p - 2)) }
+
   | _ as chr { illegal chr }
 
 and comment = parse
@@ -116,6 +150,15 @@ and string_token = parse
   | [^ '"' '\\' '$' '\r' '\n']+ as s { STRING_PART s }
   | eof { failwith "Unterminated string" }
 
+(* The rest of a path, after the initial [PATH] token *)
+and path_token = parse
+  | "${" { pop (); push Path; push Interp; DOLLAR_CURLY }
+  | path | path_seg | path_char+ as s
+    { pop (); push (path_mode_after s); STRING_PART s }
+  (* Anything else ends the path, and is not part of it *)
+  | _ { unread lexbuf 1; end_path () }
+  | eof { end_path () }
+
 {
 let next_token lexbuf =
   (* Nothing consumed yet means this is a fresh lexbuf, so discard any modes
@@ -123,6 +166,7 @@ let next_token lexbuf =
   if lexbuf.Lexing.lex_abs_pos + lexbuf.lex_curr_pos = 0 then Vec.clear modes;
   match Vec.last modes with
   | This String -> string_token lexbuf
+  | This (Path | Path_slash) -> path_token lexbuf
   | Null | This (Brace | Interp) -> token lexbuf
 }
 
