@@ -110,6 +110,27 @@ let rec to_string =
     | Thunk _ -> to_string par (force par t)
 ;;
 
+module Coercion_kind = struct
+  type t =
+    { strong : bool
+    ; import_paths : bool
+    }
+  [@@deriving sexp_of]
+
+  let for_string_interpolation = { strong = false; import_paths = true }
+end
+
+let rec coerce_to_string par ~kind t =
+  match t, kind with
+  | Thunk t, _ -> coerce_to_string par ~kind (Parallel.Lazy.force par t)
+  | String s, _ -> s
+  | _ -> failwith "TODO: other coercions"
+;;
+
+(* | Path p, { import_paths = true; _ } -> failwith "TODO: import path" *)
+(* | Path p, { import_paths = false; _ } -> *)
+(* p *)
+
 let rec equal par a b =
   match a, b with
   | Thunk t1, _ -> equal par (Parallel.Lazy.force par t1) b

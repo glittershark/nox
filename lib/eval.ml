@@ -13,7 +13,26 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     (match Map.find_or_null env ident with
      | Null -> raise_s [%message "Identifier not bound" (ident : Ident.t)]
      | This v -> v)
-  | String_lit _ -> failwith "TODO"
+  | String_lit { parts } ->
+    let s =
+      Parallel.Arrays.Iarray.fold
+        par
+        (Parallel.Arrays.Iarray.of_iarray parts)
+        ~init:(fun () -> "")
+        ~f:(fun par acc part ->
+          acc
+          ^
+          match part with
+          | Lit s -> s
+          | Interp expr ->
+            expr
+            |> eval ~env par
+            |> Value.coerce_to_string
+                 par
+                 ~kind:Value.Coercion_kind.for_string_interpolation)
+        ~combine:(fun par s1 s2 -> s1 ^ s2)
+    in
+    String s
   | Bin_op { lhs; op; rhs } ->
     let #(lhs_v, rhs_v) =
       Parallel.fork_join2

@@ -153,7 +153,8 @@ let%expect_test "string interpolation" =
   require_does_not_raise ~cr:CR_soon (fun () ->
     test
       {|"foo ${toString config.services.sshd.port} ${toString config.services.httpd.port} ${config.hostName}\"|});
-  [%expect {|
+  [%expect
+    {|
     (* CR-soon require-failed: test/test_parser.ml:LINE:COL.
        Do not 'X' this CR; instead make the required property true,
        which will make the CR disappear.  For more information, see

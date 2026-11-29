@@ -45,3 +45,27 @@ val deep_force : Parallel.t @ local -> t -> t
 
 val to_string : Parallel.t @ local -> t -> string
 val equal : Parallel.t @ local -> t -> t -> bool
+
+module Coercion_kind : sig
+  type t =
+    { strong : bool
+    (** If false only coerce already "stringly" types like strings and paths, but also
+        coerce sets that have a [__toString] attribute. Equivalent to passing [false] as
+        the [coerceMore] argument of [EvalState::coerceToString] in C++ Nix.
+
+        If true coerce all value types included by a weak coercion, but also coerce
+        [null], booleans, integers, floats and lists of coercible types. Consequently, we
+        call this a strong coercion. Equivalent to passing [true] as [coerceMore] in C++
+        Nix. *)
+    ; import_paths : bool
+    (** If [import_paths] is [true], paths are imported into the store and their store
+        path is the result of the coercion (equivalent to the [copyToStore] argument of
+        [EvalState::coerceToString] in C++ Nix). *)
+    }
+  [@@deriving sexp_of]
+
+  val for_string_interpolation : t
+end
+
+(* Coerce a value to a string *)
+val coerce_to_string : Parallel.t @ local -> kind:Coercion_kind.t -> t -> string
