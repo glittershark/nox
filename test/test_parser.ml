@@ -32,7 +32,8 @@ let%expect_test "strings" =
 
 let%expect_test "attr select" =
   test "foo.bar";
-  [%expect {|
+  [%expect
+    {|
     ((
       desc (
         Select
@@ -41,7 +42,8 @@ let%expect_test "attr select" =
         (default ()))))
     |}];
   test "foo.bar.baz";
-  [%expect {|
+  [%expect
+    {|
     ((
       desc (
         Select
@@ -52,7 +54,8 @@ let%expect_test "attr select" =
         (default ()))))
     |}];
   test "foo.bar or 4";
-  [%expect {|
+  [%expect
+    {|
     ((
       desc (
         Select
@@ -90,4 +93,72 @@ let%expect_test "lists" =
 let%expect_test "attrsets" =
   test {|{ "" = 1; }|};
   [%expect {| ((desc (Attrset ((((String_attr "")) ((desc (Lit (Integer 1))))))))) |}]
+;;
+
+let%expect_test "string interpolation" =
+  test {|"foo ${bar.baz}"|};
+  [%expect
+    {|
+    ((
+      desc (
+        String_lit (
+          parts (
+            (Lit "foo ")
+            (Interp ((
+              desc (
+                Select
+                (source ((desc (Ident bar))))
+                (path ((Ident_attr baz)))
+                (default ()))))))))))
+    |}];
+  test {|"a${x}b${y}c"|};
+  [%expect
+    {|
+    ((
+      desc (
+        String_lit (
+          parts (
+            (Lit a)
+            (Interp ((desc (Ident x))))
+            (Lit b)
+            (Interp ((desc (Ident y))))
+            (Lit c))))))
+    |}];
+  test {|"${ {a = "in${"ner"}";}.a } done"|};
+  [%expect
+    {|
+    ((
+      desc (
+        String_lit (
+          parts (
+            (Interp ((
+              desc (
+                Select
+                (source ((
+                  desc (
+                    Attrset ((
+                      ((Ident_attr a))
+                      ((
+                        desc (
+                          String_lit (
+                            parts ((Lit in) (Interp ((desc (Lit (String ner))))))))))))))))
+                (path ((Ident_attr a)))
+                (default ())))))
+            (Lit " done"))))))
+    |}];
+  test {|"\${not} $$ $x \"q\""|};
+  [%expect {| ((desc (Lit (String "${not} $$ $x \"q\"")))) |}];
+  test {|""|};
+  [%expect {| ((desc (Lit (String "")))) |}];
+  require_does_not_raise ~cr:CR_soon (fun () ->
+    test
+      {|"foo ${toString config.services.sshd.port} ${toString config.services.httpd.port} ${config.hostName}\"|});
+  [%expect {|
+    (* CR-soon require-failed: test/test_parser.ml:LINE:COL.
+       Do not 'X' this CR; instead make the required property true,
+       which will make the CR disappear.  For more information, see
+       [Expect_test_helpers_base.require]. *)
+    ("unexpectedly raised" (
+      "Line 1, characters 22-23:\n1 | \"foo ${toString config.services.sshd.port} ${toString config.services.httpd.port} ${config.hostName}\\\"\n                          ^\nError: [parser] unexpected token\n"))
+    |}]
 ;;

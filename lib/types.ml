@@ -27,6 +27,7 @@ and expr = { desc : expr_desc }
 and expr_desc =
   | Lit of value
   | Ident of Ident.t
+  | String_lit of { parts : string_part iarray }
   | Bin_op of
       { lhs : expr
       ; op : bin_op
@@ -56,6 +57,10 @@ and expr_desc =
       ; path : attr_path
       ; default : expr or_null
       }
+
+and string_part =
+  | Lit of string
+  | Interp of expr
 
 and attrset = (attr_path * expr) iarray
 

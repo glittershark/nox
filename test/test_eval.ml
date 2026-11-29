@@ -88,20 +88,6 @@ module%test Lang_tests = struct
     done;
     [%expect
       {|
-      (* CR require-failed: test/test_eval.ml:81:14.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected ok"
-        (path lang/eval-fail-bad-string-interpolation-1.nix)
-        (value (String "${x: x}")))
-      (* CR require-failed: test/test_eval.ml:81:14.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected ok"
-        (path lang/eval-fail-bad-string-interpolation-2.nix)
-        (value (String ${./fnord})))
       (* CR-soon require-failed: test/test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -175,6 +161,14 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
+        (path lang/eval-okay-attrs3.nix)
+        (err (
+          "\nFile \"lang/eval-okay-attrs3.nix\", line 17, characters 24-25:\n17 |   \"foo ${toString config.services.sshd.port} ${toString config.services.httpd.port} ${config.hostName}\"\n                             ^\nError: [parser] unexpected token\n")))
+      (* CR require-failed: test/test_eval.ml:75:14.
+         Do not 'X' this CR; instead make the required property true,
+         which will make the CR disappear.  For more information, see
+         [Expect_test_helpers_base.require]. *)
+      ("Unexpected error"
         (path lang/eval-okay-attrs4.nix)
         (err (
           "\nFile \"lang/eval-okay-attrs4.nix\", line 12, characters 6-7:\n12 |   (as ? x)\n           ^\nError: [lexer] unexpected character: '?\n")))
@@ -192,8 +186,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path lang/eval-okay-attrs6.nix)
-        (err (
-          "\nFile \"lang/eval-okay-attrs6.nix\", line 2, characters 6-9:\n2 |   \"${\"foo\"}\" = \"bar\";\n          ^^^\nError: [parser] unexpected token\n")))
+        (err (Failure "Interpolated attribute names are not yet supported")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -265,7 +258,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-catattrs.nix)
         (err (
-          "\nFile \"lang/eval-okay-catattrs.nix\", line 1, characters 18-21:\n1 | builtins.catAttrs \"a\" [\n                      ^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"lang/eval-okay-catattrs.nix\", line 1, characters 18-19:\n1 | builtins.catAttrs \"a\" [\n                      ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -313,7 +306,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-context-introspection.nix)
         (err (
-          "\nFile \"lang/eval-okay-context-introspection.nix\", line 28, characters 38-48:\n28 |   legit-context = builtins.getContext combo-path;\n                                           ^^^^^^^^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"lang/eval-okay-context-introspection.nix\", line 12, characters 12-13:\n12 |   path = \"${./eval-okay-context-introspection.nix}\";\n                 ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -321,7 +314,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-context.nix)
         (err (
-          "\nFile \"lang/eval-okay-context.nix\", line 2, characters 52-53:\n2 |   s = \"foo ${builtins.substring 33 100 (baseNameOf \"${./eval-okay-context.nix}\")} bar\";\n                                                        ^\nError: [lexer] unexpected character: '$\n")))
+          "\nFile \"lang/eval-okay-context.nix\", line 2, characters 32-34:\n2 |   s = \"foo ${builtins.substring 33 100 (baseNameOf \"${./eval-okay-context.nix}\")} bar\";\n                                    ^^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -416,8 +409,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path lang/eval-okay-dynamic-attrs-2.nix)
-        (err (
-          "\nFile \"lang/eval-okay-dynamic-attrs-2.nix\", line 2, characters 8-9:\n2 |   a.\"${\"b\"}\" = true;\n            ^\nError: [parser] unexpected token\n")))
+        (err (Failure "Interpolated attribute names are not yet supported")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -641,7 +633,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-getattrpos-undefined.nix)
         (err (
-          "\nFile \"lang/eval-okay-getattrpos-undefined.nix\", line 1, characters 26-33:\n1 | builtins.unsafeGetAttrPos \"abort\" builtins\n                              ^^^^^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"lang/eval-okay-getattrpos-undefined.nix\", line 1, characters 26-27:\n1 | builtins.unsafeGetAttrPos \"abort\" builtins\n                              ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -649,7 +641,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-getattrpos.nix)
         (err (
-          "\nFile \"lang/eval-okay-getattrpos.nix\", line 5, characters 34-39:\n5 |   pos = builtins.unsafeGetAttrPos \"foo\" as;\n                                      ^^^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"lang/eval-okay-getattrpos.nix\", line 5, characters 34-35:\n5 |   pos = builtins.unsafeGetAttrPos \"foo\" as;\n                                      ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -657,7 +649,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-getenv.nix)
         (err (
-          "\nFile \"lang/eval-okay-getenv.nix\", line 1, characters 16-26:\n1 | builtins.getEnv \"TEST_VAR\" + (if builtins.getEnv \"NO_SUCH_VAR\" == \"\" then \"bar\" else \"bla\")\n                    ^^^^^^^^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"lang/eval-okay-getenv.nix\", line 1, characters 16-17:\n1 | builtins.getEnv \"TEST_VAR\" + (if builtins.getEnv \"NO_SUCH_VAR\" == \"\" then \"bar\" else \"bla\")\n                    ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -792,8 +784,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path lang/eval-okay-merge-dynamic-attrs.nix)
-        (err (
-          "\nFile \"lang/eval-okay-merge-dynamic-attrs.nix\", line 6, characters 8-9:\n6 |     \"${\"b\" + \"\"}\" = 2;\n            ^\nError: [parser] unexpected token\n")))
+        (err (Failure "Interpolated attribute names are not yet supported")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -833,7 +824,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-parse-flake-ref.nix)
         (err (
-          "\nFile \"lang/eval-okay-parse-flake-ref.nix\", line 1, characters 23-59:\n1 | builtins.parseFlakeRef \"github:NixOS/nixpkgs/23.05?dir=lib\"\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"lang/eval-okay-parse-flake-ref.nix\", line 1, characters 23-24:\n1 | builtins.parseFlakeRef \"github:NixOS/nixpkgs/23.05?dir=lib\"\n                           ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1089,7 +1080,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-splitversion.nix)
         (err (
-          "\nFile \"lang/eval-okay-splitversion.nix\", line 1, characters 22-29:\n1 | builtins.splitVersion \"1.2.3\"\n                          ^^^^^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"lang/eval-okay-splitversion.nix\", line 1, characters 22-23:\n1 | builtins.splitVersion \"1.2.3\"\n                          ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1105,7 +1096,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-strings-as-attrs-names.nix)
         (err (
-          "\nFile \"lang/eval-okay-strings-as-attrs-names.nix\", line 8, characters 24-31:\n8 |   t1 = builtins.getAttr \"key 1\" attr;\n                            ^^^^^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"lang/eval-okay-strings-as-attrs-names.nix\", line 8, characters 24-25:\n8 |   t1 = builtins.getAttr \"key 1\" attr;\n                            ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1146,6 +1137,14 @@ module%test Lang_tests = struct
         (path lang/eval-okay-toJSON-peel.nix)
         (err (
           "\nFile \"lang/eval-okay-toJSON-peel.nix\", line 1, characters 0-1:\n1 | # Characterise `builtins.toJSON`'s peeling of `__toString` and `outPath` attrs\n    ^\nError: [lexer] unexpected character: '#\n")))
+      (* CR require-failed: test/test_eval.ml:75:14.
+         Do not 'X' this CR; instead make the required property true,
+         which will make the CR disappear.  For more information, see
+         [Expect_test_helpers_base.require]. *)
+      ("Unexpected error"
+        (path lang/eval-okay-toString-peel.nix)
+        (err (
+          "\nFile \"lang/eval-okay-toString-peel.nix\", line 1, characters 5-6:\n1 | \"${{ __toString = self: ./dir1/a.nix; }}\"\n         ^\nError: [lexer] unexpected character: '_\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1193,7 +1192,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-tryeval.nix)
         (err (
-          "\nFile \"lang/eval-okay-tryeval.nix\", line 2, characters 23-26:\n2 |   x = builtins.tryEval \"x\";\n                           ^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"lang/eval-okay-tryeval.nix\", line 2, characters 23-24:\n2 |   x = builtins.tryEval \"x\";\n                           ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1241,7 +1240,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-warn-indentation.nix)
         (err (
-          "\nFile \"lang/eval-okay-warn-indentation.nix\", line 1, characters 14-24:\n1 | builtins.warn \"foo\\nbar\" null\n                  ^^^^^^^^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"lang/eval-okay-warn-indentation.nix\", line 1, characters 14-15:\n1 | builtins.warn \"foo\\nbar\" null\n                  ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1249,7 +1248,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path lang/eval-okay-warn-indentation2.nix)
         (err (
-          "\nFile \"lang/eval-okay-warn-indentation2.nix\", line 1, characters 14-26:\n1 | builtins.warn \"\\nfoo\\nbar\" null\n                  ^^^^^^^^^^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"lang/eval-okay-warn-indentation2.nix\", line 1, characters 14-15:\n1 | builtins.warn \"\\nfoo\\nbar\" null\n                  ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test/test_eval.ml:75:14.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

@@ -1,6 +1,7 @@
 %token EOF LPAR RPAR LCURLY RCURLY LSQUARE RSQUARE LET IN SEMI COLN NULL PLUS 
-%token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR
-%token <string> STRING
+%token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY
+%token STRING_START STRING_END
+%token <string> STRING_PART
 %token <string> IDENT
 %token <int> INT
 %token <float> FLOAT
@@ -9,7 +10,23 @@
 
 %start <Types.expr> expr_eof
 
-%{ open! Core %}
+%{
+open! Core
+
+(* Merge adjacent literal parts; a string with no interpolations becomes
+   [`Literal s]. *)
+let string_parts (parts : Types.string_part list) =
+  let rec merge (acc : Types.string_part list) (parts : Types.string_part list) =
+    match acc, parts with
+    | _, [] -> List.rev acc
+    | Lit l1 :: acc, Lit l2 :: parts -> merge (Lit (l1 ^ l2) :: acc) parts
+    | _, part :: parts -> merge (part :: acc) parts
+  in
+  match merge [] parts with
+  | [] -> `Literal ""
+  | [ Lit s ] -> `Literal s
+  | parts -> `Interpolated (Iarray.of_list parts)
+%}
 
 
 %%
@@ -19,7 +36,6 @@ literal:
   | NULL { Value.Null }
   | TRUE { Value.Bool true }
   | FALSE { Value.Bool false }
-  | s=STRING { Value.String s }
   | i=INT { Value.Integer i }
   | f=FLOAT { Value.Float f }
   ;
@@ -67,6 +83,10 @@ expr_select:
 expr_simple:
   | i=ident { { Ast.desc = Ident i } }
   | l=literal { { Ast.desc = Lit l } }
+  | s=string_lit
+    { match s with
+      | `Literal s -> { Ast.desc = Lit (String s) }
+      | `Interpolated parts -> { Ast.desc = String_lit { parts } } }
   | LPAR e=expr RPAR { e }
   | LCURLY bindings=binding* RCURLY
     { { Ast.desc = Attrset (Iarray.of_list bindings) } }
@@ -76,7 +96,21 @@ expr_simple:
 
 attr:
   | i=ident { Ident_attr i }
-  | s=STRING { String_attr s }
+  | s=string_lit
+    { match s with
+      | `Literal s -> String_attr s
+      | `Interpolated _ ->
+        (* TODO: dynamic attribute names *)
+        failwith "Interpolated attribute names are not yet supported" }
+  ;
+
+string_lit:
+  | STRING_START parts=string_part* STRING_END { string_parts parts }
+  ;
+
+string_part:
+  | s=STRING_PART { (Lit s : Types.string_part) }
+  | DOLLAR_CURLY e=expr RCURLY { (Interp e : Types.string_part) }
   ;
 
 binding:

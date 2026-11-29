@@ -7,6 +7,7 @@ type expr = Types.expr = { desc : expr_desc } [@@deriving sexp_of]
 and expr_desc = Types.expr_desc =
   | Lit of Types.value
   | Ident of Ident.t
+  | String_lit of { parts : string_part iarray }
   | Bin_op of
       { lhs : expr
       ; op : bin_op
@@ -36,6 +37,11 @@ and expr_desc = Types.expr_desc =
       ; path : attr_path
       ; default : expr or_null
       }
+[@@deriving sexp_of]
+
+and string_part = Types.string_part =
+  | Lit of string
+  | Interp of expr
 [@@deriving sexp_of]
 
 and bindings = (attr_path * expr) iarray [@@deriving sexp_of]

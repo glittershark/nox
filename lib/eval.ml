@@ -13,6 +13,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     (match Map.find_or_null env ident with
      | Null -> raise_s [%message "Identifier not bound" (ident : Ident.t)]
      | This v -> v)
+  | String_lit _ -> failwith "TODO"
   | Bin_op { lhs; op; rhs } ->
     let #(lhs_v, rhs_v) =
       Parallel.fork_join2
