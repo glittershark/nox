@@ -53,6 +53,18 @@ let%expect_test "string interpolation" =
   [%expect {| "four plus three is seven" |}]
 ;;
 
+let%expect_test "with" =
+  test_parse_and_eval
+    ~print:true
+    ~force:true
+    {|
+    let stuff = { seven = 7; four = 4; three = 3; }; in
+    with stuff;
+    four + three + seven
+    |};
+  [%expect {| 14 |}]
+;;
+
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
     let dir = Unix.opendir "lang" in
@@ -313,7 +325,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-concatstringssep.nix)
-        (err (Failure TODO)))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -801,13 +813,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-nested-with.nix)
-        (err (Failure TODO)))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-new-let.nix)
         (err (
           "\nFile \"eval-okay-new-let.nix\", line LINE, characters C1-C2:\n9 |       body = 1; # compat test\n                    ^\nError: [lexer] unexpected character: '#\n")))
@@ -878,7 +883,9 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error" (path eval-okay-print.nix) (err (Failure TODO)))
+      ("Unexpected error"
+        (path eval-okay-print.nix)
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -989,7 +996,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-replacestrings.nix)
-        (err (Failure TODO)))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1112,7 +1119,9 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error" (path eval-okay-substring.nix) (err (Failure TODO)))
+      ("Unexpected error"
+        (path eval-okay-substring.nix)
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

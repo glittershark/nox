@@ -1,16 +1,12 @@
 open! Core
-
-module Env = struct
-  type t : value mod contended portable = Value.t Ident.Map.t
-
-  let empty = Ident.Map.empty
-end
+open! Import
+module Env = Env
 
 let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   match expr.desc with
   | Lit v -> v
   | Ident ident ->
-    (match Map.find_or_null env ident with
+    (match Env.find par env ~ident with
      | Null -> raise_s [%message "Identifier not bound" (ident : Ident.t)]
      | This v -> v)
   | String_lit { parts } ->
@@ -53,7 +49,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   | Apply { func; args } -> eval_apply par ~env func args
   | Let { bindings; body } ->
     let { Value.Attrs.attrs = bindings } = eval_attrset par ~env bindings in
-    let env = Map.merge_by_case env bindings ~first:Keep ~second:Keep ~both:Keep_second in
+    let env = Env.merge env bindings in
     eval par ~env body
   | List lst ->
     lst
@@ -80,7 +76,10 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
            | Some value -> Continue value)
         | _ -> raise_s [%message "Not an attribute set"])
       ~finish:Fn.id [@nontail]
-  | With _ -> failwith "TODO"
+  | With { attrs; body } ->
+    let attrs = thunk ~env attrs in
+    let env = Env.add_with env ~attrs in
+    eval par ~env body
 
 and eval_apply par ~env func args =
   let #(func_v, args_vs) =
@@ -106,10 +105,10 @@ and eval_apply par ~env func args =
       let mutable env' = env in
       for i = 0 to nargs_in_lambda - 1 do
         env'
-        <- Map.set
+        <- Env.set
              env'
-             ~key:(Iarray.unsafe_get arg_names i)
-             ~data:(Iarray.unsafe_get args_vs i)
+             ~ident:(Iarray.unsafe_get arg_names i)
+             ~value:(Iarray.unsafe_get args_vs i)
       done;
       env'
     in
@@ -170,7 +169,7 @@ and eval_attrset par ~env bindings =
                 Iarray.get attrpath (Iarray.length attrpath - n) |> eval_attr par ~env
               in
               (match n with
-               | 1 -> Map.set m ~key ~data:(Value.thunk (fun par -> eval par ~env value))
+               | 1 -> Map.set m ~key ~data:(thunk ~env value)
                | n ->
                  Map.update m key ~f:(fun next ->
                    let next =
@@ -191,4 +190,5 @@ and eval_attr _par ~env (attr : Ast.attr) =
   | String_attr s ->
     (* TODO: interpolation *)
     Ident.of_string s
-;;
+
+and thunk ~env expr = Value.thunk (fun par -> eval par ~env expr)
