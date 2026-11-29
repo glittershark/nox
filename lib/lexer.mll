@@ -70,6 +70,7 @@ rule token = parse
   | "true" { TRUE }
   | "false" { FALSE }
   | "or" { OR }
+  | "with" { WITH }
 
   | '"' { push String; STRING_START }
 

@@ -80,6 +80,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
            | Some value -> Continue value)
         | _ -> raise_s [%message "Not an attribute set"])
       ~finish:Fn.id [@nontail]
+  | With _ -> failwith "TODO"
 
 and eval_apply par ~env func args =
   let #(func_v, args_vs) =

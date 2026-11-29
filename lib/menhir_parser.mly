@@ -1,5 +1,5 @@
 %token EOF LPAR RPAR LCURLY RCURLY LSQUARE RSQUARE LET IN SEMI COLN NULL PLUS 
-%token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY
+%token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY WITH
 %token STRING_START STRING_END
 %token <string> STRING_PART
 %token <string> IDENT
@@ -49,6 +49,8 @@ expr: e=expr_function { e } ;
 expr_function:
   | a=ident COLN body=expr_function
     { { desc = Lam { args = Iarray.singleton a; body } } |> Ast.uncurry_lambda }
+  | WITH attrs=expr SEMI body=expr_function
+    { { desc = With { attrs; body } } }
   | LET bindings=binding+ IN body=expr_function
     { { desc = Let { bindings = Iarray.of_list bindings; body } } }
   | e=expr_if { e }

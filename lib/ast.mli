@@ -37,6 +37,10 @@ and expr_desc = Types.expr_desc =
       ; path : attr_path
       ; default : expr or_null
       }
+  | With of
+      { attrs : expr
+      ; body : expr
+      }
 [@@deriving sexp_of]
 
 and string_part = Types.string_part =

@@ -57,6 +57,10 @@ and expr_desc =
       ; path : attr_path
       ; default : expr or_null
       }
+  | With of
+      { attrs : expr
+      ; body : expr
+      }
 
 and string_part =
   | Lit of string

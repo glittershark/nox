@@ -216,3 +216,54 @@ let%expect_test "string interpolation" =
                 (default ()))))))))))
     |}]
 ;;
+
+let%expect_test "with" =
+  test {|with builtins; stuff|};
+  [%expect {| ((desc (With (attrs ((desc (Ident builtins)))) (body ((desc (Ident stuff))))))) |}];
+  test {|with builtins; with other; more stuff|};
+  [%expect {|
+    ((
+      desc (
+        With
+        (attrs ((desc (Ident builtins))))
+        (body ((
+          desc (
+            With
+            (attrs ((desc (Ident other))))
+            (body ((
+              desc (
+                Apply
+                (func ((desc (Ident more))))
+                (args (((desc (Ident stuff))))))))))))))))
+    |}];
+  test {|with getStuff thing.thing; with more stuff; other things|};
+  [%expect
+    {|
+    ((
+      desc (
+        With
+        (attrs ((
+          desc (
+            Apply
+            (func ((desc (Ident getStuff))))
+            (args (((
+              desc (
+                Select
+                (source ((desc (Ident thing))))
+                (path ((Ident_attr thing)))
+                (default ()))))))))))
+        (body ((
+          desc (
+            With
+            (attrs ((
+              desc (
+                Apply
+                (func ((desc (Ident more))))
+                (args (((desc (Ident stuff)))))))))
+            (body ((
+              desc (
+                Apply
+                (func ((desc (Ident other))))
+                (args (((desc (Ident things))))))))))))))))
+    |}]
+;;
