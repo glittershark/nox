@@ -73,6 +73,8 @@ and bin_op =
   | Neq
   | Plus
   | Minus
+  | And
+  | Or
 
 and attr =
   | Ident_attr of Ident.t

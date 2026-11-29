@@ -82,6 +82,21 @@ let%expect_test "equal" =
   [%expect {| true |}]
 ;;
 
+let%expect_test "&& and ||" =
+  test_parse_and_eval ~print:true ~force:true "false && (throw 1)";
+  [%expect {| false |}];
+  test_parse_and_eval ~print:true ~force:true "true && false";
+  [%expect {| false |}];
+  test_parse_and_eval ~print:true ~force:true "false && true";
+  [%expect {| false |}];
+  test_parse_and_eval ~print:true ~force:true "true && true";
+  [%expect {| true |}];
+  test_parse_and_eval ~print:true ~force:true "true || (throw 1)";
+  [%expect {| true |}];
+  test_parse_and_eval ~print:true ~force:true "true || false";
+  [%expect {| true |}]
+;;
+
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
     let dir = Unix.opendir "lang" in
@@ -1244,7 +1259,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-versions.nix)
         (err (
-          "\nFile \"eval-okay-versions.nix\", line LINE, characters C1-C2:\n19 |     d1 == builtins.sub 0 d2 && d1 == expected;\n                                 ^\nError: [lexer] unexpected character: '&\n")))
+          "\nFile \"eval-okay-versions.nix\", line LINE, characters C1-C2:\n47 | (import lib.nix).and tests\n              ^\nError: [lexer] unexpected character: '/\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

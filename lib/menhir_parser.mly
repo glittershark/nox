@@ -1,11 +1,14 @@
 %token EOF LPAR RPAR LCURLY RCURLY LSQUARE RSQUARE LET IN SEMI COLN NULL PLUS 
 %token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY WITH EQEQ NEQ
+%token ANDAND OROR
 %token STRING_START STRING_END
 %token <string> STRING_PART
 %token <string> IDENT
 %token <int> INT
 %token <float> FLOAT
 
+%left OROR
+%left ANDAND
 %left PLUS MINUS
 %nonassoc EQEQ NEQ
 
@@ -68,6 +71,10 @@ expr_op:
     { { Ast.desc = Bin_op { lhs; op = Eq; rhs } } }
   | lhs=expr_op NEQ rhs=expr_op
     { { Ast.desc = Bin_op { lhs; op = Neq; rhs } } }
+  | lhs=expr_op ANDAND rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = And; rhs } } }
+  | lhs=expr_op OROR rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Or; rhs } } }
   | lhs=expr_op PLUS rhs=expr_op
     { { Ast.desc = Bin_op { lhs; op = Plus; rhs } } }
   | lhs=expr_op MINUS rhs=expr_op

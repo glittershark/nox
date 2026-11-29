@@ -29,6 +29,18 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
         ~combine:(fun par s1 s2 -> s1 ^ s2)
     in
     String s
+  (* short-circuiting binops *)
+  | Bin_op { lhs; op = (And | Or) as op; rhs } ->
+    let lhs_v = eval par ~env lhs in
+    let to_bool v =
+      match Value.recursive_force par v with
+      | Bool b -> b
+      | v -> raise_s [%message "Expected a Boolean but got:" ~_:(v : Value.t)]
+    in
+    (match to_bool (Value.recursive_force par lhs_v), op with
+     | true, And | false, Or -> Bool (eval par ~env rhs |> to_bool)
+     | res, (And | Or) -> Bool res
+     | _, _ -> assert false)
   | Bin_op { lhs; op; rhs } ->
     let #(lhs_v, rhs_v) =
       Parallel.fork_join2
@@ -40,10 +52,11 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
      | Eq -> Bool (Value.equal par lhs_v rhs_v)
      | Neq -> Bool (not (Value.equal par lhs_v rhs_v))
      | Plus -> Value.plus par lhs_v rhs_v
-     | Minus -> Value.minus par lhs_v rhs_v)
+     | Minus -> Value.minus par lhs_v rhs_v
+     | And | Or -> assert false)
   | If { cond; then_; else_ } ->
     let cond = eval par ~env cond in
-    (match Value.deep_force par cond with
+    (match Value.recursive_force par cond with
      | Bool true -> eval par ~env then_
      | Bool false -> eval par ~env else_
      | _ -> raise_s [%message "Expected boolean in condition of if"])

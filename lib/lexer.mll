@@ -63,6 +63,8 @@ rule token = parse
   | '.' { DOT }
   | "==" { EQEQ }
   | "!=" { NEQ }
+  | "&&" { ANDAND }
+  | "||" { OROR }
   | "let" { LET }
   | "in" { IN }
   | "if" { IF }

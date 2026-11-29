@@ -55,6 +55,8 @@ and bin_op = Types.bin_op =
   | Neq
   | Plus
   | Minus
+  | And
+  | Or
 [@@deriving sexp_of]
 
 and attr = Types.attr =
