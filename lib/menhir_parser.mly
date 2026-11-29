@@ -69,7 +69,7 @@ expr_op:
   ;
 
 expr_app:
-  | func=expr_simple args=expr_simple+
+  | func=expr_select args=expr_select+
     { { Ast.desc = Apply { func; args = Iarray.of_list args } } }
   | e=expr_select { e }
 

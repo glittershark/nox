@@ -1,9 +1,10 @@
 open! Core
 open Expect_test_helpers_core
 
-let test expr =
-  let res = Nox.Parser.parse_string expr in
-  print_s [%sexp (res : Nox.Ast.expr)]
+let test ?cr expr =
+  require_does_not_raise ?cr (fun () ->
+    let res = Nox.Parser.parse_string expr in
+    print_s [%sexp (res : Nox.Ast.expr)])
 ;;
 
 let%expect_test "floats" =
@@ -95,6 +96,26 @@ let%expect_test "attrsets" =
   [%expect {| ((desc (Attrset ((((String_attr "")) ((desc (Lit (Integer 1))))))))) |}]
 ;;
 
+let%expect_test "function application" =
+  test {| toString config.services.sshd.port |};
+  [%expect
+    {|
+    ((
+      desc (
+        Apply
+        (func ((desc (Ident toString))))
+        (args (((
+          desc (
+            Select
+            (source ((desc (Ident config))))
+            (path (
+              (Ident_attr services)
+              (Ident_attr sshd)
+              (Ident_attr port)))
+            (default ())))))))))
+    |}]
+;;
+
 let%expect_test "string interpolation" =
   test {|"foo ${bar.baz}"|};
   [%expect
@@ -150,16 +171,48 @@ let%expect_test "string interpolation" =
   [%expect {| ((desc (Lit (String "${not} $$ $x \"q\"")))) |}];
   test {|""|};
   [%expect {| ((desc (Lit (String "")))) |}];
-  require_does_not_raise ~cr:CR_soon (fun () ->
-    test
-      {|"foo ${toString config.services.sshd.port} ${toString config.services.httpd.port} ${config.hostName}\"|});
+  test
+    {|"foo ${toString config.services.sshd.port} ${toString config.services.httpd.port} ${config.hostName}"|};
   [%expect
     {|
-    (* CR-soon require-failed: test/test_parser.ml:LINE:COL.
-       Do not 'X' this CR; instead make the required property true,
-       which will make the CR disappear.  For more information, see
-       [Expect_test_helpers_base.require]. *)
-    ("unexpectedly raised" (
-      "Line 1, characters 22-23:\n1 | \"foo ${toString config.services.sshd.port} ${toString config.services.httpd.port} ${config.hostName}\\\"\n                          ^\nError: [parser] unexpected token\n"))
+    ((
+      desc (
+        String_lit (
+          parts (
+            (Lit "foo ")
+            (Interp ((
+              desc (
+                Apply
+                (func ((desc (Ident toString))))
+                (args (((
+                  desc (
+                    Select
+                    (source ((desc (Ident config))))
+                    (path (
+                      (Ident_attr services)
+                      (Ident_attr sshd)
+                      (Ident_attr port)))
+                    (default ()))))))))))
+            (Lit " ")
+            (Interp ((
+              desc (
+                Apply
+                (func ((desc (Ident toString))))
+                (args (((
+                  desc (
+                    Select
+                    (source ((desc (Ident config))))
+                    (path (
+                      (Ident_attr services)
+                      (Ident_attr httpd)
+                      (Ident_attr port)))
+                    (default ()))))))))))
+            (Lit " ")
+            (Interp ((
+              desc (
+                Select
+                (source ((desc (Ident config))))
+                (path ((Ident_attr hostName)))
+                (default ()))))))))))
     |}]
 ;;
