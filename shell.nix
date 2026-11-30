@@ -8,5 +8,6 @@ mkShell {
   buildInputs = [
     gmp
     pkg-config
+    just
   ];
 }
