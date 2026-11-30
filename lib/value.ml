@@ -126,7 +126,6 @@ module Round_trippable = struct
         ~bool:(leaf bool)
         ~integer:(leaf int)
         ~float:(leaf Float.gen_normal)
-        (* Nix strings can't contain NUL *)
         ~string:(leaf (string_of (filter char ~f:(fun c -> not (Char.equal c '\000')))))
         ~path:(leaf path_generator)
         ~attrs:
@@ -144,9 +143,15 @@ module Round_trippable = struct
 end
 
 let rec to_string =
-  let escape_string =
-    String.Escaping.escape ~escapeworthy:[ '"'; '$'; '\\' ] ~escape_char:'\\'
-    |> (Staged.unstage [@mode portable])
+  let escape_string s =
+    let out = Buffer.create (String.length s) in
+    String.iter s ~f:(function
+      | ('"' | '$' | '\\') as c ->
+        Buffer.add_char out '\\';
+        Buffer.add_char out c
+      | '\n' -> Buffer.add_string out "\\n"
+      | c -> Buffer.add_char out c);
+    Buffer.contents out
   in
   fun par t ->
     match t with

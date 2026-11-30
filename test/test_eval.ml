@@ -487,14 +487,6 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Wrong result"
-        (path     eval-okay-backslash-newline-1.nix)
-        (expected "\"a\\nb\"")
-        (actual   "\"a\nb\""))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-backslash-newline-2.nix)
         (err (
