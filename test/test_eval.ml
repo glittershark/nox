@@ -369,6 +369,20 @@ module%test Lang_tests = struct
       ("Unexpected ok"
         (path eval-fail-abs-path-fatal.nix)
         (value (Path foo)))
+      (* CR require-failed: test_eval.ml:LINE:COL.
+         Do not 'X' this CR; instead make the required property true,
+         which will make the CR disappear.  For more information, see
+         [Expect_test_helpers_base.require]. *)
+      ("Unexpected ok"
+        (path eval-fail-dup-dynamic-attrs.nix)
+        (value (Attrs ((attrs ((set (Attrs ((attrs ((b (Integer 2)))))))))))))
+      (* CR require-failed: test_eval.ml:LINE:COL.
+         Do not 'X' this CR; instead make the required property true,
+         which will make the CR disappear.  For more information, see
+         [Expect_test_helpers_base.require]. *)
+      ("Unexpected ok"
+        (path eval-fail-dynamic-attrs-let-3.nix)
+        (value (Integer 1)))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -458,7 +472,8 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-attrs6.nix)
-        (err (Failure "Interpolated attribute names are not yet supported")))
+        (err (
+          "\nFile \"eval-okay-attrs6.nix\", line LINE, characters C1-C2:\n3 |   __overrides = {\n      ^\nError: [lexer] unexpected character: '_\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -579,7 +594,8 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-context-introspection.nix)
-        (err (Failure "Interpolated attribute names are not yet supported")))
+        (err (
+          "\nFile \"eval-okay-context-introspection.nix\", line LINE, characters C1-C2:\n60 | ++ builtins.concatMap rules [\n      ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -656,13 +672,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-dotslash-abs-fatal.nix)
         (err ("Identifier not bound" (ident builtins))))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-dynamic-attrs-2.nix)
-        (err (Failure "Interpolated attribute names are not yet supported")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -965,9 +974,12 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
+      ("Wrong result"
         (path eval-okay-merge-dynamic-attrs.nix)
-        (err (Failure "Interpolated attribute names are not yet supported")))
+        (expected
+         "{ set1 = { a = 1; b = 2; }; set2 = { a = 1; b = 2; }; set3 = { a = 1; b = 2; }; set4 = { a = 1; b = 2; }; }")
+        (actual
+         "{ set1 = { b = 2; }; set2 = { a = 1; }; set3 = { a = 1; b = 2; }; set4 = { a = 1; b = 2; }; }"))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

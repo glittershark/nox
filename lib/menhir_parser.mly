@@ -133,13 +133,7 @@ expr_simple:
 
 attr:
   | i=ident { Ident_attr i }
-  | parts=string_lit
-    { match (parts : Types.string_part list) with
-      | [] -> String_attr ""
-      | [ Lit s ] -> String_attr s
-      | _ ->
-        (* TODO: dynamic attribute names *)
-        failwith "Interpolated attribute names are not yet supported" }
+  | parts=string_lit { String_attr (Iarray.of_list parts) }
   ;
 
 string_lit:

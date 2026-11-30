@@ -286,12 +286,10 @@ and eval_attrset par ~env ~recursive bindings =
   Set_once.Atomic.set_exn res_set_once res;
   res
 
-and eval_attr _par ~env (attr : Ast.attr) =
+and eval_attr par ~env (attr : Ast.attr) =
   match attr with
   | Ident_attr i -> i
-  | String_attr s ->
-    (* TODO: interpolation *)
-    Ident.of_string s
+  | String_attr parts -> Ident.of_string (eval_string_parts par ~env parts)
 
 and eval_string_parts par ~env parts =
   Parallel.Arrays.Iarray.fold

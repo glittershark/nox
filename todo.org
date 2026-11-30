@@ -8,7 +8,8 @@ CLOSED: [2026-11-30 Mon 12:34]
 CLOSED: [2026-11-30 Mon 14:16]
 ** DONE Function closure environment
 CLOSED: [2026-11-30 Mon 14:34]
-** TODO String interpolation for attrs
+** DONE String interpolation for attrs
+CLOSED: [2026-11-30 Mon 14:42]
 ** TODO ~let { ... }~
 ** TODO ~?~ operator
 ** DONE ~inherit~

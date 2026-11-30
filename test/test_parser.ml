@@ -98,7 +98,7 @@ let%expect_test "attrsets" =
     ((
       desc (
         Attrset (
-          (attrs ((Plain (((String_attr "")) ((desc (Lit (Integer 1))))))))
+          (attrs ((Plain (((String_attr ())) ((desc (Lit (Integer 1))))))))
           (recursive false)))))
     |}];
   test {|rec { foo = 1; bar = foo + 2; }|};

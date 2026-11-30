@@ -75,7 +75,7 @@ and bin_op = Types.bin_op =
 
 and attr = Types.attr =
   | Ident_attr of Ident.t
-  | String_attr of string (* TODO: interpolation *)
+  | String_attr of string_part iarray
 [@@deriving sexp_of]
 
 and attr_path = attr iarray [@@deriving sexp_of]

@@ -103,7 +103,7 @@ and bin_op =
 
 and attr =
   | Ident_attr of Ident.t
-  | String_attr of string (* TODO: interpolation *)
+  | String_attr of string_part iarray
 
 and attr_path = attr iarray
 
