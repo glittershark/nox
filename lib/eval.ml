@@ -11,10 +11,7 @@ end
 let rec eval par ~context ~(env : Env.t) (expr : Ast.expr) =
   match expr.desc with
   | Lit v -> v
-  | Ident ident ->
-    (match Env.find par env ~ident with
-     | Null -> raise_s [%message "Identifier not bound" (ident : Ident.t)]
-     | This v -> v)
+  | Ident ident -> Env.find_exn par env ~ident
   | String_lit { parts } -> String (eval_string_parts par ~context ~env parts)
   (* short-circuiting binops *)
   | Bin_op { lhs; op = (And | Or) as op; rhs } ->
@@ -179,6 +176,9 @@ and eval_attrset par ~context ~env ~recursive bindings =
           ~attrs:(Value.thunk (fun _par -> Attrs (Set_once.Atomic.get_exn res_set_once)))
       else env)
   in
+  let already_defined key =
+    raise_s [%message "Attribute already defined" ~_:(key : Ident.t)]
+  in
   let res =
     { Value.Attrs.attrs =
         (* TODO: parallel fold with recursive merge *)
@@ -207,13 +207,20 @@ and eval_attrset par ~context ~env ~recursive bindings =
                          match Option.map ~f:(Value.recursive_force par) next with
                          | None -> Ident.Map.empty
                          | Some (Value.Attrs { attrs }) -> attrs
-                         | _ -> raise_s [%message "Attribute already defined"]
+                         | _ -> already_defined key
                        in
                        Value.Attrs { attrs = assign next (n - 1) })
                      [@nontail])
               in
               assign res (Iarray.length attrpath) [@nontail]
-            | Inherit _ | Inherit_from _ -> failwith "TODO")
+            | Inherit attrs ->
+              Iarray.fold attrs ~init:res ~f:(fun res attr ->
+                let ident = eval_attr par ~env attr in
+                match Map.add res ~key:ident ~data:(Env.find_exn par env ~ident) with
+                | `Ok m -> m
+                | `Duplicate -> already_defined ident)
+              [@nontail]
+            | Inherit_from _ -> failwith "TODO")
     }
   in
   Set_once.Atomic.set_exn res_set_once res;

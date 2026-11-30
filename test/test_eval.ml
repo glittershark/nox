@@ -168,6 +168,30 @@ let%expect_test "&& and ||" =
   [%expect {| true |}]
 ;;
 
+let%expect_test "inherit" =
+  test_parse_and_eval {|
+    let x = 4; in
+    { inherit x; y = 7; }
+  |};
+  [%expect {| { x = 4; y = 7; } |}];
+  test_parse_and_eval {|
+    let x = 4; y = 9; in
+    { inherit x y; z = 7; }
+  |};
+  [%expect {| { x = 4; y = 9; z = 7; } |}];
+  test_parse_and_eval {|
+    let x = 4; y = 9; in
+    rec { inherit x y; z = y + 2; }
+  |};
+  [%expect {| { x = 4; y = 9; z = 11; } |}];
+  test_parse_and_eval
+    {|
+    let x = 4; y = 9; in
+    rec { inherit x y; z = { inherit y; x = x + 2; }; }
+  |};
+  [%expect {| { x = 4; y = 9; z = { x = 6; y = 9; }; } |}]
+;;
+
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
     let dir = Unix.opendir "lang" in

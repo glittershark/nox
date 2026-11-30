@@ -28,3 +28,9 @@ let find par t ~ident =
         raise_s [%message "Expected a set in `with`, but got" ~_:(value : Value.t)])
     [@nontail]
 ;;
+
+let find_exn par t ~ident =
+  match find par t ~ident with
+  | Null -> raise_s [%message "Identifier not bound" (ident : Ident.t)]
+  | This v -> v
+;;
