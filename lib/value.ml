@@ -223,3 +223,9 @@ let rec equal par a b =
   (* Lambdas are never equal, not even to themselves. *)
   | Lambda _, _ -> false
 ;;
+
+let to_attrs_exn par t =
+  match recursive_force par t with
+  | Attrs attrs -> attrs
+  | v -> raise_s [%message "Expected an attribute set, but got:" ~_:(v : t)]
+;;

@@ -67,16 +67,14 @@ let rec eval par ~context ~(env : Env.t) (expr : Ast.expr) =
       ~init:source
       ~f:(fun res attr ->
         let attr = eval_attr par ~env attr in
-        match Value.recursive_force par res with
-        | Attrs { attrs } ->
-          (match Map.find attrs attr with
-           | None ->
-             Stop
-               (match default with
-                | Null -> raise_s [%message "Attr not found" (path : Ast.attr_path)]
-                | This default -> eval par ~context ~env default)
-           | Some value -> Continue value)
-        | _ -> raise_s [%message "Not an attribute set"])
+        let attrs = Value.to_attrs_exn par res in
+        match Map.find attrs.attrs attr with
+        | None ->
+          Stop
+            (match default with
+             | Null -> raise_s [%message "Attr not found" (path : Ast.attr_path)]
+             | This default -> eval par ~context ~env default)
+        | Some value -> Continue value)
       ~finish:Fn.id [@nontail]
   | Path_lit { parts } ->
     let raw = eval_string_parts par ~context ~env parts in
@@ -168,13 +166,13 @@ and eval_apply par ~context ~env func args =
 and eval_attrset par ~context ~env ~recursive bindings =
   let res_set_once = Set_once.Atomic.create () in
   let binding_env =
-    Portable_lazy.from_fun (fun () ->
-      if recursive
-      then
+    if recursive
+    then
+      Portable_lazy.from_fun (fun () ->
         Env.add_with
           env
-          ~attrs:(Value.thunk (fun _par -> Attrs (Set_once.Atomic.get_exn res_set_once)))
-      else env)
+          ~attrs:(Value.thunk (fun _par -> Attrs (Set_once.Atomic.get_exn res_set_once))))
+    else Portable_lazy.from_val env
   in
   let already_defined key =
     raise_s [%message "Attribute already defined" ~_:(key : Ident.t)]
@@ -220,7 +218,22 @@ and eval_attrset par ~context ~env ~recursive bindings =
                 | `Ok m -> m
                 | `Duplicate -> already_defined ident)
               [@nontail]
-            | Inherit_from _ -> failwith "TODO")
+            | Inherit_from { from; attrs } ->
+              let from =
+                Value.thunk (fun par ->
+                  eval par ~context ~env:(Portable_lazy.force binding_env) from)
+              in
+              Iarray.fold attrs ~init:res ~f:(fun res attr ->
+                let ident = eval_attr par ~env attr in
+                let data =
+                  Value.thunk (fun par ->
+                    let from = Value.to_attrs_exn par from in
+                    Map.find_exn from.attrs ident)
+                in
+                match Map.add res ~key:ident ~data with
+                | `Ok m -> m
+                | `Duplicate -> already_defined ident)
+              [@nontail])
     }
   in
   Set_once.Atomic.set_exn res_set_once res;
