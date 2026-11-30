@@ -31,6 +31,17 @@ let%expect_test "strings" =
   [%expect {| ((desc (String_lit (parts ((Lit \)))))) |}]
 ;;
 
+let%expect_test "identifiers" =
+  test "_foo";
+  [%expect {| ((desc (Ident _foo))) |}];
+  test "__foo";
+  [%expect {| ((desc (Ident __foo))) |}];
+  test "'foo";
+  [%expect {| ((desc (Ident 'foo))) |}];
+  test "foo'";
+  [%expect {| ((desc (Ident foo'))) |}]
+;;
+
 let%expect_test "attr select" =
   test "foo.bar";
   [%expect

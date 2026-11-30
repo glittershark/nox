@@ -19,7 +19,8 @@ CLOSED: [2026-11-30 Mon 12:56]
 ** TODO indented strings
 ** TODO block comments
 ** TODO Home paths
-** TODO leading ~_~ and ~'~ are allowed in identifiers
+** DONE leading ~_~ and ~'~ are allowed in identifiers
+CLOSED: [2026-11-30 Mon 14:48]
 ** TODO ~++~
 ** TODO ~!~
 ** TODO ~->~

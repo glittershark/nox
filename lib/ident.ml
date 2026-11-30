@@ -27,11 +27,14 @@ let to_string =
     String.Escaping.escape ~escapeworthy:[ '"'; '$'; '\\' ] ~escape_char:'\\'
     |> (Staged.unstage [@mode portable])
   in
+  let is_valid_first_char chr =
+    Char.is_alpha chr || [%equal: char] chr '_' || [%equal: char] chr '\''
+  in
   fun s ->
     if String.is_empty s
        || Core.Set.mem keywords s
        || not
-            (Char.is_alpha (String.nget s 0)
+            (is_valid_first_char (String.nget s 0)
              && String.for_all s ~f:(fun char ->
                Char.is_alphanum char || List.mem ~equal:[%equal: char] [ '-'; '_' ] char)
             )

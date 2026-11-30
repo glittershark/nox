@@ -48,6 +48,8 @@ let newline = "\r\n" | '\r' | '\n'
 let ident_start_char = [
   'A'-'Z'
   'a'-'z'
+  '_'
+  '\''
 ]
 let ident_char = ident_start_char | [ '0'-'9' '_' '-']
 let ident = ident_start_char ident_char*

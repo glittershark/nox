@@ -393,6 +393,13 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected ok"
+        (path eval-fail-set-override.nix)
+        (value (Attrs ((attrs ((__overrides (Integer 1))))))))
+      (* CR require-failed: test_eval.ml:LINE:COL.
+         Do not 'X' this CR; instead make the required property true,
+         which will make the CR disappear.  For more information, see
+         [Expect_test_helpers_base.require]. *)
+      ("Unexpected ok"
         (path eval-fail-short-path-literal.nix)
         (value (
           Path
@@ -470,10 +477,11 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
+      ("Wrong result"
         (path eval-okay-attrs6.nix)
-        (err (
-          "\nFile \"eval-okay-attrs6.nix\", line LINE, characters C1-C2:\n3 |   __overrides = {\n      ^\nError: [lexer] unexpected character: '_\n")))
+        (expected
+         "{ __overrides = { bar = \"qux\"; }; bar = \"qux\"; foo = \"bar\"; }")
+        (actual "{ __overrides = { bar = \"qux\"; }; foo = \"bar\"; }"))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -497,7 +505,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-backslash-newline-2.nix)
         (err (
-          "\nFile \"eval-okay-backslash-newline-2.nix\", line LINE, characters C1-C2:\n1 | ''a''\\\n    ^\nError: [lexer] unexpected character: ''\n")))
+          "\nFile \"eval-okay-backslash-newline-2.nix\", line LINE, characters C1-C2:\n1 | ''a''\\\n         ^\nError: [lexer] unexpected character: '\\\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -542,7 +550,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-callable-attrs.nix)
         (err (
-          "\nFile \"eval-okay-callable-attrs.nix\", line LINE, characters C1-C2:\n3 |     __functor = self: x: self.foo && x;\n        ^\nError: [lexer] unexpected character: '_\n")))
+          "\nFile \"eval-okay-callable-attrs.nix\", line LINE, characters C1-C2:\n6 |   // {\n      ^\nError: [lexer] unexpected character: '/\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -617,8 +625,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-curpos.nix)
-        (err (
-          "\nFile \"eval-okay-curpos.nix\", line LINE, characters C1-C2:\n3 |   x = __curPos;\n          ^\nError: [lexer] unexpected character: '_\n")))
+        (err ("Identifier not bound" (ident __curPos))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -656,8 +663,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-derivation-legacy.nix)
-        (err (
-          "\nFile \"eval-okay-derivation-legacy.nix\", line LINE, characters C1-C2:\n5 |   __structuredAttrs = true;\n      ^\nError: [lexer] unexpected character: '_\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -772,23 +778,21 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-foldlStrict-lazy-elements.nix)
         (err (
-          "\nFile \"eval-okay-foldlStrict-lazy-elements.nix\", line LINE, characters C1-C2:\n3 |   lst = builtins.foldl' (acc: x: acc ++ [ x ]) [ ] [ 42 (throw \"this shouldn't be evaluated\") ];\n                          ^\nError: [lexer] unexpected character: ''\n")))
+          "\nFile \"eval-okay-foldlStrict-lazy-elements.nix\", line LINE, characters C1-C2:\n3 |   lst = builtins.foldl' (acc: x: acc ++ [ x ]) [ ] [ 42 (throw \"this shouldn't be evaluated\") ];\n                                          ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-foldlStrict-lazy-initial-accumulator.nix)
-        (err (
-          "\nFile \"eval-okay-foldlStrict-lazy-initial-accumulator.nix\", line LINE, characters C1-C2:\n3 | builtins.foldl' (_: x: x) (throw \"This is never forced\") [\n                  ^\nError: [lexer] unexpected character: ''\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-foldlStrict.nix)
-        (err (
-          "\nFile \"eval-okay-foldlStrict.nix\", line LINE, characters C1-C2:\n3 | builtins.foldl' (x: y: x + y) 0 (range 1 1000)\n                  ^\nError: [lexer] unexpected character: ''\n")))
+        (err ("Identifier not bound" (ident import))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -796,7 +800,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-fromTOML-timestamps.nix)
         (err (
-          "\nFile \"eval-okay-fromTOML-timestamps.nix\", line LINE, characters C1-C2:\n1 | builtins.fromTOML ''\n                      ^\nError: [lexer] unexpected character: ''\n")))
+          "\nFile \"eval-okay-fromTOML-timestamps.nix\", line LINE, characters C1-C2:\n2 |   key = \"value\"\n          ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -804,15 +808,14 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-fromTOML.nix)
         (err (
-          "\nFile \"eval-okay-fromTOML.nix\", line LINE, characters C1-C2:\n3 |   (builtins.fromTOML ''\n                         ^\nError: [lexer] unexpected character: ''\n")))
+          "\nFile \"eval-okay-fromTOML.nix\", line LINE, characters C1-C2:\n6 |     title = \"TOML Example\"\n              ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-fromjson-escapes.nix)
-        (err (
-          "\nFile \"eval-okay-fromjson-escapes.nix\", line LINE, characters C1-C2:\n4 |   ''\"quote \\\" reverse solidus \\\\ solidus \\/ backspace \\b formfeed \\f newline \\n carriage return \\r horizontal tab \\t 1 char unicode encoded backspace \\u0008 1 char unicode encoded e with accent \\u00e9 2 char unicode encoded s with caron \\u0161 3 char unicode encoded rightwards arrow \\u2192\"''\n      ^\nError: [lexer] unexpected character: ''\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -820,7 +823,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-fromjson.nix)
         (err (
-          "\nFile \"eval-okay-fromjson.nix\", line LINE, characters C1-C2:\n1 | builtins.fromJSON ''\n                      ^\nError: [lexer] unexpected character: ''\n")))
+          "\nFile \"eval-okay-fromjson.nix\", line LINE, characters C1-C2:\n3 |     \"Video\": {\n               ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -901,7 +904,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-ind-string.nix)
         (err (
-          "\nFile \"eval-okay-ind-string.nix\", line LINE, characters C1-C2:\n3 |   s1 = ''\n           ^\nError: [lexer] unexpected character: ''\n")))
+          "\nFile \"eval-okay-ind-string.nix\", line LINE, characters C1-C2:\n7 |     indentation of all lines in the string\n                                 ^^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -915,8 +918,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-inherit-from.nix)
-        (err (
-          "\nFile \"eval-okay-inherit-from.nix\", line LINE, characters C1-C2:\n30 |     __overrides.y.d = [ ];\n         ^\nError: [lexer] unexpected character: '_\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -992,10 +994,10 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-overrides.nix)
-        (err (
-          "\nFile \"eval-okay-overrides.nix\", line LINE, characters C1-C2:\n10 |   __overrides = overrides;\n       ^\nError: [lexer] unexpected character: '_\n")))
+      ("Wrong result"
+        (path     eval-okay-overrides.nix)
+        (expected 2)
+        (actual   1))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1025,8 +1027,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-path.nix)
-        (err (
-          "\nFile \"eval-okay-path.nix\", line LINE, characters C1-C2:\n5 |     filter = path: _: baseNameOf path == \"data\";\n                       ^\nError: [lexer] unexpected character: '_\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1099,7 +1100,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-regex-match2.nix)
         (err (
-          "\nFile \"eval-okay-regex-match2.nix\", line LINE, characters C1-C2:\n17 |       ''(.*)e?abi.*''\n           ^\nError: [lexer] unexpected character: ''\n")))
+          "\nFile \"eval-okay-regex-match2.nix\", line LINE, characters C1-C2:\n17 |       ''(.*)e?abi.*''\n              ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1108,22 +1109,6 @@ module%test Lang_tests = struct
         (path eval-okay-regex-split.nix)
         (err (
           "\nFile \"eval-okay-regex-split.nix\", line LINE, characters C1-C2:\n9 |   ];\n       ^\nError: [parser] unexpected token\n")))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-regression-20220122.nix)
-        (err (
-          "\nFile \"eval-okay-regression-20220122.nix\", line LINE, characters C1-C2:\n1 | ((_: _) 1) + ((__: __) 2)\n      ^\nError: [lexer] unexpected character: '_\n")))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-regression-20220125.nix)
-        (err (
-          "\nFile \"eval-okay-regression-20220125.nix\", line LINE, characters C1-C2:\n1 | ((__curPosFoo: __curPosFoo) 1) + ((__curPosBar: __curPosBar) 2)\n      ^\nError: [lexer] unexpected character: '_\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1250,32 +1235,28 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-toJSON-peel.nix)
-        (err (
-          "\nFile \"eval-okay-toJSON-peel.nix\", line LINE, characters C1-C2:\n26 |     __toString = self: \"won\";\n         ^\nError: [lexer] unexpected character: '_\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-toString-peel.nix)
-        (err (
-          "\nFile \"eval-okay-toString-peel.nix\", line LINE, characters C1-C2:\n1 | \"${{ __toString = self: a.nix; }}\"\n         ^\nError: [lexer] unexpected character: '_\n")))
+        (err (Failure "TODO: other coercions")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-toString-returning-path.nix)
-        (err (
-          "\nFile \"eval-okay-toString-returning-path.nix\", line LINE, characters C1-C2:\n1 | toString { __toString = self: a.nix; }\n               ^\nError: [lexer] unexpected character: '_\n")))
+        (err ("Identifier not bound" (ident toString))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-tojson.nix)
-        (err (
-          "\nFile \"eval-okay-tojson.nix\", line LINE, characters C1-C2:\n23 |     __toString = self: self.a;\n         ^\nError: [lexer] unexpected character: '_\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

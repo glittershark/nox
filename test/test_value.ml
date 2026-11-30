@@ -20,7 +20,9 @@ let%expect_test "weird ident printing" =
   test "in";
   [%expect {| "in" |}];
   test "inx";
-  [%expect {| inx |}]
+  [%expect {| inx |}];
+  test "__overrides";
+  [%expect {| __overrides |}]
 ;;
 
 let%expect_test "Value.to_string round-trips with parse+eval" =
