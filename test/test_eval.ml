@@ -8,12 +8,44 @@ let context =
 
 let par = Parallel.sequential
 
-let test_eval ?(force = false) ?(print = false) expr =
+let nix_eval expr =
+  let process =
+    Unix.create_process ~prog:"nix-instantiate" ~args:[ "--eval"; "--strict"; "-E"; expr ]
+  in
+  Unix.close process.stdin;
+  let read fd =
+    let ic = Unix.in_channel_of_descr fd in
+    let s = In_channel.input_all ic in
+    In_channel.close ic;
+    s
+  in
+  let stdout = read process.stdout in
+  let stderr = read process.stderr in
+  match Unix.waitpid process.pid with
+  | Ok () -> String.rstrip stdout
+  | Error err ->
+    raise_s
+      [%message
+        "nix-instantiate failed"
+          (expr : string)
+          (err : Unix.Exit_or_signal.error)
+          (stderr : string)]
+;;
+
+let test_eval ?(force = false) ?(print = false) ?compare_against_nix expr =
   let res = Nox.eval ~context par { desc = expr } in
   let res = if force then Nox.Value.deep_force par res else res in
-  if print
-  then print_endline (Nox.Value.to_string par res)
-  else print_s [%sexp (res : Nox.Value.t)]
+  let res_string = Nox.Value.to_string par res in
+  if print then print_endline res_string else print_s [%sexp (res : Nox.Value.t)];
+  match compare_against_nix with
+  | None -> ()
+  | Some expr_string ->
+    let nix_res = nix_eval expr_string |> String.strip in
+    require_equal
+      ~if_false_then_print_s:(lazy [%message "Nix eval result did not match"])
+      (module String)
+      res_string
+      nix_res
 ;;
 
 let%expect_test "literal integer" =
@@ -21,9 +53,13 @@ let%expect_test "literal integer" =
   [%expect {| (Integer 1) |}]
 ;;
 
-let test_parse_and_eval ?force ?print expr_string =
+let test_parse_and_eval ?force ?print ?(compare_against_nix = true) expr_string =
   let expr = Nox.Parser.parse_string expr_string in
-  test_eval ?force ?print expr.desc
+  test_eval
+    ?force
+    ?print
+    ?compare_against_nix:(Option.some_if compare_against_nix expr_string)
+    expr.desc
 ;;
 
 let%expect_test "literal integer, parsed" =
@@ -38,11 +74,15 @@ let%expect_test "literal integer, parsed" =
 
 let%expect_test "set with nested attrs" =
   test_parse_and_eval "{x.y = 4;}";
-  [%expect {| (Attrs ((attrs ((x (Attrs ((attrs ((y (Thunk <thunk>))))))))))) |}]
+  [%expect {| (Attrs ((attrs ((x (Attrs ((attrs ((y (Thunk (Integer 4)))))))))))) |}]
 ;;
 
 let%expect_test "attr selection" =
-  test_parse_and_eval ~print:true ~force:true "let m = { x.y = 4; }; in [ m m.x m.x.y ]";
+  test_parse_and_eval
+    ~print:true
+    ~force:true
+    ~compare_against_nix:false
+    "let m = { x.y = 4; }; in [ m m.x m.x.y ]";
   [%expect {| [  { x = { y = 4; }; } { y = 4; } 4 ] |}]
 ;;
 
@@ -63,7 +103,8 @@ let%expect_test "string interpolation" =
     let x = ./foo; in
     "the path is: ${./foo}"
     |});
-  [%expect {|
+  [%expect
+    {|
     (* CR-soon require-failed: test/test_eval.ml:LINE:COL.
        Do not 'X' this CR; instead make the required property true,
        which will make the CR disappear.  For more information, see
@@ -73,9 +114,9 @@ let%expect_test "string interpolation" =
 ;;
 
 let%expect_test "paths" =
-  test_parse_and_eval ~print:true ~force:true "./foo";
+  test_parse_and_eval ~print:true ~force:true ~compare_against_nix:false "./foo";
   [%expect {| /eval/directory/foo |}];
-  test_parse_and_eval ~print:true ~force:true "../foo";
+  test_parse_and_eval ~print:true ~force:true ~compare_against_nix:false "../foo";
   [%expect {| /eval/foo |}]
 ;;
 
@@ -88,7 +129,9 @@ let%expect_test "with" =
     with stuff;
     four + three + seven
     |};
-  [%expect {| 14 |}]
+  [%expect {| 14 |}];
+  test_parse_and_eval ~print:true ~force:true {| let a = 1; in with { a = 2; }; a |};
+  [%expect {| 1 |}]
 ;;
 
 let%expect_test "equal" =
