@@ -1,6 +1,6 @@
 %token EOF LPAR RPAR LCURLY RCURLY LSQUARE RSQUARE LET IN SEMI COLN NULL PLUS 
 %token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY WITH EQEQ NEQ
-%token ANDAND OROR REC
+%token ANDAND OROR REC INHERIT
 %token STRING_START STRING_END
 %token <string> STRING_PART
 %token <string> IDENT
@@ -140,11 +140,13 @@ string_part:
   ;
 
 binding:
-  a=attr_path 
-  EQUAL
-  value=expr
-  SEMI
-  { (a, value) }
+  | a=attr_path EQUAL value=expr SEMI
+    { Plain (a, value) }
+  | INHERIT attrs=attr+ SEMI
+    { Inherit (Iarray.of_list attrs) }
+  | INHERIT LPAR from=expr RPAR attrs=attr+ SEMI
+    { Inherit_from { from; attrs = Iarray.of_list attrs } }
+  ;
 
 attr_path:
   p=attr_path_aux { Vec.to_iarray p }

@@ -101,6 +101,7 @@ rule token = parse
   | "or" { OR }
   | "with" { WITH }
   | "rec" { REC }
+  | "inherit" { INHERIT }
 
   | '"' { push String; STRING_START }
 

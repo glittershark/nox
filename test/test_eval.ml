@@ -484,7 +484,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-delayed-with-inherit.nix)
         (err (
-          "\nFile \"eval-okay-delayed-with-inherit.nix\", line LINE, characters C1-C2:\n11 |       inherit b;\n                   ^\nError: [parser] unexpected token\n")))
+          "\nFile \"eval-okay-delayed-with-inherit.nix\", line LINE, characters C1-C2:\n29 |   pkgs = pkgs_ // (packageOverrides pkgs_);\n                    ^\nError: [lexer] unexpected character: '/\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -492,7 +492,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-delayed-with.nix)
         (err (
-          "\nFile \"eval-okay-delayed-with.nix\", line LINE, characters C1-C2:\n12 |       inherit b;\n                   ^\nError: [parser] unexpected token\n")))
+          "\nFile \"eval-okay-delayed-with.nix\", line LINE, characters C1-C2:\n31 |       b = derivation (b.drvAttrs // { name = \"$\n                                      ^\nError: [lexer] unexpected character: '/\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -698,10 +698,7 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-getattrpos.nix)
-        (err (
-          "\nFile \"eval-okay-getattrpos.nix\", line LINE, characters C1-C2:\n8 |   inherit (pos) column line;\n              ^\nError: [parser] unexpected token\n")))
+      ("Unexpected error" (path eval-okay-getattrpos.nix) (err (Failure TODO)))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -767,8 +764,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-inherit-attr-pos.nix)
-        (err (
-          "\nFile \"eval-okay-inherit-attr-pos.nix\", line LINE, characters C1-C2:\n4 |   y = { inherit d x; };\n                    ^\nError: [parser] unexpected token\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -776,15 +772,14 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-inherit-from.nix)
         (err (
-          "\nFile \"eval-okay-inherit-from.nix\", line LINE, characters C1-C2:\n3 |     (builtins.trace \"used\" {\n        ^\nError: [parser] unexpected token\n")))
+          "\nFile \"eval-okay-inherit-from.nix\", line LINE, characters C1-C2:\n30 |     __overrides.y.d = [ ];\n         ^\nError: [lexer] unexpected character: '_\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-intersectAttrs.nix)
-        (err (
-          "\nFile \"eval-okay-intersectAttrs.nix\", line LINE, characters C1-C2:\n31 |     inherit (alphabet)\n                 ^\nError: [parser] unexpected token\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -808,7 +803,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-listtoattrs.nix)
         (err (
-          "\nFile \"eval-okay-listtoattrs.nix\", line LINE, characters C1-C2:\n5 |   asi = name: value: { inherit name value; };\n                                   ^^^^\nError: [parser] unexpected token\n")))
+          "\nFile \"eval-okay-listtoattrs.nix\", line LINE, characters C1-C2:\n11 |   b = builtins.listToAttrs (list ++ list);\n                                       ^\nError: [parser] unexpected token\n")))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1049,10 +1044,7 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-scope-7.nix)
-        (err (
-          "\nFile \"eval-okay-scope-7.nix\", line LINE, characters C1-C2:\n2 |   inherit (x) y;\n              ^\nError: [parser] unexpected token\n")))
+      ("Unexpected error" (path eval-okay-scope-7.nix) (err (Failure TODO)))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1248,7 +1240,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-zipAttrsWith.nix)
         (err (
-          "\nFile \"eval-okay-zipAttrsWith.nix\", line LINE, characters C1-C2:\n6 | builtins.zipAttrsWith (n: v: { inherit n v; }) (\n                                           ^\nError: [parser] unexpected token\n")))
+          "\nFile \"eval-okay-zipAttrsWith.nix\", line LINE, characters C1-C2:\n7 |   map (n: { ${builtins.substring n 1 str} = n; }) (range 0 31)\n                ^\nError: [lexer] unexpected character: '$\n")))
       |}]
   ;;
 end

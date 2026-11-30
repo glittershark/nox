@@ -48,12 +48,21 @@ and string_part = Types.string_part =
 [@@deriving sexp_of]
 
 and attrset_expr = Types.attrset_expr =
-  { attrs : (attr_path * expr) iarray
+  { attrs : bindings
   ; recursive : bool
   }
 [@@deriving sexp_of]
 
-and bindings = (attr_path * expr) iarray [@@deriving sexp_of]
+and bindings = binding iarray [@@deriving sexp_of]
+
+and binding = Types.binding =
+  | Plain of (attr_path * expr)
+  | Inherit of attr iarray
+  | Inherit_from of
+      { from : expr
+      ; attrs : attr iarray
+      }
+[@@deriving sexp_of]
 
 and bin_op = Types.bin_op =
   | Eq

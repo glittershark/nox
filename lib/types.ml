@@ -73,7 +73,15 @@ and attrset_expr =
   ; recursive : bool
   }
 
-and bindings = (attr_path * expr) iarray
+and bindings = binding iarray
+
+and binding =
+  | Plain of (attr_path * expr)
+  | Inherit of attr iarray
+  | Inherit_from of
+      { from : expr
+      ; attrs : attr iarray
+      }
 
 and bin_op =
   | Eq

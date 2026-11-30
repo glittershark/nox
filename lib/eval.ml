@@ -185,32 +185,35 @@ and eval_attrset par ~context ~env ~recursive bindings =
         Iarray.fold
           bindings
           ~init:(Ident.Map.empty : Value.t Ident.Map.t)
-          ~f:(fun res (attrpath, expr) ->
-            let rec assign m n =
-              match n with
-              | 0 -> m
-              | n ->
-                let key =
-                  Iarray.get attrpath (Iarray.length attrpath - n) |> eval_attr par ~env
-                in
-                (match n with
-                 | 1 ->
-                   Map.set
-                     m
-                     ~key
-                     ~data:(thunk ~context ~env:(Portable_lazy.force binding_env) expr)
-                 | n ->
-                   Map.update m key ~f:(fun next ->
-                     let next =
-                       match Option.map ~f:(Value.recursive_force par) next with
-                       | None -> Ident.Map.empty
-                       | Some (Value.Attrs { attrs }) -> attrs
-                       | _ -> raise_s [%message "Attribute already defined"]
-                     in
-                     Value.Attrs { attrs = assign next (n - 1) })
-                   [@nontail])
-            in
-            assign res (Iarray.length attrpath) [@nontail])
+          ~f:(fun res binding ->
+            match binding with
+            | Plain (attrpath, expr) ->
+              let rec assign m n =
+                match n with
+                | 0 -> m
+                | n ->
+                  let key =
+                    Iarray.get attrpath (Iarray.length attrpath - n) |> eval_attr par ~env
+                  in
+                  (match n with
+                   | 1 ->
+                     Map.set
+                       m
+                       ~key
+                       ~data:(thunk ~context ~env:(Portable_lazy.force binding_env) expr)
+                   | n ->
+                     Map.update m key ~f:(fun next ->
+                       let next =
+                         match Option.map ~f:(Value.recursive_force par) next with
+                         | None -> Ident.Map.empty
+                         | Some (Value.Attrs { attrs }) -> attrs
+                         | _ -> raise_s [%message "Attribute already defined"]
+                       in
+                       Value.Attrs { attrs = assign next (n - 1) })
+                     [@nontail])
+              in
+              assign res (Iarray.length attrpath) [@nontail]
+            | Inherit _ | Inherit_from _ -> failwith "TODO")
     }
   in
   Set_once.Atomic.set_exn res_set_once res;

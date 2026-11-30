@@ -68,8 +68,9 @@ module Term = struct
       { desc =
           Let
             { bindings =
-                Iarray.singleton
-                  ([: Nox.Ast.Ident_attr (Nox.Ident.of_string name) :], to_expr bound)
+                [: Plain
+                     ([: Nox.Ast.Ident_attr (Nox.Ident.of_string name) :], to_expr bound)
+                :]
             ; body = to_expr body
             }
       }
@@ -82,8 +83,8 @@ module Term = struct
       | Add (lhs, rhs) -> eval env lhs + eval env rhs
       | Sub (lhs, rhs) -> eval env lhs - eval env rhs
       | Let (name, bound, body) ->
-        (* [let] is recursive, but the generator never refers to [name] within [bound],
-           so evaluating [bound] in the enclosing scope is equivalent. *)
+        (* [let] is recursive, but the generator never refers to [name] within [bound], so
+           evaluating [bound] in the enclosing scope is equivalent. *)
         eval (Map.set env ~key:name ~data:(eval env bound)) body
     in
     eval String.Map.empty t

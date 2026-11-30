@@ -98,7 +98,7 @@ let%expect_test "attrsets" =
     ((
       desc (
         Attrset (
-          (attrs ((((String_attr "")) ((desc (Lit (Integer 1)))))))
+          (attrs ((Plain (((String_attr "")) ((desc (Lit (Integer 1))))))))
           (recursive false)))))
     |}];
   test {|rec { foo = 1; bar = foo + 2; }|};
@@ -108,15 +108,56 @@ let%expect_test "attrsets" =
       desc (
         Attrset (
           (attrs (
-            (((Ident_attr foo)) ((desc (Lit (Integer 1)))))
-            (((Ident_attr bar))
-             ((
-               desc (
-                 Bin_op
-                 (lhs ((desc (Ident foo))))
-                 (op Plus)
-                 (rhs ((desc (Lit (Integer 2)))))))))))
+            (Plain (((Ident_attr foo)) ((desc (Lit (Integer 1))))))
+            (Plain (
+              ((Ident_attr bar))
+              ((
+                desc (
+                  Bin_op
+                  (lhs ((desc (Ident foo))))
+                  (op Plus)
+                  (rhs ((desc (Lit (Integer 2))))))))))))
           (recursive true)))))
+    |}];
+  test {|{inherit x; y = z; }|};
+  [%expect
+    {|
+    ((
+      desc (
+        Attrset (
+          (attrs (
+            (Inherit ((Ident_attr x)))
+            (Plain (((Ident_attr y)) ((desc (Ident z)))))))
+          (recursive false)))))
+    |}];
+  test {|{inherit x y z; p = q; }|};
+  [%expect
+    {|
+    ((
+      desc (
+        Attrset (
+          (attrs (
+            (Inherit (
+              (Ident_attr x)
+              (Ident_attr y)
+              (Ident_attr z)))
+            (Plain (((Ident_attr p)) ((desc (Ident q)))))))
+          (recursive false)))))
+    |}];
+  test {|{inherit (x) y z; p = q; }|};
+  [%expect
+    {|
+    ((
+      desc (
+        Attrset (
+          (attrs (
+            (Inherit_from
+              (from ((desc (Ident x))))
+              (attrs (
+                (Ident_attr y)
+                (Ident_attr z))))
+            (Plain (((Ident_attr p)) ((desc (Ident q)))))))
+          (recursive false)))))
     |}]
 ;;
 
@@ -183,13 +224,14 @@ let%expect_test "string interpolation" =
                   desc (
                     Attrset (
                       (attrs ((
-                        ((Ident_attr a))
-                        ((
-                          desc (
-                            String_lit (
-                              parts (
-                                (Lit in)
-                                (Interp ((desc (String_lit (parts ((Lit ner)))))))))))))))
+                        Plain (
+                          ((Ident_attr a))
+                          ((
+                            desc (
+                              String_lit (
+                                parts (
+                                  (Lit in)
+                                  (Interp ((desc (String_lit (parts ((Lit ner))))))))))))))))
                       (recursive false))))))
                 (path ((Ident_attr a)))
                 (default ())))))
@@ -418,11 +460,12 @@ let%expect_test "path interpolation" =
                   desc (
                     Attrset (
                       (attrs ((
-                        ((Ident_attr a))
-                        ((
-                          desc (
-                            Path_lit (
-                              parts ((Lit ./b/) (Interp ((desc (Ident c))))))))))))
+                        Plain (
+                          ((Ident_attr a))
+                          ((
+                            desc (
+                              Path_lit (
+                                parts ((Lit ./b/) (Interp ((desc (Ident c)))))))))))))
                       (recursive false))))))
                 (path ((Ident_attr a)))
                 (default ())))))
@@ -462,9 +505,10 @@ let%expect_test "path interpolation" =
       desc (
         Let
         (bindings (
-          (((Ident_attr a)) ((desc (Path_lit (parts ((Lit ./a)))))))
-          (((Ident_attr b))
-           ((desc (Path_lit (parts ((Lit ./b/) (Interp ((desc (Ident x))))))))))))
+          (Plain (((Ident_attr a)) ((desc (Path_lit (parts ((Lit ./a))))))))
+          (Plain (
+            ((Ident_attr b))
+            ((desc (Path_lit (parts ((Lit ./b/) (Interp ((desc (Ident x)))))))))))))
         (body ((desc (Ident a)))))))
     |}]
 ;;
@@ -493,8 +537,8 @@ let%expect_test "comments" =
       desc (
         Attrset (
           (attrs (
-            (((Ident_attr a)) ((desc (Lit (Integer 1)))))
-            (((Ident_attr b)) ((desc (Lit (Integer 2)))))))
+            (Plain (((Ident_attr a)) ((desc (Lit (Integer 1))))))
+            (Plain (((Ident_attr b)) ((desc (Lit (Integer 2))))))))
           (recursive false)))))
     |}];
   test {|"a # not a comment"|};
