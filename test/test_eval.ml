@@ -714,22 +714,6 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Wrong result"
-        (path eval-okay-equal-function-attrset-identical.nix)
-        (expected true)
-        (actual   false))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Wrong result"
-        (path eval-okay-equal-function-list-identical.nix)
-        (expected true)
-        (actual   false))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-filter.nix)
         (err (
@@ -983,14 +967,6 @@ module%test Lang_tests = struct
         (path eval-okay-null-dynamic-attrs.nix)
         (err (
           "\nFile \"eval-okay-null-dynamic-attrs.nix\", line LINE, characters C1-C2:\n1 | { ${null} = true; } == { }\n      ^\nError: [lexer] unexpected character: '$\n")))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Wrong result"
-        (path     eval-okay-overrides.nix)
-        (expected 2)
-        (actual   1))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

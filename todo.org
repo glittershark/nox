@@ -26,6 +26,7 @@ CLOSED: [2026-11-30 Mon 14:48]
 ** TODO ~!~
 ** TODO ~->~
 ** TODO ~//~
+** TODO Detect infinite recursion
 * Builtins
 ** TODO ~import~
 ** TODO others
