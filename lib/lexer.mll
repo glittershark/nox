@@ -73,6 +73,7 @@ rule token = parse
     { token lexbuf }
   | newline
     { Lexing.new_line lexbuf; token lexbuf }
+  | '#' { comment lexbuf }
   | '(' { LPAR }
   | ')' { RPAR }
   | '{' { push Brace; LCURLY }
@@ -131,6 +132,7 @@ rule token = parse
 
 and comment = parse
   | newline { Lexing.new_line lexbuf; token lexbuf }
+  | eof { EOF }
   | _ { comment lexbuf }
 
 (* String contents. Each call returns one [STRING_PART] chunk (the parser

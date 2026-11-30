@@ -468,3 +468,39 @@ let%expect_test "path interpolation" =
         (body ((desc (Ident a)))))))
     |}]
 ;;
+
+let%expect_test "comments" =
+  test "# leading\n1";
+  [%expect {| ((desc (Lit (Integer 1)))) |}];
+  test "1 # trailing, no newline";
+  [%expect {| ((desc (Lit (Integer 1)))) |}];
+  test "1 + # in the middle\n2";
+  [%expect
+    {|
+    ((
+      desc (
+        Bin_op
+        (lhs ((desc (Lit (Integer 1)))))
+        (op Plus)
+        (rhs ((desc (Lit (Integer 2))))))))
+    |}];
+  test "# one\n# two\n1";
+  [%expect {| ((desc (Lit (Integer 1)))) |}];
+  test "{ a = 1; # after a binding\n  b = 2; }";
+  [%expect
+    {|
+    ((
+      desc (
+        Attrset (
+          (attrs (
+            (((Ident_attr a)) ((desc (Lit (Integer 1)))))
+            (((Ident_attr b)) ((desc (Lit (Integer 2)))))))
+          (recursive false)))))
+    |}];
+  test {|"a # not a comment"|};
+  [%expect {| ((desc (String_lit (parts ((Lit "a # not a comment")))))) |}];
+  test "\"${ # inside an interpolation\n x }\"";
+  [%expect {| ((desc (String_lit (parts ((Interp ((desc (Ident x))))))))) |}];
+  test "./foo# ends the path";
+  [%expect {| ((desc (Path_lit (parts ((Lit ./foo)))))) |}]
+;;
