@@ -195,6 +195,10 @@ let%expect_test "inherit" =
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
     let dir = Unix.opendir "lang" in
+    let cwd = Unix.getcwd () in
+    let context =
+      Nox.Eval_context.create ~directory:(File_path.Absolute.of_string (cwd ^/ "lang"))
+    in
     while
       match Unix.readdir_opt dir with
       | None -> false
@@ -227,7 +231,25 @@ module%test Lang_tests = struct
            true
          | `Okay ->
            (match force result with
-            | Ok _ -> ()
+            | Ok value ->
+              let exp_path = String.chop_suffix_exn path ~suffix:".nix" ^ ".exp" in
+              if Stdlib.Sys.file_exists exp_path
+              then (
+                let expected = In_channel.read_all exp_path |> String.rstrip in
+                let actual =
+                  Nox.Value.to_string par value
+                  |> String.substr_replace_all ~pattern:cwd ~with_:"/pwd"
+                in
+                if not (String.equal expected actual)
+                then
+                  print_cr
+                    ~hide_positions:true
+                    ~hide_paths:true
+                    [%message
+                      "Wrong result"
+                        (path : Filename.t)
+                        (expected : string)
+                        (actual : string)])
             | Error err ->
               print_cr
                 ~hide_positions:true
@@ -268,7 +290,9 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected ok"
         (path eval-fail-short-path-literal.nix)
-        (value (Path subdir)))
+        (value (
+          Path
+          subdir)))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -353,6 +377,14 @@ module%test Lang_tests = struct
         (path eval-okay-autoargs.nix)
         (err (
           "\nFile \"eval-okay-autoargs.nix\", line LINE, characters C1-C2:\n8 |   xyzzy2 ? xyzzy, # mutually recursive args\n             ^\nError: [lexer] unexpected character: '?\n")))
+      (* CR require-failed: test_eval.ml:LINE:COL.
+         Do not 'X' this CR; instead make the required property true,
+         which will make the CR disappear.  For more information, see
+         [Expect_test_helpers_base.require]. *)
+      ("Wrong result"
+        (path     eval-okay-backslash-newline-1.nix)
+        (expected "\"a\\nb\"")
+        (actual   "\"a\nb\""))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -589,6 +621,22 @@ module%test Lang_tests = struct
         (path eval-okay-eq-derivations.nix)
         (err (
           "\nFile \"eval-okay-eq-derivations.nix\", line LINE, characters C1-C2:\n19 |     // {\n         ^\nError: [lexer] unexpected character: '/\n")))
+      (* CR require-failed: test_eval.ml:LINE:COL.
+         Do not 'X' this CR; instead make the required property true,
+         which will make the CR disappear.  For more information, see
+         [Expect_test_helpers_base.require]. *)
+      ("Wrong result"
+        (path eval-okay-equal-function-attrset-identical.nix)
+        (expected true)
+        (actual   false))
+      (* CR require-failed: test_eval.ml:LINE:COL.
+         Do not 'X' this CR; instead make the required property true,
+         which will make the CR disappear.  For more information, see
+         [Expect_test_helpers_base.require]. *)
+      ("Wrong result"
+        (path eval-okay-equal-function-list-identical.nix)
+        (expected true)
+        (actual   false))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
