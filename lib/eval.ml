@@ -113,11 +113,10 @@ and eval_apply par ~context ~env func args =
     let env =
       let mutable env' = env in
       for i = 0 to nargs_in_lambda - 1 do
-        env'
-        <- Env.set
-             env'
-             ~ident:(Iarray.unsafe_get arg_names i)
-             ~value:(Iarray.unsafe_get args_vs i)
+        let value = Iarray.unsafe_get args_vs i in
+        match Iarray.unsafe_get arg_names i with
+        | Plain ident -> env' <- Env.set env' ~ident ~value
+        | Formals _ -> failwith "TODO"
       done;
       env'
     in
@@ -127,8 +126,8 @@ and eval_apply par ~context ~env func args =
     else (
       (* over-application *)
       let extra_args =
-        Iarray.init (nargs_in_apply - nargs_in_lambda) ~f:(fun i ->
-          string_of_int i |> Ident.of_string)
+        Iarray.init (nargs_in_apply - nargs_in_lambda) ~f:(fun i : Ast.argument ->
+          string_of_int i |> Ident.of_string |> Plain)
       in
       Lambda
         { args = extra_args
@@ -138,7 +137,9 @@ and eval_apply par ~context ~env func args =
                   { func = { desc = Lit res }
                   ; args =
                       Iarray.map extra_args ~f:(fun arg : Ast.expr ->
-                        { desc = Ident arg })
+                        match arg with
+                        | Plain ident -> { desc = Ident ident }
+                        | Formals _ -> failwith "TODO")
                   }
             }
         }))
@@ -157,7 +158,10 @@ and eval_apply par ~context ~env func args =
                           (if i < nargs_in_apply
                            then (* TODO: unsafe *)
                              Lit (Iarray.get args_vs i)
-                           else Ident (Iarray.get extra_args (i - nargs_in_apply)))
+                           else (
+                             match Iarray.get extra_args (i - nargs_in_apply) with
+                             | Plain ident -> Ident ident
+                             | Formals _ -> failwith "TODO"))
                       })
                 }
           }

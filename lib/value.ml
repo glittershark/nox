@@ -2,7 +2,7 @@ open! Core
 open! Import
 
 type lambda = Types.lambda =
-  { args : Ident.t iarray
+  { args : Ast.argument iarray
   ; body : (Ast.expr[@sexp.opaque])
   }
 [@@deriving sexp_of]
@@ -39,7 +39,7 @@ end
 
 module Lambda = struct
   type t = Types.lambda =
-    { args : Ident.t iarray
+    { args : Ast.argument iarray
     ; body : (Ast.expr[@sexp.opaque])
     }
   [@@deriving sexp_of]

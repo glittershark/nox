@@ -5,7 +5,7 @@ open! Import
 
 module Lambda : sig
   type t = Types.lambda =
-    { args : Ident.t iarray
+    { args : Ast.argument iarray
     ; body : Ast.expr
     }
   [@@deriving sexp_of]

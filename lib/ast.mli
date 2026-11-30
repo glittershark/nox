@@ -28,7 +28,7 @@ and expr_desc = Types.expr_desc =
       ; body : expr
       }
   | Lam of
-      { args : Ident.t iarray
+      { args : argument iarray
       ; body : expr
       }
   | List of expr iarray
@@ -80,5 +80,23 @@ and attr = Types.attr =
 [@@deriving sexp_of]
 
 and attr_path = attr iarray [@@deriving sexp_of]
+
+and argument = Types.argument =
+  | Plain of Ident.t
+  | Formals of formals
+[@@deriving sexp_of]
+
+and formal = Types.formal =
+  { name : Ident.t
+  ; default : expr or_null
+  }
+[@@deriving sexp_of]
+
+and formals = Types.formals =
+  { formals : formal iarray
+  ; ellipsis : bool
+  ; as_ : Ident.t or_null
+  }
+[@@deriving sexp_of]
 
 val uncurry_lambda : expr -> expr

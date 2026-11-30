@@ -17,7 +17,7 @@ type value =
 and attrs = { attrs : value Ident.Map.t } [@@unboxed] [@@deriving sexp_of]
 
 and lambda =
-  { args : Ident.t iarray
+  { args : argument iarray
   ; body : expr
   }
 [@@deriving sexp_of]
@@ -49,7 +49,7 @@ and expr_desc =
       ; body : expr
       }
   | Lam of
-      { args : Ident.t iarray
+      { args : argument iarray
       ; body : expr
       }
   | List of expr iarray
@@ -96,3 +96,18 @@ and attr =
   | String_attr of string (* TODO: interpolation *)
 
 and attr_path = attr iarray
+
+and argument =
+  | Plain of Ident.t
+  | Formals of formals
+
+and formal =
+  { name : Ident.t
+  ; default : expr or_null
+  }
+
+and formals =
+  { formals : formal iarray
+  ; ellipsis : bool
+  ; as_ : Ident.t or_null
+  }

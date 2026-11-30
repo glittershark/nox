@@ -182,7 +182,7 @@ let%expect_test "floats compare with IEEE semantics" =
 let%expect_test "lambdas are never equal, not even to themselves" =
   let lambda : Nox.Value.t =
     Lambda
-      { args = Iarray.of_list [ Nox.Ident.of_string "x" ]
+      { args = [: Plain (Nox.Ident.of_string "x") :]
       ; body = { desc = Ident (Nox.Ident.of_string "x") }
       }
   in

@@ -50,7 +50,7 @@ expr: e=expr_function { e } ;
 
 expr_function:
   | a=ident COLN body=expr_function
-    { { desc = Lam { args = Iarray.singleton a; body } } |> Ast.uncurry_lambda }
+    { { desc = Lam { args = [: Plain a :]; body } } |> Ast.uncurry_lambda }
   | WITH attrs=expr SEMI body=expr_function
     { { desc = With { attrs; body } } }
   | LET bindings=binding+ IN body=expr_function
