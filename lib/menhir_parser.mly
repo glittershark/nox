@@ -12,8 +12,8 @@
 
 %left OROR
 %left ANDAND
-%left PLUS MINUS
 %nonassoc EQEQ NEQ
+%left PLUS MINUS
 
 %start <Types.expr> expr_eof
 

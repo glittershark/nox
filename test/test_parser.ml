@@ -548,3 +548,20 @@ let%expect_test "comments" =
   test "./foo# ends the path";
   [%expect {| ((desc (Path_lit (parts ((Lit ./foo)))))) |}]
 ;;
+
+let%expect_test "operator precedence" =
+  test "x + y == z + w";
+  [%expect
+    {|
+    ((
+      desc (
+        Bin_op
+        (lhs ((
+          desc (
+            Bin_op (lhs ((desc (Ident x)))) (op Plus) (rhs ((desc (Ident y))))))))
+        (op Eq)
+        (rhs ((
+          desc (
+            Bin_op (lhs ((desc (Ident z)))) (op Plus) (rhs ((desc (Ident w)))))))))))
+    |}]
+;;

@@ -800,13 +800,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-if.nix)
-        (err (Failure "Cannot + those things I think?")))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-import.nix)
         (err (
           "\nFile \"eval-okay-import.nix\", line LINE, characters C1-C2:\n6 |     scopedImport = attrs: fn: scopedImport (overrides // attrs) fn;\n                                                          ^\nError: [lexer] unexpected character: '/\n")))
