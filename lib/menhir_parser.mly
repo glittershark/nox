@@ -1,6 +1,6 @@
 %token EOF LPAR RPAR LCURLY RCURLY LSQUARE RSQUARE LET IN SEMI COLN NULL PLUS 
 %token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY WITH EQEQ NEQ
-%token ANDAND OROR
+%token ANDAND OROR REC
 %token STRING_START STRING_END
 %token <string> STRING_PART
 %token <string> IDENT
@@ -112,7 +112,9 @@ expr_simple:
             } } }
   | LPAR e=expr RPAR { e }
   | LCURLY bindings=binding* RCURLY
-    { { Ast.desc = Attrset (Iarray.of_list bindings) } }
+    { { Ast.desc = Attrset { attrs = (Iarray.of_list bindings); recursive = false } } }
+  | REC LCURLY bindings=binding* RCURLY
+    { { Ast.desc = Attrset { attrs = (Iarray.of_list bindings); recursive = true } } }
   | LSQUARE exprs=expr_select* RSQUARE
     { { Ast.desc = List (Iarray.of_list exprs) } }
   ;

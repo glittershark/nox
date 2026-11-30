@@ -50,7 +50,9 @@ let rec eval par ~context ~(env : Env.t) (expr : Ast.expr) =
   | Lam { args; body } -> Lambda { args; body }
   | Apply { func; args } -> eval_apply par ~context ~env func args
   | Let { bindings; body } ->
-    let { Value.Attrs.attrs = bindings } = eval_attrset par ~context ~env bindings in
+    let { Value.Attrs.attrs = bindings } =
+      eval_attrset par ~context ~env ~recursive:true bindings
+    in
     let env = Env.merge env bindings in
     eval par ~context ~env body
   | List lst ->
@@ -59,7 +61,8 @@ let rec eval par ~context ~(env : Env.t) (expr : Ast.expr) =
     |> Parallel.Arrays.Iarray.map par ~f:(fun par expr -> eval par ~context ~env expr)
     |> Parallel.Arrays.Iarray.to_iarray
     |> List
-  | Attrset attrs -> eval_attrset par ~context ~env attrs |> Attrs
+  | Attrset { attrs; recursive } ->
+    eval_attrset par ~context ~env ~recursive attrs |> Attrs
   | Select { source; path; default } ->
     let source = eval par ~context ~env source in
     Iarray.fold_until
@@ -165,35 +168,53 @@ and eval_apply par ~context ~env func args =
           }
       })
 
-and eval_attrset par ~context ~env bindings =
-  { Value.Attrs.attrs =
-      (* TODO: parallel fold with recursive merge *)
-      Iarray.fold
-        bindings
-        ~init:(Ident.Map.empty : Value.t Ident.Map.t)
-        ~f:(fun res (attrpath, value) ->
-          let rec assign m n =
-            match n with
-            | 0 -> m
-            | n ->
-              let key =
-                Iarray.get attrpath (Iarray.length attrpath - n) |> eval_attr par ~env
-              in
-              (match n with
-               | 1 -> Map.set m ~key ~data:(thunk ~context ~env value)
-               | n ->
-                 Map.update m key ~f:(fun next ->
-                   let next =
-                     match Option.map ~f:(Value.recursive_force par) next with
-                     | None -> Ident.Map.empty
-                     | Some (Value.Attrs { attrs }) -> attrs
-                     | _ -> raise_s [%message "Attribute already defined"]
-                   in
-                   Value.Attrs { attrs = assign next (n - 1) })
-                 [@nontail])
-          in
-          assign res (Iarray.length attrpath) [@nontail])
-  }
+and eval_attrset par ~context ~env ~recursive bindings =
+  let res_set_once = Set_once.Atomic.create () in
+  let binding_env =
+    Portable_lazy.from_fun (fun () ->
+      if recursive
+      then
+        Env.add_with
+          env
+          ~attrs:(Value.thunk (fun _par -> Attrs (Set_once.Atomic.get_exn res_set_once)))
+      else env)
+  in
+  let res =
+    { Value.Attrs.attrs =
+        (* TODO: parallel fold with recursive merge *)
+        Iarray.fold
+          bindings
+          ~init:(Ident.Map.empty : Value.t Ident.Map.t)
+          ~f:(fun res (attrpath, expr) ->
+            let rec assign m n =
+              match n with
+              | 0 -> m
+              | n ->
+                let key =
+                  Iarray.get attrpath (Iarray.length attrpath - n) |> eval_attr par ~env
+                in
+                (match n with
+                 | 1 ->
+                   Map.set
+                     m
+                     ~key
+                     ~data:(thunk ~context ~env:(Portable_lazy.force binding_env) expr)
+                 | n ->
+                   Map.update m key ~f:(fun next ->
+                     let next =
+                       match Option.map ~f:(Value.recursive_force par) next with
+                       | None -> Ident.Map.empty
+                       | Some (Value.Attrs { attrs }) -> attrs
+                       | _ -> raise_s [%message "Attribute already defined"]
+                     in
+                     Value.Attrs { attrs = assign next (n - 1) })
+                   [@nontail])
+            in
+            assign res (Iarray.length attrpath) [@nontail])
+    }
+  in
+  Set_once.Atomic.set_exn res_set_once res;
+  res
 
 and eval_attr _par ~env (attr : Ast.attr) =
   match attr with

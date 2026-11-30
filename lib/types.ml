@@ -45,7 +45,7 @@ and expr_desc =
       ; args : expr iarray
       }
   | Let of
-      { bindings : attrset
+      { bindings : bindings
       ; body : expr
       }
   | Lam of
@@ -53,7 +53,7 @@ and expr_desc =
       ; body : expr
       }
   | List of expr iarray
-  | Attrset of attrset
+  | Attrset of attrset_expr
   | Select of
       { source : expr
       ; path : attr_path
@@ -68,7 +68,12 @@ and string_part =
   | Lit of string
   | Interp of expr
 
-and attrset = (attr_path * expr) iarray
+and attrset_expr =
+  { attrs : bindings
+  ; recursive : bool
+  }
+
+and bindings = (attr_path * expr) iarray
 
 and bin_op =
   | Eq

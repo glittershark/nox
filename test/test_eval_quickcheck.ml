@@ -82,7 +82,8 @@ module Term = struct
       | Add (lhs, rhs) -> eval env lhs + eval env rhs
       | Sub (lhs, rhs) -> eval env lhs - eval env rhs
       | Let (name, bound, body) ->
-        (* [let] in nox binds its value in the enclosing scope, not recursively. *)
+        (* [let] is recursive, but the generator never refers to [name] within [bound],
+           so evaluating [bound] in the enclosing scope is equivalent. *)
         eval (Map.set env ~key:name ~data:(eval env bound)) body
     in
     eval String.Map.empty t
@@ -120,7 +121,12 @@ module Term = struct
                 and rhs = sub in
                 Sub (lhs, rhs))
              ; (let%bind name = of_list names in
-                let%map bound = sub
+                (* [let] is recursive, so [name] in [bound] would refer to the binding
+                   itself (infinite recursion), not to any outer binding it shadows. *)
+                let%map bound =
+                  gen
+                    ~in_scope:(List.filter in_scope ~f:(Fn.non (String.equal name)))
+                    ~depth:(depth - 1)
                 and body = gen ~in_scope:(name :: in_scope) ~depth:(depth - 1) in
                 Let (name, bound, body))
              ]))

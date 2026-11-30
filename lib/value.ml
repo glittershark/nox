@@ -165,7 +165,7 @@ let rec to_string =
         ]
     | List l ->
       String.concat
-        [ "[ "
+        [ "["
         ; Iarray.fold l ~init:"" ~f:(fun acc v -> acc ^ " " ^ to_string par v)
         ; " ]"
         ]

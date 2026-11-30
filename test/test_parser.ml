@@ -93,7 +93,31 @@ let%expect_test "lists" =
 
 let%expect_test "attrsets" =
   test {|{ "" = 1; }|};
-  [%expect {| ((desc (Attrset ((((String_attr "")) ((desc (Lit (Integer 1))))))))) |}]
+  [%expect
+    {|
+    ((
+      desc (
+        Attrset (
+          (attrs ((((String_attr "")) ((desc (Lit (Integer 1)))))))
+          (recursive false)))))
+    |}];
+  test {|rec { foo = 1; bar = foo + 2; }|};
+  [%expect
+    {|
+    ((
+      desc (
+        Attrset (
+          (attrs (
+            (((Ident_attr foo)) ((desc (Lit (Integer 1)))))
+            (((Ident_attr bar))
+             ((
+               desc (
+                 Bin_op
+                 (lhs ((desc (Ident foo))))
+                 (op Plus)
+                 (rhs ((desc (Lit (Integer 2)))))))))))
+          (recursive true)))))
+    |}]
 ;;
 
 let%expect_test "function application" =
@@ -157,14 +181,16 @@ let%expect_test "string interpolation" =
                 Select
                 (source ((
                   desc (
-                    Attrset ((
-                      ((Ident_attr a))
-                      ((
-                        desc (
-                          String_lit (
-                            parts (
-                              (Lit in)
-                              (Interp ((desc (String_lit (parts ((Lit ner))))))))))))))))))
+                    Attrset (
+                      (attrs ((
+                        ((Ident_attr a))
+                        ((
+                          desc (
+                            String_lit (
+                              parts (
+                                (Lit in)
+                                (Interp ((desc (String_lit (parts ((Lit ner)))))))))))))))
+                      (recursive false))))))
                 (path ((Ident_attr a)))
                 (default ())))))
             (Lit " done"))))))
@@ -390,12 +416,14 @@ let%expect_test "path interpolation" =
                 Select
                 (source ((
                   desc (
-                    Attrset ((
-                      ((Ident_attr a))
-                      ((
-                        desc (
-                          Path_lit (
-                            parts ((Lit ./b/) (Interp ((desc (Ident c)))))))))))))))
+                    Attrset (
+                      (attrs ((
+                        ((Ident_attr a))
+                        ((
+                          desc (
+                            Path_lit (
+                              parts ((Lit ./b/) (Interp ((desc (Ident c))))))))))))
+                      (recursive false))))))
                 (path ((Ident_attr a)))
                 (default ())))))
             (Lit /d))))))
@@ -418,7 +446,7 @@ let%expect_test "path interpolation" =
         (func ((desc (Ident import))))
         (args (
           ((desc (Path_lit (parts ((Lit ./a/) (Interp ((desc (Ident x)))))))))
-          ((desc (Attrset ()))))))))
+          ((desc (Attrset ((attrs ()) (recursive false))))))))))
     |}];
   test "./foo/${x}+./bar";
   [%expect

@@ -77,13 +77,27 @@ let%expect_test "set with nested attrs" =
   [%expect {| (Attrs ((attrs ((x (Attrs ((attrs ((y (Thunk (Integer 4)))))))))))) |}]
 ;;
 
+let%expect_test "recursive attrsets" =
+  test_parse_and_eval ~print:true ~force:true "rec {x = 4; y = x + 4;}.y";
+  [%expect {| 8 |}];
+  test_parse_and_eval
+    ~print:true
+    ~force:true
+    {| let attrs = rec { x = { xx = 4; xy = y.yy + 4; };
+                         y = { yy = 8; yx = x.xx + 7; };
+                       };
+       in [ attrs.x.xy attrs.y.yx ]
+    |};
+  [%expect {| [ 12 11 ] |}]
+;;
+
 let%expect_test "attr selection" =
   test_parse_and_eval
     ~print:true
     ~force:true
     ~compare_against_nix:false
     "let m = { x.y = 4; }; in [ m m.x m.x.y ]";
-  [%expect {| [  { x = { y = 4; }; } { y = 4; } 4 ] |}]
+  [%expect {| [ { x = { y = 4; }; } { y = 4; } 4 ] |}]
 ;;
 
 let%expect_test "string interpolation" =
@@ -589,13 +603,6 @@ module%test Lang_tests = struct
         (path eval-okay-eq-derivations.nix)
         (err (
           "\nFile \"eval-okay-eq-derivations.nix\", line LINE, characters C1-C2:\n19 |     // {\n         ^\nError: [lexer] unexpected character: '/\n")))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-eq.nix)
-        (err ("Identifier not bound" (ident rec))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

@@ -99,6 +99,7 @@ rule token = parse
   | "false" { FALSE }
   | "or" { OR }
   | "with" { WITH }
+  | "rec" { REC }
 
   | '"' { push String; STRING_START }
 

@@ -30,7 +30,7 @@ and expr_desc = Types.expr_desc =
       ; body : expr
       }
   | List of expr iarray
-  | Attrset of bindings
+  | Attrset of attrset_expr
   | Select of
       { source : expr
       ; path : attr_path
@@ -45,6 +45,12 @@ and expr_desc = Types.expr_desc =
 and string_part = Types.string_part =
   | Lit of string
   | Interp of expr
+[@@deriving sexp_of]
+
+and attrset_expr = Types.attrset_expr =
+  { attrs : (attr_path * expr) iarray
+  ; recursive : bool
+  }
 [@@deriving sexp_of]
 
 and bindings = (attr_path * expr) iarray [@@deriving sexp_of]
