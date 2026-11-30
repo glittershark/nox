@@ -1,6 +1,8 @@
 open! Core
 open! Import
 
+(* Value *)
+
 type value =
   | Null
   | Bool of bool
@@ -19,10 +21,18 @@ and attrs = { attrs : value Ident.Map.t } [@@unboxed] [@@deriving sexp_of]
 and lambda =
   { args : argument iarray
   ; body : expr
+  ; env : (env[@sexp.opaque])
   }
 [@@deriving sexp_of]
 
-(* AST *)
+(* Env *)
+and env =
+  { bindings : value Ident.Map.t
+  ; withs : value list
+  ; directory : File_path.Absolute.t
+  }
+
+(* Ast *)
 and expr = { desc : expr_desc }
 
 and expr_desc =

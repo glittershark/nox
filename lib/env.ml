@@ -1,12 +1,14 @@
 open! Core
 open! Import
 
-type t =
+type t = Types.env =
   { bindings : Value.t Ident.Map.t
   ; withs : Value.t list
+  ; directory : File_path.Absolute.t
   }
+[@@deriving fields ~getters]
 
-let empty = { bindings = Ident.Map.empty; withs = [] }
+let create ~directory = { bindings = Ident.Map.empty; withs = []; directory }
 let set t ~ident ~value = { t with bindings = Map.set t.bindings ~key:ident ~data:value }
 let add_with t ~attrs = { t with withs = attrs :: t.withs }
 

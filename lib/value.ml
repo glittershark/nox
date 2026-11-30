@@ -4,6 +4,7 @@ open! Import
 type lambda = Types.lambda =
   { args : Ast.argument iarray
   ; body : (Ast.expr[@sexp.opaque])
+  ; env : Types.env
   }
 [@@deriving sexp_of]
 
@@ -41,6 +42,7 @@ module Lambda = struct
   type t = Types.lambda =
     { args : Ast.argument iarray
     ; body : (Ast.expr[@sexp.opaque])
+    ; env : Types.env
     }
   [@@deriving sexp_of]
 

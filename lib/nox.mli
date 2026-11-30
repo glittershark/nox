@@ -6,7 +6,12 @@ module Ast = Ast
 module Ident = Ident
 module Value = Value
 module Parser = Parser
-module Eval_context = Eval.Context
 
-val eval : Parallel.t @ local -> context:Eval_context.t -> Ast.expr -> Value.t
+module Env : sig
+  type t = Types.env
+
+  val create : directory:File_path.Absolute.t -> t
+end
+
+val eval : Parallel.t @ local -> env:Env.t -> Ast.expr -> Value.t
 val command : Command.t @@ nonportable

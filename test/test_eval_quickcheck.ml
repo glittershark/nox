@@ -1,12 +1,10 @@
 open! Core
 open Expect_test_helpers_core
 
-let context =
-  Nox.Eval_context.create ~directory:(File_path.Absolute.of_string "/eval/directory")
-;;
+let env = Nox.Env.create ~directory:(File_path.Absolute.of_string "/eval/directory")
 
 let eval expr =
-  Nox.eval ~context Parallel.sequential expr |> Nox.Value.deep_force Parallel.sequential
+  Nox.eval ~env Parallel.sequential expr |> Nox.Value.deep_force Parallel.sequential
 ;;
 
 let check_evaluates_to expr ~expect =

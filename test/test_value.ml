@@ -1,9 +1,7 @@
 open! Core
 open Expect_test_helpers_core
 
-let context =
-  Nox.Eval_context.create ~directory:(File_path.Absolute.of_string "/eval/directory")
-;;
+let env = Nox.Env.create ~directory:(File_path.Absolute.of_string "/eval/directory")
 
 (* [Nox.Value.equal] takes its [Parallel.t] locally, so it can't be partially applied.
    Eta-expand it into a module that [require_equal] and friends can consume. *)
@@ -33,7 +31,7 @@ let%expect_test "Value.to_string round-trips with parse+eval" =
       |> Or_error.tag_s_lazy ~tag:(lazy [%message (string : string)])
       |> ok_exn
     in
-    let round_tripped = Nox.eval ~context Parallel.sequential parsed in
+    let round_tripped = Nox.eval ~env Parallel.sequential parsed in
     require_equal
       (module Value)
       value
@@ -184,6 +182,7 @@ let%expect_test "lambdas are never equal, not even to themselves" =
     Lambda
       { args = [: Plain (Nox.Ident.of_string "x") :]
       ; body = { desc = Ident (Nox.Ident.of_string "x") }
+      ; env = Nox.Env.create ~directory:(File_path.Absolute.of_string "/")
       }
   in
   require (not (Value.equal lambda lambda));

@@ -7,6 +7,7 @@ module Lambda : sig
   type t = Types.lambda =
     { args : Ast.argument iarray
     ; body : Ast.expr
+    ; env : Types.env
     }
   [@@deriving sexp_of]
 end

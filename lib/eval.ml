@@ -8,29 +8,29 @@ module Context = struct
   let create ~directory = { directory }
 end
 
-let rec eval par ~context ~(env : Env.t) (expr : Ast.expr) =
+let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   match expr.desc with
   | Lit v -> v
   | Ident ident -> Env.find_exn par env ~ident
-  | String_lit { parts } -> String (eval_string_parts par ~context ~env parts)
+  | String_lit { parts } -> String (eval_string_parts par ~env parts)
   (* short-circuiting binops *)
   | Bin_op { lhs; op = (And | Or) as op; rhs } ->
-    let lhs_v = eval par ~context ~env lhs in
+    let lhs_v = eval par ~env lhs in
     let to_bool v =
       match Value.recursive_force par v with
       | Bool b -> b
       | v -> raise_s [%message "Expected a Boolean but got:" ~_:(v : Value.t)]
     in
     (match to_bool (Value.recursive_force par lhs_v), op with
-     | true, And | false, Or -> Bool (eval par ~context ~env rhs |> to_bool)
+     | true, And | false, Or -> Bool (eval par ~env rhs |> to_bool)
      | res, (And | Or) -> Bool res
      | _, _ -> assert false)
   | Bin_op { lhs; op; rhs } ->
     let #(lhs_v, rhs_v) =
       Parallel.fork_join2
         par
-        (fun par -> eval par ~context ~env lhs)
-        (fun par -> eval par ~context ~env rhs)
+        (fun par -> eval par ~env lhs)
+        (fun par -> eval par ~env rhs)
     in
     (match op with
      | Eq -> Bool (Value.equal par lhs_v rhs_v)
@@ -39,10 +39,10 @@ let rec eval par ~context ~(env : Env.t) (expr : Ast.expr) =
      | Minus -> Value.minus par lhs_v rhs_v
      | And | Or -> assert false)
   | If { cond; then_; else_ } ->
-    let cond = eval par ~context ~env cond in
+    let cond = eval par ~env cond in
     (match Value.recursive_force par cond with
-     | Bool true -> eval par ~context ~env then_
-     | Bool false -> eval par ~context ~env else_
+     | Bool true -> eval par ~env then_
+     | Bool false -> eval par ~env else_
      | _ -> raise_s [%message "Expected boolean in condition of if"])
   | Lam { args; body } ->
     let args =
@@ -61,30 +61,29 @@ let rec eval par ~context ~(env : Env.t) (expr : Ast.expr) =
                   { formal with
                     default =
                       Or_null.map formal.default ~f:(fun expr : Ast.expr ->
-                        { desc = Lit (thunk ~context ~env expr) })
+                        { desc = Lit (thunk ~env expr) })
                   })
                 |> Parallel.Arrays.Iarray.to_iarray
             })
       |> Parallel.Arrays.Iarray.to_iarray
     in
-    Lambda { args; body }
-  | Apply { func; args } -> eval_apply par ~context ~env func args
+    Lambda { args; body; env }
+  | Apply { func; args } -> eval_apply par ~env func args
   | Let { bindings; body } ->
     let { Value.Attrs.attrs = bindings } =
-      eval_attrset par ~context ~env ~recursive:true bindings
+      eval_attrset par ~env ~recursive:true bindings
     in
     let env = Env.merge env bindings in
-    eval par ~context ~env body
+    eval par ~env body
   | List lst ->
     lst
     |> Parallel.Arrays.Iarray.of_iarray
-    |> Parallel.Arrays.Iarray.map par ~f:(fun par expr -> eval par ~context ~env expr)
+    |> Parallel.Arrays.Iarray.map par ~f:(fun par expr -> eval par ~env expr)
     |> Parallel.Arrays.Iarray.to_iarray
     |> List
-  | Attrset { attrs; recursive } ->
-    eval_attrset par ~context ~env ~recursive attrs |> Attrs
+  | Attrset { attrs; recursive } -> eval_attrset par ~env ~recursive attrs |> Attrs
   | Select { source; path; default } ->
-    let source = eval par ~context ~env source in
+    let source = eval par ~env source in
     Iarray.fold_until
       path
       ~init:source
@@ -96,39 +95,39 @@ let rec eval par ~context ~(env : Env.t) (expr : Ast.expr) =
           Stop
             (match default with
              | Null -> raise_s [%message "Attr not found" (path : Ast.attr_path)]
-             | This default -> eval par ~context ~env default)
+             | This default -> eval par ~env default)
         | Some value -> Continue value)
       ~finish:Fn.id [@nontail]
   | Path_lit { parts } ->
-    let raw = eval_string_parts par ~context ~env parts in
+    let raw = eval_string_parts par ~env parts in
     let path = File_path.of_string raw in
     let path =
-      File_path.make_absolute ~under:(Context.directory context) path
+      File_path.make_absolute ~under:(Env.directory env) path
       (* TODO: non-naive? *)
       |> File_path.Absolute.simplify_dot_and_dot_dot_naively
     in
     Path path
   | With { attrs; body } ->
-    let attrs = thunk ~context ~env attrs in
+    let attrs = thunk ~env attrs in
     let env = Env.add_with env ~attrs in
-    eval par ~context ~env body
+    eval par ~env body
 
-and eval_apply par ~context ~env func args =
+and eval_apply par ~env func args =
   let #(func_v, args_vs) =
     Parallel.fork_join2
       par
-      (fun par -> eval par ~context ~env func)
+      (fun par -> eval par ~env func)
       (fun par ->
         args
         |> Parallel.Arrays.Iarray.of_iarray
-        |> Parallel.Arrays.Iarray.map par ~f:(fun par arg -> eval par ~context ~env arg)
+        |> Parallel.Arrays.Iarray.map par ~f:(fun par arg -> eval par ~env arg)
         |> Parallel.Arrays.Iarray.to_iarray)
   in
-  apply par ~context ~env func_v args_vs ~first_arg:0
+  apply par ~env func_v args_vs ~first_arg:0
 
 (* Apply [func_v] to the elements of [args_vs] from index [first_arg] onwards *)
-and apply par ~context ~env func_v args_vs ~first_arg =
-  let { Value.Lambda.args = arg_names; body } =
+and apply par ~env func_v args_vs ~first_arg =
+  let { Value.Lambda.args = arg_names; body; env = lambda_env } =
     match Value.deep_force par func_v with
     | Lambda l -> l
     | _ -> raise_s [%message "Expected function"]
@@ -137,8 +136,8 @@ and apply par ~context ~env func_v args_vs ~first_arg =
   let nargs_in_apply = Iarray.length args_vs - first_arg in
   if nargs_in_apply >= nargs_in_lambda
   then (
-    let env =
-      let mutable env' = env in
+    let lambda_env =
+      let mutable env' = lambda_env in
       (* TODO: do this in parallel? *)
       for i = 0 to nargs_in_lambda - 1 do
         let value = Iarray.unsafe_get args_vs (first_arg + i) in
@@ -166,7 +165,7 @@ and apply par ~context ~env func_v args_vs ~first_arg =
                    raise_s
                      [%message
                        "Function called without required argument" ~_:(name : Ident.t)]
-                 | This default -> thunk ~env ~context default)
+                 | This default -> thunk ~env default)
             in
             env' <- Env.set env' ~ident:name ~value
           done;
@@ -176,12 +175,12 @@ and apply par ~context ~env func_v args_vs ~first_arg =
       done;
       env'
     in
-    let res = eval par ~context ~env body in
+    let res = eval par ~env:lambda_env body in
     if nargs_in_apply = nargs_in_lambda
     then res
     else
       (* over-application: apply the result to the remaining arguments *)
-      apply par ~context ~env res args_vs ~first_arg:(first_arg + nargs_in_lambda))
+      apply par ~env res args_vs ~first_arg:(first_arg + nargs_in_lambda))
   else (
     (* under-application: take the missing arguments as plain parameters, and pass them
        on, so that any formals are destructured once [func_v] is fully applied. The
@@ -208,9 +207,10 @@ and apply par ~context ~env func_v args_vs ~first_arg =
                       })
                 }
           }
+      ; env = lambda_env
       })
 
-and eval_attrset par ~context ~env ~recursive bindings =
+and eval_attrset par ~env ~recursive bindings =
   let res_set_once = Set_once.Atomic.create () in
   let binding_env =
     if recursive
@@ -245,7 +245,7 @@ and eval_attrset par ~context ~env ~recursive bindings =
                      Map.set
                        m
                        ~key
-                       ~data:(thunk ~context ~env:(Portable_lazy.force binding_env) expr)
+                       ~data:(thunk ~env:(Portable_lazy.force binding_env) expr)
                    | n ->
                      Map.update m key ~f:(fun next ->
                        let next =
@@ -268,7 +268,7 @@ and eval_attrset par ~context ~env ~recursive bindings =
             | Inherit_from { from; attrs } ->
               let from =
                 Value.thunk (fun par ->
-                  eval par ~context ~env:(Portable_lazy.force binding_env) from)
+                  eval par ~env:(Portable_lazy.force binding_env) from)
               in
               Iarray.fold attrs ~init:res ~f:(fun res attr ->
                 let ident = eval_attr par ~env attr in
@@ -293,7 +293,7 @@ and eval_attr _par ~env (attr : Ast.attr) =
     (* TODO: interpolation *)
     Ident.of_string s
 
-and eval_string_parts par ~context ~env parts =
+and eval_string_parts par ~env parts =
   Parallel.Arrays.Iarray.fold
     par
     (Parallel.Arrays.Iarray.of_iarray parts)
@@ -305,8 +305,8 @@ and eval_string_parts par ~context ~env parts =
       | Lit s -> s
       | Interp expr ->
         expr
-        |> eval ~context ~env par
+        |> eval ~env par
         |> Value.coerce_to_string par ~kind:Value.Coercion_kind.for_string_interpolation)
     ~combine:(fun par s1 s2 -> s1 ^ s2)
 
-and thunk ~context ~env expr = Value.thunk (fun par -> eval par ~context ~env expr)
+and thunk ~env expr = Value.thunk (fun par -> eval par ~env expr)

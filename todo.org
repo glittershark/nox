@@ -6,7 +6,8 @@ CLOSED: [2026-11-30 Mon 12:34]
 ** TODO Reject NUL in a string
 ** DONE Function formals
 CLOSED: [2026-11-30 Mon 14:16]
-** TODO Function closure environment
+** DONE Function closure environment
+CLOSED: [2026-11-30 Mon 14:34]
 ** TODO String interpolation for attrs
 ** TODO ~let { ... }~
 ** TODO ~?~ operator

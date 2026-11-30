@@ -2,10 +2,7 @@ open! Core
 module Unix = Core_unix
 open! Expect_test_helpers_core
 
-let context =
-  Nox.Eval_context.create ~directory:(File_path.Absolute.of_string "/eval/directory")
-;;
-
+let env = Nox.Env.create ~directory:(File_path.Absolute.of_string "/eval/directory")
 let par = Parallel.sequential
 
 let nix_eval expr =
@@ -33,7 +30,7 @@ let nix_eval expr =
 ;;
 
 let test_eval ?(force = true) ?(print = true) ?compare_against_nix expr =
-  let res = Nox.eval ~context par { desc = expr } in
+  let res = Nox.eval ~env par { desc = expr } in
   let res = if force then Nox.Value.deep_force par res else res in
   let res_string = Nox.Value.to_string par res in
   if print then print_endline res_string else print_s [%sexp (res : Nox.Value.t)];
@@ -276,13 +273,22 @@ let%expect_test "under-application" =
   [%expect {| 3 |}]
 ;;
 
+let%expect_test "lexical scoping" =
+  test_parse_and_eval
+    {|
+    let f =
+      let x = 4; in
+      y: x + y;
+    in
+    [ (f 1) (f 12) ] |};
+  [%expect {| [ 5 16 ] |}]
+;;
+
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
     let dir = Unix.opendir "lang" in
     let cwd = Unix.getcwd () in
-    let context =
-      Nox.Eval_context.create ~directory:(File_path.Absolute.of_string (cwd ^/ "lang"))
-    in
+    let env = Nox.Env.create ~directory:(File_path.Absolute.of_string (cwd ^/ "lang")) in
     while
       match Unix.readdir_opt dir with
       | None -> false
@@ -302,7 +308,7 @@ module%test Lang_tests = struct
             (Or_error.try_with (fun () ->
                path
                |> Nox.Parser.parse_file
-               |> Nox.eval ~context par
+               |> Nox.eval ~env par
                |> Nox.Value.deep_force par))
         in
         (match expectation with
