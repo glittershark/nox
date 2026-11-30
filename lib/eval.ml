@@ -44,7 +44,30 @@ let rec eval par ~context ~(env : Env.t) (expr : Ast.expr) =
      | Bool true -> eval par ~context ~env then_
      | Bool false -> eval par ~context ~env else_
      | _ -> raise_s [%message "Expected boolean in condition of if"])
-  | Lam { args; body } -> Lambda { args; body }
+  | Lam { args; body } ->
+    let args =
+      args
+      |> Parallel.Arrays.Iarray.of_iarray
+      |> Parallel.Arrays.Iarray.map par ~f:(fun par arg : Ast.argument ->
+        match arg with
+        | Plain id -> Plain id
+        | Formals f ->
+          Formals
+            { f with
+              formals =
+                f.formals
+                |> Parallel.Arrays.Iarray.of_iarray
+                |> Parallel.Arrays.Iarray.map par ~f:(fun par formal ->
+                  { formal with
+                    default =
+                      Or_null.map formal.default ~f:(fun expr : Ast.expr ->
+                        { desc = Lit (thunk ~context ~env expr) })
+                  })
+                |> Parallel.Arrays.Iarray.to_iarray
+            })
+      |> Parallel.Arrays.Iarray.to_iarray
+    in
+    Lambda { args; body }
   | Apply { func; args } -> eval_apply par ~context ~env func args
   | Let { bindings; body } ->
     let { Value.Attrs.attrs = bindings } =
@@ -101,53 +124,76 @@ and eval_apply par ~context ~env func args =
         |> Parallel.Arrays.Iarray.map par ~f:(fun par arg -> eval par ~context ~env arg)
         |> Parallel.Arrays.Iarray.to_iarray)
   in
+  apply par ~context ~env func_v args_vs ~first_arg:0
+
+(* Apply [func_v] to the elements of [args_vs] from index [first_arg] onwards *)
+and apply par ~context ~env func_v args_vs ~first_arg =
   let { Value.Lambda.args = arg_names; body } =
     match Value.deep_force par func_v with
     | Lambda l -> l
     | _ -> raise_s [%message "Expected function"]
   in
   let nargs_in_lambda = Iarray.length arg_names in
-  let nargs_in_apply = Iarray.length args_vs in
+  let nargs_in_apply = Iarray.length args_vs - first_arg in
   if nargs_in_apply >= nargs_in_lambda
   then (
     let env =
       let mutable env' = env in
+      (* TODO: do this in parallel? *)
       for i = 0 to nargs_in_lambda - 1 do
-        let value = Iarray.unsafe_get args_vs i in
+        let value = Iarray.unsafe_get args_vs (first_arg + i) in
         match Iarray.unsafe_get arg_names i with
         | Plain ident -> env' <- Env.set env' ~ident ~value
-        | Formals _ -> failwith "TODO"
+        | Formals { formals; ellipsis; as_ } ->
+          let%tydi { attrs } = Value.to_attrs_exn par value in
+          if not ellipsis
+          then
+            Map.iter_keys attrs ~f:(fun name ->
+              if not
+                   (Iarray.exists formals ~f:(fun formal -> Ident.equal formal.name name))
+              then
+                raise_s
+                  [%message
+                    "Function called with unexpected argument" ~_:(name : Ident.t)]);
+          for f_idx = 0 to Iarray.length formals - 1 do
+            let%tydi { name; default } = Iarray.unsafe_get formals f_idx in
+            let value =
+              match Map.find_or_null attrs name with
+              | This v -> v
+              | Null ->
+                (match default with
+                 | Null ->
+                   raise_s
+                     [%message
+                       "Function called without required argument" ~_:(name : Ident.t)]
+                 | This default -> thunk ~env ~context default)
+            in
+            env' <- Env.set env' ~ident:name ~value
+          done;
+          (match as_ with
+           | Null -> ()
+           | This as_ -> env' <- Env.set env' ~ident:as_ ~value)
       done;
       env'
     in
     let res = eval par ~context ~env body in
     if nargs_in_apply = nargs_in_lambda
     then res
-    else (
-      (* over-application *)
-      let extra_args =
-        Iarray.init (nargs_in_apply - nargs_in_lambda) ~f:(fun i : Ast.argument ->
-          string_of_int i |> Ident.of_string |> Plain)
-      in
-      Lambda
-        { args = extra_args
-        ; body =
-            { desc =
-                Apply
-                  { func = { desc = Lit res }
-                  ; args =
-                      Iarray.map extra_args ~f:(fun arg : Ast.expr ->
-                        match arg with
-                        | Plain ident -> { desc = Ident ident }
-                        | Formals _ -> failwith "TODO")
-                  }
-            }
-        }))
+    else
+      (* over-application: apply the result to the remaining arguments *)
+      apply par ~context ~env res args_vs ~first_arg:(first_arg + nargs_in_lambda))
   else (
-    (* under-application *)
-    let extra_args = Iarray.subo arg_names ~pos:(nargs_in_lambda - nargs_in_apply) in
+    (* under-application: take the missing arguments as plain parameters, and pass them
+       on, so that any formals are destructured once [func_v] is fully applied. The
+       parameter names contain a space, so they can't clash with identifiers written in
+       nix source. *)
+    let extra_args =
+      Iarray.init (nargs_in_lambda - nargs_in_apply) ~f:(fun i ->
+        (* TODO: pre-define? *)
+        Ident.of_string [%string "arg %{i#Int}"])
+    in
     Lambda
-      { args = extra_args
+      { args = Iarray.map extra_args ~f:(fun ident : Ast.argument -> Plain ident)
       ; body =
           { desc =
               Apply
@@ -157,11 +203,8 @@ and eval_apply par ~context ~env func args =
                       { desc =
                           (if i < nargs_in_apply
                            then (* TODO: unsafe *)
-                             Lit (Iarray.get args_vs i)
-                           else (
-                             match Iarray.get extra_args (i - nargs_in_apply) with
-                             | Plain ident -> Ident ident
-                             | Formals _ -> failwith "TODO"))
+                             Lit (Iarray.get args_vs (first_arg + i))
+                           else Ident (Iarray.get extra_args (i - nargs_in_apply)))
                       })
                 }
           }

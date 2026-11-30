@@ -225,6 +225,57 @@ let%expect_test "inherit (from)" =
   [%expect {| { x = 4; y = 8; z = { x = 4; y = 8; }; } |}]
 ;;
 
+let%expect_test "formals" =
+  test_parse_and_eval {|
+    let f = { x, y }: x + y; in
+    f { x = 1; y = 2; }
+  |};
+  [%expect {| 3 |}];
+  test_parse_and_eval {| let y = 4; x = { a ? y }: a; in x {} |};
+  [%expect {| 4 |}];
+  test_parse_and_eval {| let y = throw "no"; x = { a ? y }: a; in x {a  = 4;}|};
+  [%expect {| 4 |}];
+  test_parse_and_eval {| let f = let y = 4; in { a ? y }: a; in f {}|};
+  [%expect {| 4 |}];
+  test_parse_and_eval
+    {|
+    let f = { x, y }: { z, w, }: x + y + z + w;
+        g = f { x = 1; y = 2; };
+    in
+    g { z = 3; w = 4; }
+  |};
+  [%expect {| 10 |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| let f = { x, y }: x + y; in
+         f { x = 2; y = 4; z = 8; }
+  |});
+  [%expect {| ("Function called with unexpected argument" z) |}];
+  test_parse_and_eval
+    {| let f = { x, y, ... }: x + y; in
+       f { x = 2; y = 4; z = 8; } |};
+  [%expect {| 6 |}]
+;;
+
+let%expect_test "over-application" =
+  test_parse_and_eval {| let g = y: y + 1; f = x: g; in f 0 5 |};
+  [%expect {| 6 |}];
+  test_parse_and_eval {| let h = a: b: a + b; f = x: h; in f 0 1 2 |};
+  [%expect {| 3 |}];
+  test_parse_and_eval {| let g = { b }: b; f = { a }: g; in f { a = 1; } { b = 2; } |};
+  [%expect {| 2 |}];
+  (* over-application whose result is then under-applied *)
+  test_parse_and_eval {| let h = a: b: c: a + b + c; f = x: h; in (f 0 1) 2 3 |};
+  [%expect {| 6 |}]
+;;
+
+let%expect_test "under-application" =
+  test_parse_and_eval {| let f = x: { y }: x + y; g = f 1; in g { y = 2; } |};
+  [%expect {| 3 |}];
+  test_parse_and_eval {| let f = { x, ... }: y: x + y; g = f { x = 1; z = 3; }; in g 2 |};
+  [%expect {| 3 |}]
+;;
+
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
     let dir = Unix.opendir "lang" in
@@ -641,11 +692,6 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error" (path eval-okay-empty-args.nix) (err (Failure TODO)))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-eq-derivations.nix)
         (err (
@@ -975,7 +1021,9 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error" (path eval-okay-patterns.nix) (err (Failure TODO)))
+      ("Unexpected error"
+        (path eval-okay-patterns.nix)
+        (err ("Identifier not bound" (ident x))))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1084,17 +1132,18 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error" (path eval-okay-scope-1.nix) (err (Failure TODO)))
+      ("Wrong result"
+        (path     eval-okay-scope-2.nix)
+        (expected 1)
+        (actual   3))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error" (path eval-okay-scope-2.nix) (err (Failure TODO)))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error" (path eval-okay-scope-3.nix) (err (Failure TODO)))
+      ("Wrong result"
+        (path     eval-okay-scope-3.nix)
+        (expected 4)
+        (actual   3))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

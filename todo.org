@@ -4,7 +4,9 @@
 ** DONE fix operator precedence of `==` and `!=`
 CLOSED: [2026-11-30 Mon 12:34]
 ** TODO Reject NUL in a string
-** TODO Function formals
+** DONE Function formals
+CLOSED: [2026-11-30 Mon 14:16]
+** TODO Function closure environment
 ** TODO String interpolation for attrs
 ** TODO ~let { ... }~
 ** TODO ~?~ operator
