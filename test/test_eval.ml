@@ -32,7 +32,7 @@ let nix_eval expr =
           (stderr : string)]
 ;;
 
-let test_eval ?(force = false) ?(print = false) ?compare_against_nix expr =
+let test_eval ?(force = true) ?(print = true) ?compare_against_nix expr =
   let res = Nox.eval ~context par { desc = expr } in
   let res = if force then Nox.Value.deep_force par res else res in
   let res_string = Nox.Value.to_string par res in
@@ -50,7 +50,7 @@ let test_eval ?(force = false) ?(print = false) ?compare_against_nix expr =
 
 let%expect_test "literal integer" =
   test_eval (Lit (Integer 1));
-  [%expect {| (Integer 1) |}]
+  [%expect {| 1 |}]
 ;;
 
 let test_parse_and_eval ?force ?print ?(compare_against_nix = true) expr_string =
@@ -63,26 +63,24 @@ let test_parse_and_eval ?force ?print ?(compare_against_nix = true) expr_string 
 ;;
 
 let%expect_test "literal integer, parsed" =
-  test_parse_and_eval "1";
+  test_parse_and_eval ~force:false ~print:false "1";
   [%expect {| (Integer 1) |}]
 ;;
 
 let%expect_test "literal integer, parsed" =
-  test_parse_and_eval "1";
+  test_parse_and_eval ~force:false ~print:false "1";
   [%expect {| (Integer 1) |}]
 ;;
 
 let%expect_test "set with nested attrs" =
-  test_parse_and_eval "{x.y = 4;}";
+  test_parse_and_eval ~force:false ~print:false "{x.y = 4;}";
   [%expect {| (Attrs ((attrs ((x (Attrs ((attrs ((y (Thunk (Integer 4)))))))))))) |}]
 ;;
 
 let%expect_test "recursive attrsets" =
-  test_parse_and_eval ~print:true ~force:true "rec {x = 4; y = x + 4;}.y";
+  test_parse_and_eval "rec {x = 4; y = x + 4;}.y";
   [%expect {| 8 |}];
   test_parse_and_eval
-    ~print:true
-    ~force:true
     {| let attrs = rec { x = { xx = 4; xy = y.yy + 4; };
                          y = { yy = 8; yx = x.xx + 7; };
                        };
@@ -93,27 +91,19 @@ let%expect_test "recursive attrsets" =
 
 let%expect_test "attr selection" =
   test_parse_and_eval
-    ~print:true
-    ~force:true
     ~compare_against_nix:false
     "let m = { x.y = 4; }; in [ m m.x m.x.y ]";
   [%expect {| [ { x = { y = 4; }; } { y = 4; } 4 ] |}]
 ;;
 
 let%expect_test "string interpolation" =
-  test_parse_and_eval
-    ~print:true
-    ~force:true
-    {|
+  test_parse_and_eval {|
     let x = "seven"; in
     "four plus three is ${x}"
     |};
   [%expect {| "four plus three is seven" |}];
   require_does_not_raise ~cr:CR_soon (fun () ->
-    test_parse_and_eval
-      ~print:true
-      ~force:true
-      {|
+    test_parse_and_eval {|
     let x = ./foo; in
     "the path is: ${./foo}"
     |});
@@ -128,55 +118,53 @@ let%expect_test "string interpolation" =
 ;;
 
 let%expect_test "paths" =
-  test_parse_and_eval ~print:true ~force:true ~compare_against_nix:false "./foo";
+  test_parse_and_eval ~compare_against_nix:false "./foo";
   [%expect {| /eval/directory/foo |}];
-  test_parse_and_eval ~print:true ~force:true ~compare_against_nix:false "../foo";
+  test_parse_and_eval ~compare_against_nix:false "../foo";
   [%expect {| /eval/foo |}]
 ;;
 
 let%expect_test "with" =
   test_parse_and_eval
-    ~print:true
-    ~force:true
     {|
     let stuff = { seven = 7; four = 4; three = 3; }; in
     with stuff;
     four + three + seven
     |};
   [%expect {| 14 |}];
-  test_parse_and_eval ~print:true ~force:true {| let a = 1; in with { a = 2; }; a |};
+  test_parse_and_eval {| let a = 1; in with { a = 2; }; a |};
   [%expect {| 1 |}]
 ;;
 
 let%expect_test "equal" =
-  test_parse_and_eval ~print:true ~force:true "4 == 4";
+  test_parse_and_eval "4 == 4";
   [%expect {| true |}];
-  test_parse_and_eval ~print:true ~force:true "4 == 5";
+  test_parse_and_eval "4 == 5";
   [%expect {| false |}];
-  test_parse_and_eval ~print:true ~force:true "4 != 5";
+  test_parse_and_eval "4 != 5";
   [%expect {| true |}];
-  test_parse_and_eval ~print:true ~force:true "4 != 4";
+  test_parse_and_eval "4 != 4";
   [%expect {| false |}];
-  test_parse_and_eval ~print:true ~force:true {| "four" == "four" |};
+  test_parse_and_eval {| "four" == "four" |};
   [%expect {| true |}];
-  test_parse_and_eval ~print:true ~force:true {| "four" == "seven" |};
+  test_parse_and_eval {| "four" == "seven" |};
   [%expect {| false |}];
-  test_parse_and_eval ~print:true ~force:true {| "four" != "seven" |};
+  test_parse_and_eval {| "four" != "seven" |};
   [%expect {| true |}]
 ;;
 
 let%expect_test "&& and ||" =
-  test_parse_and_eval ~print:true ~force:true "false && (throw 1)";
+  test_parse_and_eval "false && (throw 1)";
   [%expect {| false |}];
-  test_parse_and_eval ~print:true ~force:true "true && false";
+  test_parse_and_eval "true && false";
   [%expect {| false |}];
-  test_parse_and_eval ~print:true ~force:true "false && true";
+  test_parse_and_eval "false && true";
   [%expect {| false |}];
-  test_parse_and_eval ~print:true ~force:true "true && true";
+  test_parse_and_eval "true && true";
   [%expect {| true |}];
-  test_parse_and_eval ~print:true ~force:true "true || (throw 1)";
+  test_parse_and_eval "true || (throw 1)";
   [%expect {| true |}];
-  test_parse_and_eval ~print:true ~force:true "true || false";
+  test_parse_and_eval "true || false";
   [%expect {| true |}]
 ;;
 
