@@ -3,7 +3,8 @@
 * Evaluation
 ** DONE fix operator precedence of `==` and `!=`
 CLOSED: [2026-11-30 Mon 12:34]
-** TODO Reject NUL in a string
+** DONE Reject NUL in a string
+CLOSED: [2026-11-30 Mon 14:54]
 ** DONE Function formals
 CLOSED: [2026-11-30 Mon 14:16]
 ** DONE Function closure environment
@@ -26,3 +27,5 @@ CLOSED: [2026-11-30 Mon 14:48]
 ** TODO ~->~
 ** TODO ~//~
 * Builtins
+** TODO ~import~
+** TODO others

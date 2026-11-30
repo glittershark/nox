@@ -760,3 +760,19 @@ let%expect_test "formals" =
             (rhs ((desc (Ident z)))))))))))
     |}]
 ;;
+
+let%expect_test "NUL in strings" =
+  let test_raises expr = require_does_raise (fun () -> Nox.Parser.parse_string expr) in
+  test_raises "\"foo\000bar\"";
+  [%expect
+    {| ("\nLine 1, characters 4-5:\n1 | \"foo\000bar\"\n        ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
+  test_raises "\"foo\\\000bar\"";
+  [%expect
+    {| ("\nLine 1, characters 4-6:\n1 | \"foo\\\000bar\"\n        ^^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
+  test_raises "\"${\"a\000\"}\"";
+  [%expect
+    {| ("\nLine 1, characters 5-6:\n1 | \"${\"a\000\"}\"\n         ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
+  (* [\0] isn't an escape for NUL: it's just a [0] *)
+  test "\"foo\\0bar\"";
+  [%expect {| ((desc (String_lit (parts ((Lit foo0bar)))))) |}]
+;;

@@ -126,7 +126,8 @@ module Round_trippable = struct
         ~bool:(leaf bool)
         ~integer:(leaf int)
         ~float:(leaf Float.gen_normal)
-        ~string:(leaf string)
+        (* Nix strings can't contain NUL *)
+        ~string:(leaf (string_of (filter char ~f:(fun c -> not (Char.equal c '\000')))))
         ~path:(leaf path_generator)
         ~attrs:
           (node (fun sub ->

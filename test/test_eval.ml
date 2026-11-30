@@ -408,13 +408,6 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected ok"
-        (path eval-fail-string-nul-1.nix)
-        (value (String "foo\000bar")))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-any-all.nix)
         (err ("Identifier not bound" (ident builtins))))

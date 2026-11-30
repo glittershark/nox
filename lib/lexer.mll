@@ -151,13 +151,18 @@ and string_token = parse
   | "\\r" { STRING_PART "\r" }
   | "\\t" { STRING_PART "\t" }
   | '\\' (newline as nl) { Lexing.new_line lexbuf; STRING_PART nl }
+  (* Must come before the escape rule below, which matches "\\\000" equally long *)
+  | '\\'? '\000'
+    { failwith
+        "input string cannot be represented as Nix string because it contains null bytes"
+    }
   (* Escaped backslash, quote, dollar sign, or any other character *)
   | '\\' (_ as c) { STRING_PART (String.of_char c) }
   (* In nix, "$${" is the literal text "$${" *)
   | "$$" { STRING_PART "$$" }
   | '$' { STRING_PART "$" }
   | newline as nl { Lexing.new_line lexbuf; STRING_PART nl }
-  | [^ '"' '\\' '$' '\r' '\n']+ as s { STRING_PART s }
+  | [^ '"' '\\' '$' '\r' '\n' '\000']+ as s { STRING_PART s }
   | eof { failwith "Unterminated string" }
 
 (* The rest of a path, after the initial [PATH] token *)
