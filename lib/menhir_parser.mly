@@ -1,6 +1,6 @@
 %token EOF LPAR RPAR LCURLY RCURLY LSQUARE RSQUARE LET IN SEMI COLN NULL PLUS 
 %token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY WITH EQEQ NEQ
-%token ANDAND OROR REC INHERIT
+%token ANDAND OROR REC INHERIT QUESTION ELLIPSIS COMMA AT
 %token STRING_START STRING_END
 %token <string> STRING_PART
 %token <string> IDENT
@@ -51,6 +51,16 @@ expr: e=expr_function { e } ;
 expr_function:
   | a=ident COLN body=expr_function
     { { desc = Lam { args = [: Plain a :]; body } } |> Ast.uncurry_lambda }
+  | f=formal_set COLN body=expr_function
+    { { desc = Lam { args = [: Formals f :]; body } } |> Ast.uncurry_lambda }
+  | as_=ident AT f=formal_set COLN body=expr_function
+    { { desc = Lam { args = [: Formals { f with as_ = This as_} :]; body } }
+      |> Ast.uncurry_lambda
+    }
+  | f=formal_set AT as_=ident COLN body=expr_function
+    { { desc = Lam { args = [: Formals { f with as_ = This as_} :]; body } }
+      |> Ast.uncurry_lambda
+    }
   | WITH attrs=expr SEMI body=expr_function
     { { desc = With { attrs; body } } }
   | LET bindings=binding+ IN body=expr_function
@@ -111,8 +121,10 @@ expr_simple:
                   ]
             } } }
   | LPAR e=expr RPAR { e }
-  | LCURLY bindings=binding* RCURLY
+  | LCURLY bindings=binding+ RCURLY
     { { Ast.desc = Attrset { attrs = (Iarray.of_list bindings); recursive = false } } }
+  | LCURLY RCURLY
+    { { Ast.desc = Attrset { attrs = [: :]; recursive = false } } }
   | REC LCURLY bindings=binding* RCURLY
     { { Ast.desc = Attrset { attrs = (Iarray.of_list bindings); recursive = true } } }
   | LSQUARE exprs=expr_select* RSQUARE
@@ -163,6 +175,24 @@ attr_path_aux:
       Vec.push_back p a;
       p
     }
+
+formal_set:
+  | LCURLY f=formals COMMA ELLIPSIS RCURLY
+    { { formals = Vec.to_iarray f; ellipsis = true; as_ = Null } }
+  | LCURLY ELLIPSIS RCURLY
+    { { formals = [: :]; ellipsis = true; as_ = Null } }
+  | LCURLY f=formals COMMA? RCURLY
+    { { formals = Vec.to_iarray f; ellipsis = false; as_ = Null } }
+  | LCURLY RCURLY
+    { { Ast.formals = [: :]; ellipsis = false; as_ = Null } }
+
+formals:
+  | accu=formals COMMA f=formal { Vec.push_back accu f; accu }
+  | f=formal { let accu = Vec.create () in Vec.push_back accu f; accu }
+
+formal:
+  | name=ident { { name; default = Null } }
+  | name=ident QUESTION default=expr { { name; default = This default } }
 
 ident: i=IDENT { Ident.of_string i }
 

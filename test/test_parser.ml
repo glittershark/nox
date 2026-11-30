@@ -565,3 +565,161 @@ let%expect_test "operator precedence" =
             Bin_op (lhs ((desc (Ident z)))) (op Plus) (rhs ((desc (Ident w)))))))))))
     |}]
 ;;
+
+let%expect_test "formals" =
+  test "{ x, y ? 4, z, ... }: x + y + z";
+  [%expect
+    {|
+    ((
+      desc (
+        Lam
+        (args ((
+          Formals (
+            (formals (
+              ((name x) (default ()))
+              ((name y) (default (((desc (Lit (Integer 4)))))))
+              ((name z) (default ()))))
+            (ellipsis true)
+            (as_ ())))))
+        (body ((
+          desc (
+            Bin_op
+            (lhs ((
+              desc (
+                Bin_op
+                (lhs ((desc (Ident x))))
+                (op Plus)
+                (rhs ((desc (Ident y))))))))
+            (op Plus)
+            (rhs ((desc (Ident z)))))))))))
+    |}];
+  test "{ x, z }: x + y + z";
+  [%expect
+    {|
+    ((
+      desc (
+        Lam
+        (args ((
+          Formals (
+            (formals (
+              ((name x) (default ()))
+              ((name z) (default ()))))
+            (ellipsis false)
+            (as_ ())))))
+        (body ((
+          desc (
+            Bin_op
+            (lhs ((
+              desc (
+                Bin_op
+                (lhs ((desc (Ident x))))
+                (op Plus)
+                (rhs ((desc (Ident y))))))))
+            (op Plus)
+            (rhs ((desc (Ident z)))))))))))
+    |}];
+  test "{ x, y, z, ... }: x + y + z";
+  [%expect
+    {|
+    ((
+      desc (
+        Lam
+        (args ((
+          Formals (
+            (formals (
+              ((name x) (default ()))
+              ((name y) (default ()))
+              ((name z) (default ()))))
+            (ellipsis true)
+            (as_ ())))))
+        (body ((
+          desc (
+            Bin_op
+            (lhs ((
+              desc (
+                Bin_op
+                (lhs ((desc (Ident x))))
+                (op Plus)
+                (rhs ((desc (Ident y))))))))
+            (op Plus)
+            (rhs ((desc (Ident z)))))))))))
+    |}];
+  test "foo @ { x, y ? 4, z, ... }: x + y + z";
+  [%expect
+    {|
+    ((
+      desc (
+        Lam
+        (args ((
+          Formals (
+            (formals (
+              ((name x) (default ()))
+              ((name y) (default (((desc (Lit (Integer 4)))))))
+              ((name z) (default ()))))
+            (ellipsis true)
+            (as_ (foo))))))
+        (body ((
+          desc (
+            Bin_op
+            (lhs ((
+              desc (
+                Bin_op
+                (lhs ((desc (Ident x))))
+                (op Plus)
+                (rhs ((desc (Ident y))))))))
+            (op Plus)
+            (rhs ((desc (Ident z)))))))))))
+    |}];
+  test "{ x, y ? 4, z, ... } @ foo: x + y + z";
+  [%expect
+    {|
+    ((
+      desc (
+        Lam
+        (args ((
+          Formals (
+            (formals (
+              ((name x) (default ()))
+              ((name y) (default (((desc (Lit (Integer 4)))))))
+              ((name z) (default ()))))
+            (ellipsis true)
+            (as_ (foo))))))
+        (body ((
+          desc (
+            Bin_op
+            (lhs ((
+              desc (
+                Bin_op
+                (lhs ((desc (Ident x))))
+                (op Plus)
+                (rhs ((desc (Ident y))))))))
+            (op Plus)
+            (rhs ((desc (Ident z)))))))))))
+    |}];
+  test "{ x, y ? 4, z } @ foo: x + y + z";
+  [%expect
+    {|
+    ((
+      desc (
+        Lam
+        (args ((
+          Formals (
+            (formals (
+              ((name x) (default ()))
+              ((name y) (default (((desc (Lit (Integer 4)))))))
+              ((name z) (default ()))))
+            (ellipsis false)
+            (as_ (foo))))))
+        (body ((
+          desc (
+            Bin_op
+            (lhs ((
+              desc (
+                Bin_op
+                (lhs ((desc (Ident x))))
+                (op Plus)
+                (rhs ((desc (Ident y))))))))
+            (op Plus)
+            (rhs ((desc (Ident z)))))))))))
+    |}]
+;;

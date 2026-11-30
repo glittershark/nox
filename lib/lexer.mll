@@ -81,6 +81,7 @@ rule token = parse
   | '[' { LSQUARE }
   | ']' { RSQUARE }
   | ';' { SEMI }
+  | ',' { COMMA }
   | ':' { COLN }
   | '+' { PLUS }
   | '-' { MINUS }
@@ -90,6 +91,9 @@ rule token = parse
   | "!=" { NEQ }
   | "&&" { ANDAND }
   | "||" { OROR }
+  | "?" { QUESTION }
+  | "..." { ELLIPSIS }
+  | "@" { AT }
   | "let" { LET }
   | "in" { IN }
   | "if" { IF }

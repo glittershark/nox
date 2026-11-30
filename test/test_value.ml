@@ -47,7 +47,7 @@ let%expect_test "Value.to_string round-trips with parse+eval" =
                 (Nox.Value.deep_force Parallel.sequential round_tripped : Nox.Value.t)
             }])
   in
-  [%expect {||}]
+  [%expect {| |}]
 ;;
 
 module Small_value = struct
