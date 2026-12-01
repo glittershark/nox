@@ -16,13 +16,8 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   (* short-circuiting binops *)
   | Bin_op { lhs; op = (And | Or) as op; rhs } ->
     let lhs_v = eval par ~env lhs in
-    let to_bool v =
-      match Value.recursive_force par v with
-      | Bool b -> b
-      | v -> raise_s [%message "Expected a Boolean but got:" ~_:(v : Value.t)]
-    in
-    (match to_bool (Value.recursive_force par lhs_v), op with
-     | true, And | false, Or -> Bool (eval par ~env rhs |> to_bool)
+    (match Value.to_bool_exn par lhs_v, op with
+     | true, And | false, Or -> Bool (eval par ~env rhs |> Value.to_bool_exn par)
      | res, (And | Or) -> Bool res
      | _, _ -> assert false)
   | Bin_op { lhs; op; rhs } ->
@@ -40,13 +35,11 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
      | And | Or -> assert false
      | _ -> failwith "TODO")
   | Has_attr _ -> failwith "TODO"
-  | Not _ | Negate _ -> failwith "TODO"
+  | Not expr -> expr |> eval par ~env |> Value.to_bool_exn par |> not |> Bool
+  | Negate _ -> failwith "TODO"
   | If { cond; then_; else_ } ->
     let cond = eval par ~env cond in
-    (match Value.recursive_force par cond with
-     | Bool true -> eval par ~env then_
-     | Bool false -> eval par ~env else_
-     | _ -> raise_s [%message "Expected boolean in condition of if"])
+    if Value.to_bool_exn par cond then eval par ~env then_ else eval par ~env else_
   | Lam { args; body } ->
     let args =
       args

@@ -81,4 +81,5 @@ val coerce_to_string : Parallel.t @ local -> kind:Coercion_kind.t -> t -> string
 
 (** {2 Type assertions} *)
 
+val to_bool_exn : Parallel.t @ local -> t -> bool
 val to_attrs_exn : Parallel.t @ local -> t -> Attrs.t

@@ -165,6 +165,13 @@ let%expect_test "&& and ||" =
   [%expect {| true |}]
 ;;
 
+let%expect_test "!" =
+  test_parse_and_eval "!true";
+  [%expect {| false |}];
+  test_parse_and_eval "!false";
+  [%expect {| true |}]
+;;
+
 let%expect_test "inherit" =
   test_parse_and_eval {|
     let x = 4; in

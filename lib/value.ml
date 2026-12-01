@@ -232,6 +232,12 @@ let rec equal par a b =
   | Lambda _, _ -> false
 ;;
 
+let to_bool_exn par t =
+  match recursive_force par t with
+  | Bool b -> b
+  | v -> raise_s [%message "Expected a boolean, but got:" ~_:(v : t)]
+;;
+
 let to_attrs_exn par t =
   match recursive_force par t with
   | Attrs attrs -> attrs
