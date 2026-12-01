@@ -172,6 +172,17 @@ let%expect_test "!" =
   [%expect {| true |}]
 ;;
 
+let%expect_test "implication" =
+  test_parse_and_eval "true -> false";
+  [%expect {| false |}];
+  test_parse_and_eval {|false -> throw "no" |};
+  [%expect {| true |}];
+  test_parse_and_eval {| true -> true |};
+  [%expect {| true |}];
+  test_parse_and_eval {| false -> true |};
+  [%expect {| true |}]
+;;
+
 let%expect_test "inherit" =
   test_parse_and_eval {|
     let x = 4; in

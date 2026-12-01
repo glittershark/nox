@@ -14,11 +14,13 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   | Ident ident -> Env.find_exn par env ~ident
   | String_lit { parts } -> String (eval_string_parts par ~env parts)
   (* short-circuiting binops *)
-  | Bin_op { lhs; op = (And | Or) as op; rhs } ->
+  | Bin_op { lhs; op = (And | Or | Imply) as op; rhs } ->
     let lhs_v = eval par ~env lhs in
     (match Value.to_bool_exn par lhs_v, op with
-     | true, And | false, Or -> Bool (eval par ~env rhs |> Value.to_bool_exn par)
+     | true, And | false, Or | true, Imply ->
+       Bool (eval par ~env rhs |> Value.to_bool_exn par)
      | res, (And | Or) -> Bool res
+     | false, Imply -> Bool true
      | _, _ -> assert false)
   | Bin_op { lhs; op; rhs } ->
     let #(lhs_v, rhs_v) =
