@@ -1,7 +1,7 @@
 %token EOF LPAR RPAR LCURLY RCURLY LSQUARE RSQUARE LET IN SEMI COLN NULL PLUS 
 %token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY WITH EQEQ NEQ
-%token ANDAND OROR REC INHERIT QUESTION ELLIPSIS COMMA AT
-%token STRING_START STRING_END
+%token ANDAND OROR LE GT LEQ GEQ IMPL REC INHERIT QUESTION ELLIPSIS COMMA AT
+%token STRING_START STRING_END UPDATE NOT MUL DIV CONCAT NEGATE BANG
 %token <string> STRING_PART
 %token <string> IDENT
 %token <string> PATH
@@ -10,10 +10,18 @@
 %token <int> INT
 %token <float> FLOAT
 
+%right IMPL
 %left OROR
 %left ANDAND
 %nonassoc EQEQ NEQ
+%nonassoc LE GT LEQ GEQ
+%right UPDATE
+%left NOT
 %left PLUS MINUS
+%left MUL DIV
+%right CONCAT
+%nonassoc QUESTION
+%nonassoc NEGATE
 
 %start <Types.expr> expr_eof
 
@@ -75,18 +83,40 @@ expr_if:
   ;
 
 expr_op:
+  | BANG rhs=expr_op %prec NOT { { Ast.desc = Not rhs } }
+  | MINUS rhs=expr_op %prec NEGATE { { Ast.desc = Negate rhs } }
   | lhs=expr_op EQEQ rhs=expr_op
     { { Ast.desc = Bin_op { lhs; op = Eq; rhs } } }
   | lhs=expr_op NEQ rhs=expr_op
     { { Ast.desc = Bin_op { lhs; op = Neq; rhs } } }
+  | lhs=expr_op LE rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Less; rhs } } }
+  | lhs=expr_op GT rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Greater; rhs } } }
+  | lhs=expr_op LEQ rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Less_equal; rhs } } }
+  | lhs=expr_op GEQ rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Greater_equal; rhs } } }
   | lhs=expr_op ANDAND rhs=expr_op
     { { Ast.desc = Bin_op { lhs; op = And; rhs } } }
   | lhs=expr_op OROR rhs=expr_op
     { { Ast.desc = Bin_op { lhs; op = Or; rhs } } }
+  | lhs=expr_op IMPL rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Imply; rhs } } }
+  | lhs=expr_op UPDATE rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Update; rhs } } }
+  | scrutinee=expr_op QUESTION ap=attr_path
+    { { Ast.desc = Has_attr { scrutinee; attr = ap } } }
   | lhs=expr_op PLUS rhs=expr_op
     { { Ast.desc = Bin_op { lhs; op = Plus; rhs } } }
   | lhs=expr_op MINUS rhs=expr_op
     { { Ast.desc = Bin_op { lhs; op = Minus; rhs } } }
+  | lhs=expr_op MUL rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Mul; rhs } } }
+  | lhs=expr_op DIV rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Div; rhs } } }
+  | lhs=expr_op CONCAT rhs=expr_op
+    { { Ast.desc = Bin_op { lhs; op = Concat; rhs } } }
   | e=expr_app { e }
   ;
 

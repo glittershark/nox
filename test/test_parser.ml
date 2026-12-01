@@ -574,6 +574,26 @@ let%expect_test "operator precedence" =
         (rhs ((
           desc (
             Bin_op (lhs ((desc (Ident z)))) (op Plus) (rhs ((desc (Ident w)))))))))))
+    |}];
+  test "!false && (true || false) -> true";
+  [%expect
+    {|
+    ((
+      desc (
+        Bin_op
+        (lhs ((
+          desc (
+            Bin_op
+            (lhs ((desc (Not ((desc (Lit (Bool false))))))))
+            (op And)
+            (rhs ((
+              desc (
+                Bin_op
+                (lhs ((desc (Lit (Bool true)))))
+                (op Or)
+                (rhs ((desc (Lit (Bool false)))))))))))))
+        (op Imply)
+        (rhs ((desc (Lit (Bool true))))))))
     |}]
 ;;
 

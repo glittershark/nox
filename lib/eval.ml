@@ -37,7 +37,10 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
      | Neq -> Bool (not (Value.equal par lhs_v rhs_v))
      | Plus -> Value.plus par lhs_v rhs_v
      | Minus -> Value.minus par lhs_v rhs_v
-     | And | Or -> assert false)
+     | And | Or -> assert false
+     | _ -> failwith "TODO")
+  | Has_attr _ -> failwith "TODO"
+  | Not _ | Negate _ -> failwith "TODO"
   | If { cond; then_; else_ } ->
     let cond = eval par ~env cond in
     (match Value.recursive_force par cond with

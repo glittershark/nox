@@ -12,6 +12,12 @@ and expr_desc = Types.expr_desc =
       ; op : bin_op
       ; rhs : expr
       }
+  | Has_attr of
+      { scrutinee : expr
+      ; attr : attr_path
+      }
+  | Not of expr
+  | Negate of expr
   | If of
       { cond : expr
       ; then_ : expr
@@ -67,10 +73,19 @@ and binding = Types.binding =
 and bin_op = Types.bin_op =
   | Eq
   | Neq
-  | Plus
-  | Minus
+  | Less
+  | Greater
+  | Less_equal
+  | Greater_equal
   | And
   | Or
+  | Imply
+  | Update
+  | Plus
+  | Minus
+  | Mul
+  | Div
+  | Concat
 [@@deriving sexp_of]
 
 and attr = Types.attr =

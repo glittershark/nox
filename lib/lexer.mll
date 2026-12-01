@@ -87,12 +87,18 @@ rule token = parse
   | ':' { COLN }
   | '+' { PLUS }
   | '-' { MINUS }
+  | '*' { MUL }
+  | '/' { DIV }
   | '=' { EQUAL }
   | '.' { DOT }
+  | '!' { BANG }
   | "==" { EQEQ }
   | "!=" { NEQ }
   | "&&" { ANDAND }
   | "||" { OROR }
+  | "++" { CONCAT }
+  | "//" { UPDATE }
+  | "->" { IMPL }
   | "?" { QUESTION }
   | "..." { ELLIPSIS }
   | "@" { AT }

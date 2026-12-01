@@ -45,6 +45,12 @@ and expr_desc =
       ; op : bin_op
       ; rhs : expr
       }
+  | Has_attr of
+      { scrutinee : expr
+      ; attr : attr_path
+      }
+  | Not of expr
+  | Negate of expr
   | If of
       { cond : expr
       ; then_ : expr
@@ -96,10 +102,19 @@ and binding =
 and bin_op =
   | Eq
   | Neq
-  | Plus
-  | Minus
+  | Less
+  | Greater
+  | Less_equal
+  | Greater_equal
   | And
   | Or
+  | Imply
+  | Update
+  | Plus
+  | Minus
+  | Mul
+  | Div
+  | Concat
 
 and attr =
   | Ident_attr of Ident.t
