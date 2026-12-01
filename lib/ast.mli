@@ -48,6 +48,10 @@ and expr_desc = Types.expr_desc =
       { attrs : expr
       ; body : expr
       }
+  | Assert of
+      { cond : expr
+      ; body : expr
+      }
 [@@deriving sexp_of]
 
 and string_part = Types.string_part =

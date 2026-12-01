@@ -114,6 +114,7 @@ rule token = parse
   | "with" { WITH }
   | "rec" { REC }
   | "inherit" { INHERIT }
+  | "assert" { ASSERT }
 
   | '"' { push String; STRING_START }
 

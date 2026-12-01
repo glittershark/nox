@@ -1,7 +1,7 @@
 %token EOF LPAR RPAR LCURLY RCURLY LSQUARE RSQUARE LET IN SEMI COLN NULL PLUS 
 %token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY WITH EQEQ NEQ
 %token ANDAND OROR LE GT LEQ GEQ IMPL REC INHERIT QUESTION ELLIPSIS COMMA AT
-%token STRING_START STRING_END UPDATE NOT MUL DIV CONCAT NEGATE BANG
+%token STRING_START STRING_END UPDATE NOT MUL DIV CONCAT NEGATE BANG ASSERT
 %token <string> STRING_PART
 %token <string> IDENT
 %token <string> PATH
@@ -69,6 +69,8 @@ expr_function:
     { { desc = Lam { args = [: Formals { f with as_ = This as_} :]; body } }
       |> Ast.uncurry_lambda
     }
+  | ASSERT cond=expr SEMI body=expr_function
+    { { desc = Assert { cond; body } } }
   | WITH attrs=expr SEMI body=expr_function
     { { desc = With { attrs; body } } }
   | LET bindings=binding+ IN body=expr_function

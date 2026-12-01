@@ -79,6 +79,10 @@ and expr_desc =
       { attrs : expr
       ; body : expr
       }
+  | Assert of
+      { cond : expr
+      ; body : expr
+      }
 
 and string_part =
   | Lit of string

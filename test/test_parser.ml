@@ -351,6 +351,19 @@ let%expect_test "with" =
     |}]
 ;;
 
+let%expect_test "assert" =
+  test "assert true; foo bar";
+  [%expect
+    {|
+    ((
+      desc (
+        Assert
+        (cond ((desc (Lit (Bool true)))))
+        (body ((
+          desc (Apply (func ((desc (Ident foo)))) (args (((desc (Ident bar))))))))))))
+    |}]
+;;
+
 let%expect_test "paths" =
   test "./foo";
   [%expect {| ((desc (Path_lit (parts ((Lit ./foo)))))) |}];

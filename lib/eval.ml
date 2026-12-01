@@ -109,6 +109,10 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     let attrs = thunk ~env attrs in
     let env = Env.add_with env ~attrs in
     eval par ~env body
+  | Assert { cond; body } ->
+    if cond |> eval par ~env |> Value.to_bool_exn par
+    then eval par ~env body
+    else raise_s [%message "Assertion failed"]
 
 and eval_apply par ~env func args =
   let #(func_v, args_vs) =
