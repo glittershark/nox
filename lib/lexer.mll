@@ -122,6 +122,10 @@ rule token st = parse
   | '!' { BANG }
   | "==" { EQEQ }
   | "!=" { NEQ }
+  | "<" { LE }
+  | ">" { GT }
+  | "<=" { LEQ }
+  | ">=" { GEQ }
   | "&&" { ANDAND }
   | "||" { OROR }
   | "++" { CONCAT }

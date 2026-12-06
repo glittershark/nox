@@ -757,8 +757,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-closure.nix)
-        (err (
-          "File \"lib.nix\", line LINE, characters C1-C2:\n75 |   range = first: last: if first > last then [ ] else genList (n: first + n) (last - first + 1);\n                                     ^\nError: [lexer] unexpected character: '>\n")))
+        (err ("Identifier not bound" (ident lessThan))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1095,16 +1094,14 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-listtoattrs.nix)
-        (err (
-          "File \"lib.nix\", line LINE, characters C1-C2:\n75 |   range = first: last: if first > last then [ ] else genList (n: first + n) (last - first + 1);\n                                     ^\nError: [lexer] unexpected character: '>\n")))
+        (err ("Identifier not bound" (ident map))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-map.nix)
-        (err (
-          "File \"lib.nix\", line LINE, characters C1-C2:\n75 |   range = first: last: if first > last then [ ] else genList (n: first + n) (last - first + 1);\n                                     ^\nError: [lexer] unexpected character: '>\n")))
+        (err ("Identifier not bound" (ident map))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1273,8 +1270,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-search-path.nix)
-        (err (
-          "File \"lib.nix\", line LINE, characters C1-C2:\n75 |   range = first: last: if first > last then [ ] else genList (n: first + n) (last - first + 1);\n                                     ^\nError: [lexer] unexpected character: '>\n")))
+        (err ("Identifier not bound" (ident isFunction))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1288,8 +1284,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-sort.nix)
-        (err (
-          "File \"eval-okay-sort.nix\", line LINE, characters C1-C2:\n12 |   (sort (x: y: y < x) [\n                      ^\nError: [lexer] unexpected character: '<\n")))
+        (err ("Identifier not bound" (ident sort))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1419,8 +1414,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-versions.nix)
-        (err (
-          "File \"lib.nix\", line LINE, characters C1-C2:\n75 |   range = first: last: if first > last then [ ] else genList (n: first + n) (last - first + 1);\n                                     ^\nError: [lexer] unexpected character: '>\n")))
+        (err ("Attr not found" (path ((Ident_attr parseDrvName))))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
