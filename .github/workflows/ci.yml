@@ -15,26 +15,58 @@ jobs:
     name: No open CRs
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: scripts/check-crs.sh
 
   build-and-test:
     name: Build and test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      # Compiling the `ox` package peaks at ~14GB for a single ocamlopt process,
+      # which gets the runner OOM-killed if anything else is building alongside
+      # it. Add some swap for headroom.
+      - name: Add swap
+        run: |
+          sudo fallocate -l 8G /swapfile-extra
+          sudo chmod 600 /swapfile-extra
+          sudo mkswap /swapfile-extra
+          sudo swapon /swapfile-extra
+          free -h
 
       # OxCaml: building the compiler is slow on a cold cache, but
-      # setup-ocaml caches the opam switch between runs.
+      # setup-ocaml caches the compiler switch between runs.
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: ocaml-variants.5.4.0+ox
           opam-repositories: |
             ox: git+https://github.com/oxcaml/opam-repository.git
             default: https://github.com/ocaml/opam-repository.git
-          dune-cache: true
 
-      - run: opam install . --deps-only --with-test
+      # setup-ocaml only caches the bare compiler switch, so cache the switch
+      # with our dependencies installed too.
+      - name: Restore dependency cache
+        id: deps-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: _opam
+          key: opam-deps-${{ runner.os }}-${{ hashFiles('nox.opam') }}
+
+      - name: Install dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: |
+          opam install --deps-only ox
+          # Build ox on its own, with a single job, to stay within memory.
+          OPAMJOBS=1 opam install ox
+          opam install . --deps-only --with-test
+
+      - name: Save dependency cache
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: _opam
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
 
       - name: Build
         run: opam exec -- dune build @install
