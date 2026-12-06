@@ -63,7 +63,12 @@ let rec recursive_force par : t -> t = function
 
 let rec deep_force par : t -> t = function
   | Thunk lzy -> Parallel.Lazy.force par lzy |> deep_force par
-  | List vs -> List (Iarray.map vs ~f:(deep_force par))
+  | List vs ->
+    vs
+    |> Parallel.Arrays.Iarray.of_iarray
+    |> Parallel.Arrays.Iarray.map par ~f:(fun par v -> deep_force par v)
+    |> Parallel.Arrays.Iarray.to_iarray
+    |> List
   | Attrs attrs -> Attrs { attrs = Map.map attrs.attrs ~f:(deep_force par) }
   | t -> t
 ;;

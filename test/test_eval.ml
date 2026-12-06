@@ -75,7 +75,7 @@ let%expect_test "literal integer, parsed" =
 
 let%expect_test "set with nested attrs" =
   test_parse_and_eval ~force:false ~print:false "{x.y = 4;}";
-  [%expect {| (Attrs ((attrs ((x (Attrs ((attrs ((y (Thunk (Integer 4)))))))))))) |}]
+  [%expect {| (Attrs ((attrs ((x (Attrs ((attrs ((y (Integer 4))))))))))) |}]
 ;;
 
 let%expect_test "recursive attrsets" =
@@ -433,6 +433,76 @@ let%expect_test "let and rec bindings take precedence over with" =
   [%expect {| 1 |}];
   test "(rec { x = 1; y = with { x = 2; }; x; }).y";
   [%expect {| 1 |}]
+;;
+
+let%expect_test "list elements are lazy" =
+  test_parse_and_eval "builtins.head [ 1 (assert false; 2) ]";
+  [%expect {| 1 |}];
+  test_parse_and_eval "[ (assert false; 1) ] == [ ]";
+  [%expect {| false |}];
+  (* Elements are still evaluated when the list is forced *)
+  test_parse_and_eval "[ (1 + 1) [ (2 + 2) ] ]";
+  [%expect {| [ 2 [ 4 ] ] |}];
+  require_does_raise (fun () -> test_parse_and_eval "[ (assert false; 1) ]");
+  [%expect {| "Assertion failed" |}]
+;;
+
+let%expect_test "inherit doesn't force with" =
+  test_parse_and_eval "(with (assert false; { }); { inherit x; y = 1; }).y";
+  [%expect {| 1 |}];
+  test_parse_and_eval "with { x = 1; }; { inherit x; }";
+  [%expect {| { x = 1; } |}];
+  test_parse_and_eval "let x = 2; in with { x = 1; }; { inherit x; }";
+  [%expect {| { x = 2; } |}]
+;;
+
+let%expect_test "scope of bindings in recursive attrsets" =
+  test_parse_and_eval "let x = 1; in (rec { a = x; }).a";
+  [%expect {| 1 |}];
+  test_parse_and_eval "let x = 1; in (rec { a = x; x = 2; }).a";
+  [%expect {| 2 |}];
+  test_parse_and_eval "(rec { a = b; b = 1; }).a";
+  [%expect {| 1 |}];
+  test_parse_and_eval "(rec { f = _: b; b = 1; }).f 0";
+  [%expect {| 1 |}];
+  test_parse_and_eval "(rec { inherit (s) a; s = { a = 1; }; }).a";
+  [%expect {| 1 |}];
+  test_parse_and_eval "let s = { a = 2; }; in (rec { inherit (s) a; s = { a = 1; }; }).a";
+  [%expect {| 1 |}];
+  test_parse_and_eval "let s = { a = 2; }; in { inherit (s) a; s = { a = 1; }; }.a";
+  [%expect {| 2 |}]
+;;
+
+let%expect_test "values that are cheap to evaluate aren't thunked" =
+  let test = test_parse_and_eval ~force:false ~print:false ~compare_against_nix:false in
+  test "let x = 1; in [ 1 x (x + 1) ]";
+  [%expect
+    {|
+    (List (
+      (Integer 1)
+      (Integer 1)
+      (Thunk (Integer 2))))
+    |}];
+  test "let x = 1; in { a = 1; b = x; c = x + 1; inherit x; }";
+  [%expect
+    {|
+    (Attrs ((
+      attrs (
+        (a (Integer 1))
+        (b (Integer 1))
+        (c (Thunk (Integer 2)))
+        (x (Integer 1))))))
+    |}];
+  (* In a recursive attrset, only literals and names from outside it *)
+  test "let x = 1; in rec { a = 1; b = x; c = a; }";
+  [%expect
+    {|
+    (Attrs ((
+      attrs (
+        (a (Integer 1))
+        (b (Integer 1))
+        (c (Thunk (Integer 1)))))))
+    |}]
 ;;
 
 module%test Lang_tests = struct
