@@ -7,6 +7,8 @@ let test ?cr expr =
     print_s [%sexp (res : Nox.Ast.expr)])
 ;;
 
+let test_fails expr = require_does_raise (fun () -> Nox.Parser.parse_string expr)
+
 let%expect_test "floats" =
   test "1.234";
   [%expect {| ((desc (Lit (Float 1.234)))) |}];
@@ -421,16 +423,8 @@ let%expect_test "paths" =
           ((desc (Path_lit (parts ((Lit ./a))))))
           ((desc (Path_lit (parts ((Lit /b))))))))))
     |}];
-  test "./foo/";
-  [%expect
-    {|
-    (* CR require-failed: test/test_parser.ml:5:2.
-       Do not 'X' this CR; instead make the required property true,
-       which will make the CR disappear.  For more information, see
-       [Expect_test_helpers_base.require]. *)
-    ("unexpectedly raised" (
-      "Line 1, characters 6-6:\nError: path has a trailing slash\n"))
-    |}]
+  test_fails "./foo/";
+  [%expect {| ("Line 1, characters 6-6:\nError: path has a trailing slash\n") |}]
 ;;
 
 let%expect_test "path interpolation" =
