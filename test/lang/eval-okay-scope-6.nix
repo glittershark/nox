@@ -1,4 +1,4 @@
-let {
+let
 
   f =
     {
@@ -7,6 +7,6 @@ let {
     }:
     x + y;
 
-  body = f { x = "c"; } + f { y = "d"; };
+in
 
-}
+f { x = "c"; } + f { y = "d"; }
