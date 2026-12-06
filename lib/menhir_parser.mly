@@ -2,7 +2,9 @@
 %token MINUS IF THEN ELSE TRUE FALSE EQUAL DOT OR DOLLAR_CURLY WITH EQEQ NEQ
 %token ANDAND OROR LE GT LEQ GEQ IMPL REC INHERIT QUESTION ELLIPSIS COMMA AT
 %token STRING_START STRING_END UPDATE NOT MUL DIV CONCAT NEGATE BANG ASSERT
+%token IND_STRING_START IND_STRING_END
 %token <string> STRING_PART
+%token <string> IND_STRING_ESCAPE
 %token <string> IDENT
 %token <string> PATH
 %token PATH_END
@@ -36,6 +38,91 @@ let merge_parts (parts : Types.string_part list) =
     | _, part :: parts -> merge (part :: acc) parts
   in
   merge [] parts
+
+type ind_string_part =
+  | Text of string
+  (* The result of a [''\] escape, which is never treated as indentation or as
+     a line break *)
+  | Escaped of string
+  | Ind_interp of Types.expr
+
+(* Strip the common indentation from the lines of an indented string, as nix
+   does. [parts] must be chunked the way the nix lexer would chunk them, and not
+   yet merged: whether a blank last line is dropped depends on it. *)
+let strip_indentation (parts : ind_string_part list) : Types.string_part list =
+  (* The minimum indentation of any line. Only spaces count as indentation, and
+     lines that are entirely spaces don't count at all. *)
+  let min_indent =
+    let min_indent = ref Int.max_value in
+    let at_start_of_line = ref true in
+    let cur_indent = ref 0 in
+    let end_indent () =
+      at_start_of_line := false;
+      min_indent := Int.min !min_indent !cur_indent
+    in
+    List.iter parts ~f:(function
+      | Ind_interp _ | Escaped _ -> if !at_start_of_line then end_indent ()
+      | Text s ->
+        String.iter s ~f:(fun c ->
+          if !at_start_of_line
+          then (
+            match c with
+            | ' ' -> incr cur_indent
+            | '\n' -> cur_indent := 0
+            | _ -> end_indent ())
+          else if Char.equal c '\n'
+          then (
+            at_start_of_line := true;
+            cur_indent := 0)));
+    !min_indent
+  in
+  let at_start_of_line = ref true in
+  let dropped = ref 0 in
+  let last = List.length parts - 1 in
+  List.mapi parts ~f:(fun i part : Types.string_part ->
+    match part with
+    | Ind_interp _ | Escaped _ ->
+      at_start_of_line := false;
+      dropped := 0;
+      (match part with
+       | Ind_interp e -> Interp e
+       | Escaped s | Text s -> Lit s)
+    | Text s ->
+      let buf = Buffer.create (String.length s) in
+      String.iter s ~f:(fun c ->
+        if !at_start_of_line
+        then (
+          match c with
+          | ' ' ->
+            if !dropped >= min_indent then Buffer.add_char buf c;
+            incr dropped
+          | '\n' ->
+            dropped := 0;
+            Buffer.add_char buf c
+          | _ ->
+            at_start_of_line := false;
+            dropped := 0;
+            Buffer.add_char buf c)
+        else (
+          Buffer.add_char buf c;
+          if Char.equal c '\n' then at_start_of_line := true));
+      let s = Buffer.contents buf in
+      (* Drop the last line if it's only spaces *)
+      let s =
+        if i <> last
+        then s
+        else (
+          match String.rindex s '\n' with
+          | Some nl
+            when String.for_all (String.drop_prefix s (nl + 1)) ~f:(Char.equal ' ') ->
+            String.prefix s (nl + 1)
+          | _ -> s)
+      in
+      Lit s)
+  |> merge_parts
+  |> List.filter ~f:(function
+    | (Lit "" : Types.string_part) -> false
+    | _ -> true)
 %}
 
 
@@ -138,6 +225,8 @@ expr_simple:
   | i=ident { { Ast.desc = Ident i } }
   | l=literal { { Ast.desc = Lit l } }
   | parts=string_lit { { Ast.desc = String_lit { parts = Iarray.of_list parts } } }
+  | IND_STRING_START parts=ind_string_part* IND_STRING_END
+    { { Ast.desc = String_lit { parts = Iarray.of_list (strip_indentation parts) } } }
   | p=PATH parts=string_part* PATH_END
     { { Ast.desc =
           Path_lit { parts = Iarray.of_list (merge_parts (Lit p :: parts)) } } }
@@ -175,6 +264,12 @@ string_lit:
 string_part:
   | s=STRING_PART { (Lit s : Types.string_part) }
   | DOLLAR_CURLY e=expr RCURLY { (Interp e : Types.string_part) }
+  ;
+
+ind_string_part:
+  | s=STRING_PART { Text s }
+  | s=IND_STRING_ESCAPE { Escaped s }
+  | DOLLAR_CURLY e=expr RCURLY { Ind_interp e }
   ;
 
 binding:

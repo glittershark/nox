@@ -17,6 +17,7 @@ type mode =
   | Brace
   | Interp
   | String
+  | Ind_string
   | Path
   | Path_slash
 
@@ -41,6 +42,23 @@ let unread lexbuf n =
   lexbuf.lex_curr_p <-
     { lexbuf.lex_curr_p with pos_cnum = lexbuf.lex_curr_p.pos_cnum - n }
 
+
+(* Record the newlines in the current match [s], for a token that can span
+   several lines *)
+let new_lines lexbuf s =
+  let start = lexbuf.Lexing.lex_start_p.pos_cnum in
+  String.iteri s ~f:(fun i c ->
+    if Char.equal c '\n'
+    then
+      lexbuf.lex_curr_p <-
+        { lexbuf.lex_curr_p with
+          pos_lnum = lexbuf.lex_curr_p.pos_lnum + 1
+        ; pos_bol = start + i + 1
+        })
+
+let null_byte () =
+  failwith
+    "input string cannot be represented as Nix string because it contains null bytes"
 }
 
 let whitespace = ' ' | '\t'
@@ -49,10 +67,13 @@ let ident_start_char = [
   'A'-'Z'
   'a'-'z'
   '_'
-  '\''
 ]
-let ident_char = ident_start_char | [ '0'-'9' '_' '-']
-let ident = ident_start_char ident_char*
+let ident_char = ident_start_char | [ '0'-'9' '_' '-' '\'']
+(* An identifier can start with a single quote, but not with two: that's the
+   start of an indented string. *)
+let ident =
+  ident_start_char ident_char*
+  | '\'' ((ident_start_char | [ '0'-'9' '-']) ident_char*)?
 
 let decimal_literal =
   '-'? ['0'-'9'] ['0'-'9']*
@@ -117,6 +138,10 @@ rule token = parse
   | "assert" { ASSERT }
 
   | '"' { push String; STRING_START }
+  (* If the first line of an indented string is blank, it's not part of the
+     string *)
+  | "''" (' '* '\n')? as s
+    { new_lines lexbuf s; push Ind_string; IND_STRING_START }
 
   | float_literal as fl
     { try
@@ -159,10 +184,7 @@ and string_token = parse
   | "\\t" { STRING_PART "\t" }
   | '\\' (newline as nl) { Lexing.new_line lexbuf; STRING_PART nl }
   (* Must come before the escape rule below, which matches "\\\000" equally long *)
-  | '\\'? '\000'
-    { failwith
-        "input string cannot be represented as Nix string because it contains null bytes"
-    }
+  | '\\'? '\000' { null_byte () }
   (* Escaped backslash, quote, dollar sign, or any other character *)
   | '\\' (_ as c) { STRING_PART (String.of_char c) }
   (* In nix, "$${" is the literal text "$${" *)
@@ -171,6 +193,31 @@ and string_token = parse
   | newline as nl { Lexing.new_line lexbuf; STRING_PART nl }
   | [^ '"' '\\' '$' '\r' '\n' '\000']+ as s { STRING_PART s }
   | eof { failwith "Unterminated string" }
+
+(* The contents of an indented string. The chunks returned here have to match
+   the tokens of the nix lexer, since the parser's indentation stripping
+   depends on where the chunk boundaries are, and on which chunks came from
+   [''\] escapes. *)
+and ind_string_token = parse
+  | "''" { pop (); IND_STRING_END }
+  | "${" { push Interp; DOLLAR_CURLY }
+  | "'''" { STRING_PART "''" }
+  | "''$" { STRING_PART "$" }
+  | "''\\n" { IND_STRING_ESCAPE "\n" }
+  | "''\\r" { IND_STRING_ESCAPE "\r" }
+  | "''\\t" { IND_STRING_ESCAPE "\t" }
+  | ("''\\")? '\000' { null_byte () }
+  | "''\\" (_ as c)
+    { if Char.equal c '\n' then Lexing.new_line lexbuf;
+      IND_STRING_ESCAPE (String.of_char c)
+    }
+  | '$' { STRING_PART "$" }
+  | '\'' { STRING_PART "'" }
+  | ( [^ '$' '\'' '\000']
+    | '$' [^ '{' '\'' '\000']
+    | '\'' [^ '\'' '$' '\000'] )+ as s
+    { new_lines lexbuf s; STRING_PART s }
+  | eof { failwith "Unterminated indented string" }
 
 (* The rest of a path, after the initial [PATH] token *)
 and path_token = parse
@@ -188,6 +235,7 @@ let next_token lexbuf =
   if lexbuf.Lexing.lex_abs_pos + lexbuf.lex_curr_pos = 0 then Vec.clear modes;
   match Vec.last modes with
   | This String -> string_token lexbuf
+  | This Ind_string -> ind_string_token lexbuf
   | This (Path | Path_slash) -> path_token lexbuf
   | Null | This (Brace | Interp) -> token lexbuf
 }

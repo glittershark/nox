@@ -524,14 +524,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-backslash-newline-2.nix)
-        (err (
-          "\nFile \"eval-okay-backslash-newline-2.nix\", line LINE, characters C1-C2:\n1 | ''a''\\\n         ^\nError: [lexer] unexpected character: '\\\n")))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-baseNameOf.nix)
         (err ("Identifier not bound" (ident baseNameOf))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
@@ -782,16 +774,14 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-fromTOML-timestamps.nix)
-        (err (
-          "\nFile \"eval-okay-fromTOML-timestamps.nix\", line LINE, characters C1-C2:\n2 |   key = \"value\"\n          ^\nError: [parser] unexpected token\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-fromTOML.nix)
-        (err (
-          "\nFile \"eval-okay-fromTOML.nix\", line LINE, characters C1-C2:\n6 |     title = \"TOML Example\"\n              ^\nError: [parser] unexpected token\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -805,8 +795,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-fromjson.nix)
-        (err (
-          "\nFile \"eval-okay-fromjson.nix\", line LINE, characters C1-C2:\n3 |     \"Video\": {\n               ^\nError: [parser] unexpected token\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -882,10 +871,12 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
+      ("Wrong result"
         (path eval-okay-ind-string.nix)
-        (err (
-          "\nFile \"eval-okay-ind-string.nix\", line LINE, characters C1-C2:\n7 |     indentation of all lines in the string\n                                 ^^\nError: [parser] unexpected token\n")))
+        (expected
+         "\"This is an indented multi-line string\\nliteral.  An amount of whitespace at\\nthe start of each line matching the minimum\\nindentation of all lines in the string\\nliteral together will be removed.  Thus,\\nin this case four spaces will be\\nstripped from each line, even though\\n  THIS LINE is indented six spaces.\\n\\nAlso, empty lines don't count in the\\ndetermination of the indentation level (the\\nprevious empty line has indentation 0, but\\nit doesn't matter).\\nIf the string starts with whitespace\\n  followed by a newline, it's stripped, but\\n  that's not the case here. Two spaces are\\n  stripped because of the \\\"  \\\" at the start. \\nThis line is indented\\na bit further.\\nAnti-quotations, like so, are\\nalso allowed.\\n  The \\\\ is not special here.\\n' can be followed by any character except another ', e.g. 'x'.\\nLikewise for $, e.g. $$ or $varName.\\nBut ' followed by ' is special, as is $ followed by {.\\nIf you want them, use anti-quotations: '', \\${.\\n   Tabs are not interpreted as whitespace (since we can't guess\\n   what tab settings are intended), so don't use them.\\n\\tThis line starts with a space and a tab, so only one\\n   space will be stripped from each line.\\nAlso note that if the last line (just before the closing ' ')\\nconsists only of whitespace, it's ignored.  But here there is\\nsome non-whitespace stuff, so the line isn't removed. \\nThis shows a hacky way to preserve an empty line after the start.\\nBut there's no reason to do so: you could just repeat the empty\\nline.\\n  Similarly you can force an indentation level,\\n  in this case to 2 spaces.  This works because the anti-quote\\n  is significant (not whitespace).\\nstart on network-interfaces\\n\\nstart script\\n\\n  rm -f opengl-driver\\n  ln -sf 123 opengl-driver\\n\\n  rm -f slim.log\\n   \\nend script\\n\\nenv SLIM_CFGFILE=abc\\nenv SLIM_THEMESDIR=def\\nenv FONTCONFIG_FILE=fonts.conf  \\t\\t\\t\\t# !!! cleanup\\nenv XKB_BINDIR=bin         \\t\\t\\t\\t# Needed for the Xkb extension.\\nenv LD_LIBRARY_PATH=lib:lib:lib/          # related to xorg-sys-opengl - needed to load libglx for (AI)GLX support (for compiz)\\n\\nenv XORG_DRI_DRIVER_PATH=drivers/ \\n\\nexec slim\\nEscaping of ' followed by ': ''\\nEscaping of $ followed by {: \\${\\nAnd finally to interpret \\\\n etc. as in a string: \\n, \\r, \\t.\\nfoo\\n'bla'\\nbar\\ncut -d $'\\\\t' -f 1\\nending dollar $$\\n\"")
+        (actual
+         "\"This is an indented multi-line string\\nliteral.  An amount of whitespace at\\nthe start of each line matching the minimum\\nindentation of all lines in the string\\nliteral together will be removed.  Thus,\\nin this case four spaces will be\\nstripped from each line, even though\\n  THIS LINE is indented six spaces.\\n\\nAlso, empty lines don't count in the\\ndetermination of the indentation level (the\\nprevious empty line has indentation 0, but\\nit doesn't matter).\\nIf the string starts with whitespace\\n  followed by a newline, it's stripped, but\\n  that's not the case here. Two spaces are\\n  stripped because of the \\\"  \\\" at the start. \\nThis line is indented\\na bit further.\\nAnti-quotations, like so, are\\nalso allowed.\\n  The \\\\ is not special here.\\n' can be followed by any character except another ', e.g. 'x'.\\nLikewise for \\$, e.g. \\$\\$ or \\$varName.\\nBut ' followed by ' is special, as is \\$ followed by {.\\nIf you want them, use anti-quotations: '', \\${.\\n   Tabs are not interpreted as whitespace (since we can't guess\\n   what tab settings are intended), so don't use them.\\n\tThis line starts with a space and a tab, so only one\\n   space will be stripped from each line.\\nAlso note that if the last line (just before the closing ' ')\\nconsists only of whitespace, it's ignored.  But here there is\\nsome non-whitespace stuff, so the line isn't removed. \\nThis shows a hacky way to preserve an empty line after the start.\\nBut there's no reason to do so: you could just repeat the empty\\nline.\\n  Similarly you can force an indentation level,\\n  in this case to 2 spaces.  This works because the anti-quote\\n  is significant (not whitespace).\\nstart on network-interfaces\\n\\nstart script\\n\\n  rm -f opengl-driver\\n  ln -sf 123 opengl-driver\\n\\n  rm -f slim.log\\n   \\nend script\\n\\nenv SLIM_CFGFILE=abc\\nenv SLIM_THEMESDIR=def\\nenv FONTCONFIG_FILE=fonts.conf  \t\t\t\t# !!! cleanup\\nenv XKB_BINDIR=bin         \t\t\t\t# Needed for the Xkb extension.\\nenv LD_LIBRARY_PATH=lib:lib:lib/          # related to xorg-sys-opengl - needed to load libglx for (AI)GLX support (for compiz)\\n\\nenv XORG_DRI_DRIVER_PATH=drivers/ \\n\\nexec slim\\nEscaping of ' followed by ': ''\\nEscaping of \\$ followed by {: \\${\\nAnd finally to interpret \\\\n etc. as in a string: \\n, \r, \t.\\nfoo\\n'bla'\\nbar\\ncut -d \\$'\\\\t' -f 1\\nending dollar \\$\\$\\n\""))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1060,16 +1051,14 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-regex-match2.nix)
-        (err (
-          "\nFile \"eval-okay-regex-match2.nix\", line LINE, characters C1-C2:\n17 |       ''(.*)e?abi.*''\n              ^\nError: [parser] unexpected token\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-regex-split.nix)
-        (err (
-          "\nFile \"eval-okay-regex-split.nix\", line LINE, characters C1-C2:\n135 |     Nix Rocks!\n                   ^\nError: [parser] unexpected token\n")))
+        (err ("Identifier not bound" (ident builtins))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

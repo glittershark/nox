@@ -803,3 +803,97 @@ let%expect_test "NUL in strings" =
   test "\"foo\\0bar\"";
   [%expect {| ((desc (String_lit (parts ((Lit foo0bar)))))) |}]
 ;;
+
+let%expect_test "indented strings" =
+  test "''foo''";
+  [%expect {| ((desc (String_lit (parts ((Lit foo)))))) |}];
+  test "''''";
+  [%expect {| ((desc (String_lit (parts ())))) |}];
+  (* The common indentation is stripped, as are a blank first and last line *)
+  test "''\n    foo\n      bar\n\n    baz\n  ''";
+  [%expect {| ((desc (String_lit (parts ((Lit "foo\n  bar\n\nbaz\n")))))) |}];
+  (* A first line that isn't blank counts towards the indentation *)
+  test "''  foo\n    bar''";
+  [%expect {| ((desc (String_lit (parts ((Lit "foo\n  bar")))))) |}];
+  (* Tabs aren't indentation *)
+  test "''\n  foo\n \tbar\n''";
+  [%expect {| ((desc (String_lit (parts ((Lit " foo\n\tbar\n")))))) |}];
+  test "''\n  foo ${bar} baz\n  ${quux}\n''";
+  [%expect
+    {|
+    ((
+      desc (
+        String_lit (
+          parts (
+            (Lit "foo ")
+            (Interp ((desc (Ident bar))))
+            (Lit " baz\n")
+            (Interp ((desc (Ident quux))))
+            (Lit "\n"))))))
+    |}];
+  (* An interpolation ends the indentation of its line *)
+  test "''\n  ${\"\"}  foo\n    bar\n''";
+  [%expect
+    {|
+    ((
+      desc (
+        String_lit (
+          parts ((Interp ((desc (String_lit (parts ()))))) (Lit "  foo\n  bar\n"))))))
+    |}];
+  test "''\n  ${''\n    nested ${x}\n  ''}\n''";
+  [%expect
+    {|
+    ((
+      desc (
+        String_lit (
+          parts (
+            (Interp ((
+              desc (
+                String_lit (
+                  parts ((Lit "nested ") (Interp ((desc (Ident x)))) (Lit "\n")))))))
+            (Lit "\n"))))))
+    |}];
+  (* Escapes *)
+  test "'' ''' ''${x} ''\\n ''\\t ''\\x \\n ''";
+  [%expect {| ((desc (String_lit (parts ((Lit "'' ${x} \n \t x \\n ")))))) |}];
+  (* Escaped whitespace is neither indentation nor a line break *)
+  test "''\n    foo''\\n''\\n  bar\n  ''\\n  ''";
+  [%expect {| ((desc (String_lit (parts ((Lit "  foo\n\n  bar\n\n  ")))))) |}];
+  test "'' 'x' $x $$ $${x} '${x}' $'x' $''";
+  [%expect
+    {|
+    ((
+      desc (
+        String_lit (
+          parts (
+            (Lit "'x' $x $$ $${x} '")
+            (Interp ((desc (Ident x))))
+            (Lit "' $'x' $"))))))
+    |}];
+  test "''foo'' + ''bar''";
+  [%expect
+    {|
+    ((
+      desc (
+        Bin_op
+        (lhs ((desc (String_lit (parts ((Lit foo)))))))
+        (op Plus)
+        (rhs ((desc (String_lit (parts ((Lit bar))))))))))
+    |}];
+  (* Identifiers can still start with a single quote *)
+  test "'foo''";
+  [%expect {| ((desc (Ident 'foo''))) |}];
+  test_fails "''foo";
+  [%expect {| ("\nLine 1, characters 5-5:\nError: Unterminated indented string\n") |}];
+  test_fails "''foo\000bar''";
+  [%expect
+    {| ("\nLine 1, characters 5-6:\n1 | ''foo\000bar''\n         ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
+  (* Indented strings can't be attribute names *)
+  test_fails "{ ''foo'' = 1; }";
+  [%expect
+    {| ("\nLine 1, characters 2-4:\n1 | { ''foo'' = 1; }\n      ^^\nError: [parser] unexpected token\n") |}];
+  (* Positions after a multi-line indented string *)
+  test_fails "''\n  foo\n  bar\n'' ]";
+  [%expect
+    {| ("\nLine 4, characters 3-4:\n4 | '' ]\n       ^\nError: [parser] unexpected token\n") |}]
+;;
