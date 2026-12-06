@@ -97,6 +97,7 @@ rule token = parse
   | newline
     { Lexing.new_line lexbuf; token lexbuf }
   | '#' { comment lexbuf }
+  | "/*" { block_comment lexbuf }
   | '(' { LPAR }
   | ')' { RPAR }
   | '{' { push Brace; LCURLY }
@@ -173,6 +174,13 @@ and comment = parse
   | newline { Lexing.new_line lexbuf; token lexbuf }
   | eof { EOF }
   | _ { comment lexbuf }
+
+(* Block comments don't nest: the first "*/" ends the comment *)
+and block_comment = parse
+  | "*/" { token lexbuf }
+  | newline { Lexing.new_line lexbuf; block_comment lexbuf }
+  | eof { failwith "Unterminated block comment" }
+  | _ { block_comment lexbuf }
 
 (* String contents. Each call returns one [STRING_PART] chunk (the parser
    merges adjacent chunks) or a delimiter token. *)

@@ -897,3 +897,58 @@ let%expect_test "indented strings" =
   [%expect
     {| ("\nLine 4, characters 3-4:\n4 | '' ]\n       ^\nError: [parser] unexpected token\n") |}]
 ;;
+
+let%expect_test "block comments" =
+  test "/* foo */ 1";
+  [%expect {| ((desc (Lit (Integer 1)))) |}];
+  test "1 /* foo */";
+  [%expect {| ((desc (Lit (Integer 1)))) |}];
+  test "1 /* foo\n bar\n */ + /**/ 2";
+  [%expect
+    {|
+    ((
+      desc (
+        Bin_op
+        (lhs ((desc (Lit (Integer 1)))))
+        (op Plus)
+        (rhs ((desc (Lit (Integer 2))))))))
+    |}];
+  test "/** doc comment **/ 1";
+  [%expect {| ((desc (Lit (Integer 1)))) |}];
+  (* Block comments don't nest *)
+  test "/* /* foo */ 1";
+  [%expect {| ((desc (Lit (Integer 1)))) |}];
+  test_fails "/* /* foo */ */ 1";
+  [%expect
+    {| ("\nLine 1, characters 13-14:\n1 | /* /* foo */ */ 1\n                 ^\nError: [parser] unexpected token\n") |}];
+  test "/* # */ 1";
+  [%expect {| ((desc (Lit (Integer 1)))) |}];
+  test "# /*\n1";
+  [%expect {| ((desc (Lit (Integer 1)))) |}];
+  (* Not a comment inside a string *)
+  test {|"/* foo */"|};
+  [%expect {| ((desc (String_lit (parts ((Lit "/* foo */")))))) |}];
+  test "''/* foo */''";
+  [%expect {| ((desc (String_lit (parts ((Lit "/* foo */")))))) |}];
+  (* Paths and division are unaffected *)
+  test "a/b /* foo */";
+  [%expect {| ((desc (Path_lit (parts ((Lit a/b)))))) |}];
+  test "1 / /* foo */ 2";
+  [%expect
+    {|
+    ((
+      desc (
+        Bin_op
+        (lhs ((desc (Lit (Integer 1)))))
+        (op Div)
+        (rhs ((desc (Lit (Integer 2))))))))
+    |}];
+  test_fails "1 /* foo";
+  [%expect {| ("\nLine 1, characters 8-8:\nError: Unterminated block comment\n") |}];
+  test_fails "1 /*/";
+  [%expect {| ("\nLine 1, characters 5-5:\nError: Unterminated block comment\n") |}];
+  (* Positions after a multi-line comment *)
+  test_fails "/*\n\n*/ ]";
+  [%expect
+    {| ("\nLine 3, characters 3-4:\n3 | */ ]\n       ^\nError: [parser] unexpected token\n") |}]
+;;

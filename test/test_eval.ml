@@ -580,14 +580,6 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-comments.nix)
-        (err (
-          "\nFile \"eval-okay-comments.nix\", line LINE, characters C1-C2:\n12 | /* multiline comments */\n     ^\nError: [parser] unexpected token\n")))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
       ("Unexpected error" (path eval-okay-concat.nix) (err (Failure TODO)))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,

@@ -20,7 +20,8 @@ CLOSED: [2026-11-30 Mon 12:29]
 CLOSED: [2026-11-30 Mon 12:56]
 ** DONE indented strings
 CLOSED: [2026-12-06 Sun]
-** TODO block comments
+** DONE block comments
+CLOSED: [2026-12-06 Sun]
 ** TODO Home paths
 ** DONE leading ~_~ and ~'~ are allowed in identifiers
 CLOSED: [2026-11-30 Mon 14:48]
