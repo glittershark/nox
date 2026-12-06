@@ -5,7 +5,12 @@ module Ast = Ast
 module Ident = Ident
 module Value = Value
 module Parser = Parser
-module Env = Env
+
+module Env = struct
+  include Env
+
+  let with_builtins t = Builtins.add_to_env t
+end
 
 let () = Parser.pp_exceptions ()
 let eval par ~env expr = Eval.eval par ~env expr

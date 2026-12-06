@@ -8,6 +8,38 @@ module Context = struct
   let create ~directory = { directory }
 end
 
+(* Apply [func_v], which takes [arity] arguments, to the elements of [args_vs] from index
+   [first_arg] onwards, of which there are fewer than [arity]. The result is a lambda
+   which takes the missing arguments as plain parameters, and passes them on to [func_v]
+   along with the ones we already have. The parameter names contain a space, so they can't
+   clash with identifiers written in nix source. *)
+let partially_apply ~env func_v ~arity args_vs ~first_arg : Value.t =
+  let nargs_in_apply = Iarray.length args_vs - first_arg in
+  let extra_args =
+    Iarray.init (arity - nargs_in_apply) ~f:(fun i ->
+      (* TODO: pre-define? *)
+      Ident.of_string [%string "arg %{i#Int}"])
+  in
+  Lambda
+    { args = Iarray.map extra_args ~f:(fun ident : Ast.argument -> Plain ident)
+    ; body =
+        { desc =
+            Apply
+              { func = { desc = Lit func_v }
+              ; args =
+                  Iarray.init arity ~f:(fun i : Ast.expr ->
+                    { desc =
+                        (if i < nargs_in_apply
+                         then (* TODO: unsafe *)
+                           Lit (Iarray.get args_vs (first_arg + i))
+                         else Ident (Iarray.get extra_args (i - nargs_in_apply)))
+                    })
+              }
+        }
+    ; env
+    }
+;;
+
 let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   match expr.desc with
   | Lit v -> v
@@ -155,11 +187,19 @@ and eval_apply par ~env func args =
 
 (* Apply [func_v] to the elements of [args_vs] from index [first_arg] onwards *)
 and apply par ~env func_v args_vs ~first_arg =
-  let { Value.Lambda.args = arg_names; body; env = lambda_env } =
-    match Value.deep_force par func_v with
-    | Lambda l -> l
-    | _ -> raise_s [%message "Expected function"]
-  in
+  match Value.recursive_force par func_v with
+  | Lambda lambda -> apply_lambda par ~env func_v lambda args_vs ~first_arg
+  | Builtin builtin -> apply_builtin par ~env func_v builtin args_vs ~first_arg
+  | _ -> raise_s [%message "Expected function"]
+
+and apply_lambda
+  par
+  ~env
+  func_v
+  { Value.Lambda.args = arg_names; body; env = lambda_env }
+  args_vs
+  ~first_arg
+  =
   let nargs_in_lambda = Iarray.length arg_names in
   let nargs_in_apply = Iarray.length args_vs - first_arg in
   if nargs_in_apply >= nargs_in_lambda
@@ -209,34 +249,34 @@ and apply par ~env func_v args_vs ~first_arg =
     else
       (* over-application: apply the result to the remaining arguments *)
       apply par ~env res args_vs ~first_arg:(first_arg + nargs_in_lambda))
-  else (
-    (* under-application: take the missing arguments as plain parameters, and pass them
-       on, so that any formals are destructured once [func_v] is fully applied. The
-       parameter names contain a space, so they can't clash with identifiers written in
-       nix source. *)
-    let extra_args =
-      Iarray.init (nargs_in_lambda - nargs_in_apply) ~f:(fun i ->
-        (* TODO: pre-define? *)
-        Ident.of_string [%string "arg %{i#Int}"])
+  else
+    (* under-application: any formals are destructured once [func_v] is fully applied. *)
+    partially_apply ~env:lambda_env func_v ~arity:nargs_in_lambda args_vs ~first_arg
+
+and apply_builtin par ~env func_v (builtin : Builtin.t) args_vs ~first_arg =
+  let arity =
+    match builtin with
+    | Builtin1 _ -> 1
+    | Builtin2 _ -> 2
+    | Builtin3 _ -> 3
+  in
+  let nargs_in_apply = Iarray.length args_vs - first_arg in
+  if nargs_in_apply >= arity
+  then (
+    (* [nargs_in_apply >= arity], so these are in bounds *)
+    let arg i = Iarray.unsafe_get args_vs (first_arg + i) in
+    let res =
+      match builtin with
+      | Builtin1 { name = _; impl } -> impl par ~env (arg 0)
+      | Builtin2 { name = _; impl } -> impl par ~env #(arg 0, arg 1)
+      | Builtin3 { name = _; impl } -> impl par ~env #(arg 0, arg 1, arg 2)
     in
-    Lambda
-      { args = Iarray.map extra_args ~f:(fun ident : Ast.argument -> Plain ident)
-      ; body =
-          { desc =
-              Apply
-                { func = { desc = Lit func_v }
-                ; args =
-                    Iarray.init nargs_in_lambda ~f:(fun i : Ast.expr ->
-                      { desc =
-                          (if i < nargs_in_apply
-                           then (* TODO: unsafe *)
-                             Lit (Iarray.get args_vs (first_arg + i))
-                           else Ident (Iarray.get extra_args (i - nargs_in_apply)))
-                      })
-                }
-          }
-      ; env = lambda_env
-      })
+    if nargs_in_apply = arity
+    then res
+    else
+      (* over-application: apply the result to the remaining arguments *)
+      apply par ~env res args_vs ~first_arg:(first_arg + arity))
+  else partially_apply ~env func_v ~arity args_vs ~first_arg
 
 and eval_attrset par ~env ~recursive bindings =
   let res_set_once = Set_once.Atomic.create () in

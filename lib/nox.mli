@@ -11,6 +11,7 @@ module Env : sig
   type t = Types.env
 
   val create : directory:File_path.Absolute.t -> t
+  val with_builtins : t -> t
 end
 
 val eval : Parallel.t @ local -> env:Env.t -> Ast.expr -> Value.t

@@ -13,6 +13,7 @@ type value =
   | Attrs of attrs
   | List of value iarray
   | Lambda of lambda
+  | Builtin of builtin
   | Thunk of value Parallel.Lazy.t
 [@@deriving sexp_of]
 
@@ -24,6 +25,21 @@ and lambda =
   ; env : (env[@sexp.opaque])
   }
 [@@deriving sexp_of]
+
+and builtin =
+  | Builtin1 of
+      { name : Ident.t
+      ; impl : Parallel.t @ local -> env:env -> value -> value @@ portable
+      }
+  | Builtin2 of
+      { name : Ident.t
+      ; impl : Parallel.t @ local -> env:env -> #(value * value) -> value @@ portable
+      }
+  | Builtin3 of
+      { name : Ident.t
+      ; impl : Parallel.t @ local -> env:env -> #(value * value * value) -> value
+        @@ portable
+      }
 
 (* Env *)
 and env =

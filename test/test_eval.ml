@@ -2,7 +2,11 @@ open! Core
 module Unix = Core_unix
 open! Expect_test_helpers_core
 
-let env = Nox.Env.create ~directory:(File_path.Absolute.of_string "/eval/directory")
+let env =
+  Nox.Env.create ~directory:(File_path.Absolute.of_string "/eval/directory")
+  |> Nox.Env.with_builtins
+;;
+
 let par = Parallel.sequential
 
 let nix_eval expr =
@@ -324,6 +328,50 @@ let%expect_test "has_attr" =
   [%expect {| false |}];
   test_parse_and_eval {| { x.y = [ 1 ]; } ? x.y.z |};
   [%expect {| false |}]
+;;
+
+let%expect_test "builtins" =
+  test_parse_and_eval "builtins.isNull null";
+  [%expect {| true |}];
+  test_parse_and_eval "builtins.isNull 4";
+  [%expect {| false |}];
+  test_parse_and_eval "let f = builtins.isNull; in [ (f null) (f 1) ]";
+  [%expect {| [ true false ] |}];
+  test_parse_and_eval "builtins.isNull (let x = null; in x)";
+  [%expect {| true |}];
+  test_parse_and_eval ~compare_against_nix:false "builtins.isNull";
+  [%expect {| «primop isNull» |}]
+;;
+
+let%expect_test "builtin arities" =
+  test_parse_and_eval "builtins.head [ 1 2 ]";
+  [%expect {| 1 |}];
+  test_parse_and_eval "builtins.sub 10 3";
+  [%expect {| 7 |}];
+  test_parse_and_eval {|builtins.substring 1 3 "abcdef"|};
+  [%expect {| "bcd" |}];
+  (* Partial application *)
+  test_parse_and_eval ~compare_against_nix:false "builtins.sub 10";
+  [%expect {| <lambda> |}];
+  test_parse_and_eval "(builtins.sub 10) 3";
+  [%expect {| 7 |}];
+  test_parse_and_eval "let f = builtins.sub 10; in [ (f 3) (f 4) ]";
+  [%expect {| [ 7 6 ] |}];
+  test_parse_and_eval {|(builtins.substring 1) 3 "abcdef"|};
+  [%expect {| "bcd" |}];
+  test_parse_and_eval {|(builtins.substring 1 3) "abcdef"|};
+  [%expect {| "bcd" |}];
+  test_parse_and_eval {|((builtins.substring 1) 3) "abcdef"|};
+  [%expect {| "bcd" |}];
+  (* Over-application, of a builtin which returns a function *)
+  test_parse_and_eval "builtins.head [ builtins.sub ] 10 3";
+  [%expect {| 7 |}];
+  test_parse_and_eval "builtins.head [ (x: y: x - y) ] 10 3";
+  [%expect {| 7 |}];
+  test_parse_and_eval "builtins.head [ (builtins.sub 10) ] 3";
+  [%expect {| 7 |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.sub 10 3 2");
+  [%expect {| "Expected function" |}]
 ;;
 
 module%test Lang_tests = struct

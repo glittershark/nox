@@ -22,6 +22,7 @@ module T = struct
     | Attrs of attrs
     | List of t iarray
     | Lambda of lambda [@quickcheck.do_not_generate]
+    | Builtin of Builtin.t [@quickcheck.do_not_generate]
     | Thunk of t Parallel.Lazy.t
   [@@deriving sexp_of, quickcheck]
 
@@ -36,6 +37,7 @@ module Attrs = struct
   [@@unboxed] [@@deriving sexp_of ~portable, quickcheck ~portable]
 
   let empty = { attrs = Ident.Map.empty }
+  let of_alist_exn alist = { attrs = Ident.Map.of_alist_exn alist }
 end
 
 module Lambda = struct
@@ -92,6 +94,7 @@ module Round_trippable = struct
     | Attrs of attrs
     | List of T.t iarray
     | Lambda of lambda
+    | Builtin of Builtin.t
     | Thunk of T.t Parallel.Lazy.t
   [@@deriving variants ~fold, sexp_of]
 
@@ -134,8 +137,9 @@ module Round_trippable = struct
                (map_t_m (module Ident) Ident.quickcheck_generator sub)
                ~f:(fun attrs -> { attrs })))
         ~list:(node (fun sub -> map (list sub) ~f:Iarray.of_list))
-          (* Lambdas print as "<lambda>", which can't be parsed *)
+          (* Lambdas and builtins print in ways which can't be parsed *)
         ~lambda:(fun acc _ -> acc)
+        ~builtin:(fun acc _ -> acc)
         ~thunk:(node Parallel.Lazy.quickcheck_generator)
     in
     recursive_union leaves ~f:(fun sub -> List.map nodes ~f:(fun node -> node sub))
@@ -177,6 +181,7 @@ let rec to_string =
         ; Iarray.fold l ~init:"" ~f:(fun acc v -> acc ^ " " ^ to_string par v)
         ; " ]"
         ]
+    | Builtin builtin -> [%string "«primop %{Builtin.name builtin#Ident}»"]
     | Lambda _ -> "<lambda>"
     | Thunk _ -> to_string par (force par t)
 ;;
@@ -198,6 +203,12 @@ let rec coerce_to_string par ~kind t =
   | Path _, { Coercion_kind.import_paths = true; _ } -> failwith "TODO: import path"
   | Path p, { import_paths = false; _ } -> File_path.Absolute.to_string p
   | _ -> failwith "TODO: other coercions"
+;;
+
+let is_null par t =
+  match recursive_force par t with
+  | Null -> true
+  | _ -> false
 ;;
 
 let rec equal par a b =
@@ -228,14 +239,26 @@ let rec equal par a b =
     Iarray.length l1 = Iarray.length l2
     && (Iarray.for_alli l1 ~f:(fun i v1 -> equal par v1 (Iarray.get l2 i)) [@nontail])
   | List _, _ -> false
-  (* Lambdas are never equal, not even to themselves. *)
-  | Lambda _, _ -> false
+  (* Functions are never equal, not even to themselves. *)
+  | (Lambda _ | Builtin _), _ -> false
 ;;
 
 let to_bool_exn par t =
   match recursive_force par t with
   | Bool b -> b
   | v -> raise_s [%message "Expected a boolean, but got:" ~_:(v : t)]
+;;
+
+let to_int_exn par t =
+  match recursive_force par t with
+  | Integer i -> i
+  | v -> raise_s [%message "Expected an integer, but got:" ~_:(v : t)]
+;;
+
+let to_list_exn par t =
+  match recursive_force par t with
+  | List l -> l
+  | v -> raise_s [%message "Expected a list, but got:" ~_:(v : t)]
 ;;
 
 let to_attrs_exn par t =

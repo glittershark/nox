@@ -17,6 +17,7 @@ module Attrs : sig
   [@@unboxed] [@@deriving sexp_of, quickcheck]
 
   val empty : t
+  val of_alist_exn : (Ident.t * Types.value) list -> t
 end
 
 type t = Types.value =
@@ -29,6 +30,7 @@ type t = Types.value =
   | Attrs of Attrs.t
   | List of t iarray
   | Lambda of Lambda.t
+  | Builtin of Types.builtin
   | Thunk of t Parallel.Lazy.t
 [@@deriving sexp_of, quickcheck]
 
@@ -76,10 +78,14 @@ module Coercion_kind : sig
   val for_string_interpolation : t
 end
 
-(* Coerce a value to a string *)
+(** Coerce a value to a string *)
 val coerce_to_string : Parallel.t @ local -> kind:Coercion_kind.t -> t -> string
+
+val is_null : Parallel.t @ local -> t -> bool
 
 (** {2 Type assertions} *)
 
 val to_bool_exn : Parallel.t @ local -> t -> bool
+val to_int_exn : Parallel.t @ local -> t -> int
+val to_list_exn : Parallel.t @ local -> t -> t iarray
 val to_attrs_exn : Parallel.t @ local -> t -> Attrs.t

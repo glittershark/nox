@@ -16,6 +16,7 @@
   concurrent.in_async
   filesystem.async
   nice_parser
+  ox
   vec)
  (preprocess
   (pps ppx_jane))

@@ -154,8 +154,15 @@ let rec thunkify (value : Nox.Value.t) : Nox.Value.t =
     match value with
     | List l -> List (Iarray.map l ~f:thunkify)
     | Attrs { attrs } -> Attrs { attrs = Map.map attrs ~f:thunkify }
-    | (Null | Bool _ | Integer _ | Float _ | String _ | Path _ | Lambda _ | Thunk _) as
-      value -> value
+    | ( Null
+      | Bool _
+      | Integer _
+      | Float _
+      | String _
+      | Path _
+      | Lambda _
+      | Thunk _
+      | Builtin _ ) as value -> value
   in
   Nox.Value.thunk (fun _ -> forced)
 ;;
