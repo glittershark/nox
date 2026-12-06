@@ -395,6 +395,25 @@ let%expect_test "arguments are lazy" =
   [%expect {| "Assertion failed" |}]
 ;;
 
+let%expect_test "default arguments can refer to other arguments" =
+  let test expr = require_does_not_raise (fun () -> test_parse_and_eval expr) in
+  test "({ a, b ? a }: b) { a = 1; }";
+  [%expect {| 1 |}];
+  (* The order of the formals doesn't matter *)
+  test "({ b ? a, a }: b) { a = 1; }";
+  [%expect {| 1 |}];
+  test "({ a ? 1, b ? a + 1 }: b) { }";
+  [%expect {| 2 |}];
+  (* Arguments shadow bindings from where the function was defined *)
+  test "let a = 5; in ({ a, b ? a }: b) { a = 1; }";
+  [%expect {| 1 |}];
+  (* Including the @-pattern, on either side *)
+  test "({ a ? args.b, ... }@args: a) { b = 3; }";
+  [%expect {| 3 |}];
+  test "(args@{ a ? args.b, ... }: a) { b = 3; }";
+  [%expect {| 3 |}]
+;;
+
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
     let dir = Unix.opendir "lang" in
@@ -1050,13 +1069,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-pathexists.nix)
         (err ("Identifier not bound" (ident builtins))))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-patterns.nix)
-        (err ("Identifier not bound" (ident x))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

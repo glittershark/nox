@@ -100,30 +100,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   | If { cond; then_; else_ } ->
     let cond = eval par ~env cond in
     if Value.to_bool_exn par cond then eval par ~env then_ else eval par ~env else_
-  | Lam { args; body } ->
-    let args =
-      args
-      |> Parallel.Arrays.Iarray.of_iarray
-      |> Parallel.Arrays.Iarray.map par ~f:(fun par arg : Ast.argument ->
-        match arg with
-        | Plain id -> Plain id
-        | Formals f ->
-          Formals
-            { f with
-              formals =
-                f.formals
-                |> Parallel.Arrays.Iarray.of_iarray
-                |> Parallel.Arrays.Iarray.map par ~f:(fun par formal ->
-                  { formal with
-                    default =
-                      Or_null.map formal.default ~f:(fun expr : Ast.expr ->
-                        { desc = Lit (thunk ~env expr) })
-                  })
-                |> Parallel.Arrays.Iarray.to_iarray
-            })
-      |> Parallel.Arrays.Iarray.to_iarray
-    in
-    Lambda { args; body; env }
+  | Lam { args; body } -> Lambda { args; body; env }
   | Apply { func; args } -> eval_apply par ~env func args
   | Let { bindings; body } ->
     let { Value.Attrs.attrs = bindings } =
@@ -208,6 +185,9 @@ and apply_lambda
         | Plain ident -> env' <- Env.set env' ~ident ~value
         | Formals { formals; ellipsis; as_ } ->
           let%tydi { attrs } = Value.to_attrs_exn par value in
+          (* Defaults can refer to any of the formals, and to [as_], so they're evaluated
+             in the environment with all of those bound *)
+          let formals_env = Set_once.Atomic.create () in
           if not ellipsis
           then
             Map.iter_keys attrs ~f:(fun name ->
@@ -228,13 +208,16 @@ and apply_lambda
                    raise_s
                      [%message
                        "Function called without required argument" ~_:(name : Ident.t)]
-                 | This default -> thunk ~env default)
+                 | This default ->
+                   Value.thunk (fun par ->
+                     eval par ~env:(Set_once.Atomic.get_exn formals_env) default))
             in
             env' <- Env.set env' ~ident:name ~value
           done;
           (match as_ with
            | Null -> ()
-           | This as_ -> env' <- Env.set env' ~ident:as_ ~value)
+           | This as_ -> env' <- Env.set env' ~ident:as_ ~value);
+          Set_once.Atomic.set_exn formals_env env'
       done;
       env'
     in
