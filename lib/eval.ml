@@ -173,17 +173,12 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     else raise_s [%message "Assertion failed"]
 
 and eval_apply par ~env func args =
-  let #(func_v, args_vs) =
-    Parallel.fork_join2
-      par
-      (fun par -> eval par ~env func)
-      (fun par ->
-        args
-        |> Parallel.Arrays.Iarray.of_iarray
-        |> Parallel.Arrays.Iarray.map par ~f:(fun par arg -> eval par ~env arg)
-        |> Parallel.Arrays.Iarray.to_iarray)
-  in
-  apply par ~env func_v args_vs ~first_arg:0
+  (* Arguments are lazy, so we can't evaluate them in parallel with [func] without risking
+     errors or nontermination that nix wouldn't have. Instead, builtins force their strict
+     arguments in parallel (see [Builtins.strict2]), as do operators such as [+] in
+     function bodies. *)
+  let args_vs = Iarray.map args ~f:(fun arg -> delay par ~env arg) in
+  apply par ~env (eval par ~env func) args_vs ~first_arg:0
 
 (* Apply [func_v] to the elements of [args_vs] from index [first_arg] onwards *)
 and apply par ~env func_v args_vs ~first_arg =
@@ -376,3 +371,17 @@ and eval_string_parts par ~env parts =
     ~combine:(fun par s1 s2 -> s1 ^ s2)
 
 and thunk ~env expr = Value.thunk (fun par -> eval par ~env expr)
+
+(* Like [thunk], but evaluate [expr] immediately if doing so is cheap and can't raise or
+   fail to terminate, to avoid allocating a thunk *)
+and delay par ~env (expr : Ast.expr) =
+  match expr.desc with
+  | Lit v -> v
+  | Lam _ -> eval par ~env expr
+  | Ident ident ->
+    (match Env.find_bound env ~ident with
+     | This v -> v
+     (* Looking up an identifier bound by [with] forces the attrset *)
+     | Null -> thunk ~env expr)
+  | _ -> thunk ~env expr
+;;

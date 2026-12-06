@@ -16,28 +16,59 @@ let mk3 name impl =
   name, Value.Builtin (Builtin.make3 name impl)
 ;;
 
+(* Wrap the implementation of a builtin which is strict in all of its arguments, to force
+   them in parallel. If more than one argument raises, the exception from the first one is
+   raised, as in nix. *)
+let strict2 impl par ~env #((a : Value.t), (b : Value.t)) =
+  let #(a, b) =
+    Parallel.fork_join2
+      par
+      (fun par -> Value.recursive_force par a)
+      (fun par -> Value.recursive_force par b)
+  in
+  impl par ~env #(a, b)
+;;
+
+let strict3 impl par ~env #((a : Value.t), (b : Value.t), (c : Value.t)) =
+  let #(a, b, c) =
+    Parallel.fork_join3
+      par
+      (fun par -> Value.recursive_force par a)
+      (fun par -> Value.recursive_force par b)
+      (fun par -> Value.recursive_force par c)
+  in
+  impl par ~env #(a, b, c)
+;;
+
 let builtins =
-  [ mk1 "isNull" (fun par ~env:_ value -> Bool (Value.is_null par value))
-  ; mk1 "head" (fun par ~env:_ list ->
-      let list = Value.to_list_exn par list in
-      if Iarray.is_empty list
-      then raise_s [%message "'builtins.head' called on an empty list"]
-      else Iarray.get list 0)
-  ; mk2 "sub" (fun par ~env:_ #(a, b) -> Value.minus par a b)
-  ; mk3 "substring" (fun par ~env:_ #(start, len, s) ->
-      let start = Value.to_int_exn par start in
-      if start < 0 then raise_s [%message "negative start position in 'substring'"];
-      let len = Value.to_int_exn par len in
-      let s =
-        Value.coerce_to_string par ~kind:Value.Coercion_kind.for_string_interpolation s
-      in
-      if start >= String.length s
-      then String ""
-      else (
-        (* A negative length means "to the end of the string" *)
-        let rest = String.length s - start in
-        let len = if len < 0 then rest else Int.min len rest in
-        String (String.sub s ~pos:start ~len)))
+  [ (mk1 "isNull" @@ fun par ~env:_ value -> Bool (Value.is_null par value))
+  ; (mk1 "head"
+     @@ fun par ~env:_ list ->
+     let list = Value.to_list_exn par list in
+     if Iarray.is_empty list
+     then raise_s [%message "'builtins.head' called on an empty list"]
+     else Iarray.get list 0)
+  ; (mk2 "sub" @@ strict2 @@ fun par ~env:_ #(a, b) -> Value.minus par a b)
+  ; (mk3 "substring"
+     @@ fun par ~env:_ #(start, len, s) : Value.t ->
+     let #(start, len, s) =
+       Parallel.fork_join3
+         par
+         (fun par ->
+           let start = Value.to_int_exn par start in
+           if start < 0 then raise_s [%message "negative start position in 'substring'"];
+           start)
+         (fun par -> Value.to_int_exn par len)
+         (fun par ->
+           Value.coerce_to_string par ~kind:Value.Coercion_kind.for_string_interpolation s)
+     in
+     if start >= String.length s
+     then String ""
+     else (
+       (* A negative length means "to the end of the string" *)
+       let rest = String.length s - start in
+       let len = if len < 0 then rest else Int.min len rest in
+       String (String.sub s ~pos:start ~len)))
   ]
   |> Value.Attrs.of_alist_exn
   |> Value.Attrs

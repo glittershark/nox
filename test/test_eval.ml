@@ -374,6 +374,27 @@ let%expect_test "builtin arities" =
   [%expect {| "Expected function" |}]
 ;;
 
+let%expect_test "arguments are lazy" =
+  test_parse_and_eval "(x: y: x) 1 (assert false; 2)";
+  [%expect {| 1 |}];
+  test_parse_and_eval "let f = x: 1; in f (f (assert false; 2))";
+  [%expect {| 1 |}];
+  test_parse_and_eval "(x: 1) (with (assert false; { }); y)";
+  [%expect {| 1 |}];
+  test_parse_and_eval "(x: 1) (let y = assert false; 2; in y)";
+  [%expect {| 1 |}];
+  (* Arguments are still evaluated when they're used *)
+  test_parse_and_eval "(x: y: x + y) 1 (let z = 2; in z)";
+  [%expect {| 3 |}];
+  require_does_raise (fun () -> test_parse_and_eval "(x: y: y) 1 (assert false; 2)");
+  [%expect {| "Assertion failed" |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.sub 1 (assert false; 2)");
+  [%expect {| "Assertion failed" |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.substring 0 (assert false; 1) "abc"|});
+  [%expect {| "Assertion failed" |}]
+;;
+
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
     let dir = Unix.opendir "lang" in

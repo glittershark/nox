@@ -19,6 +19,8 @@ let merge t bindings =
   }
 ;;
 
+let find_bound t ~ident = Map.find_or_null t.bindings ident
+
 let find par t ~ident =
   match Map.find_or_null t.bindings ident with
   | This res -> This res
