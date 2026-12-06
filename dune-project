@@ -21,7 +21,23 @@
  (name nox)
  (synopsis "A short synopsis")
  (description "A longer description")
- (depends ocaml)
+ (depends
+  (ocaml
+   (= 5.4.0))
+  (menhir
+   (>= 20260209))
+  async
+  base_quickcheck
+  concurrent
+  core
+  core_unix
+  filesystem
+  nice_parser
+  parallel
+  ppx_jane
+  vec
+  (expect_test_helpers_core :with-test)
+  (ppx_quick_test :with-test))
  (tags
   ("add topics" "to describe" your project)))
 

@@ -11,7 +11,20 @@ doc: "https://url/to/documentation"
 bug-reports: "https://github.com/username/reponame/issues"
 depends: [
   "dune" {>= "3.22"}
-  "ocaml"
+  "ocaml" {= "5.4.0"}
+  "menhir" {>= "20260209"}
+  "async"
+  "base_quickcheck"
+  "concurrent"
+  "core"
+  "core_unix"
+  "filesystem"
+  "nice_parser"
+  "parallel"
+  "ppx_jane"
+  "vec"
+  "expect_test_helpers_core" {with-test}
+  "ppx_quick_test" {with-test}
   "odoc" {with-doc}
 ]
 build: [
