@@ -69,7 +69,11 @@ let rec deep_force par : t -> t = function
     |> Parallel.Arrays.Iarray.map par ~f:(fun par v -> deep_force par v)
     |> Parallel.Arrays.Iarray.to_iarray
     |> List
-  | Attrs attrs -> Attrs { attrs = Map.map attrs.attrs ~f:(deep_force par) }
+  | Attrs { attrs } ->
+    Attrs
+      { attrs =
+          Parallel.Map.map par attrs ~f:(fun par ~key:_ ~data -> deep_force par data)
+      }
   | t -> t
 ;;
 
