@@ -260,11 +260,25 @@ and eval_attrset par ~env ~recursive bindings =
   let res_set_once = Set_once.Atomic.create () in
   let binding_env =
     if recursive
-    then
+    then (
+      (* The names in scope in the bindings. Bindings with dynamic names, like
+         ["${x}" = ...], aren't in scope. *)
+      let scope =
+        Iarray.fold bindings ~init:Ident.Set.empty ~f:(fun scope binding ->
+          let add scope attr =
+            match static_attr_name attr with
+            | This name -> Set.add scope name
+            | Null -> scope
+          in
+          match binding with
+          | Plain (attrpath, _) -> add scope (Iarray.get attrpath 0)
+          | Inherit attrs | Inherit_from { from = _; attrs } ->
+            Iarray.fold attrs ~init:scope ~f:add)
+      in
+      (* Bound like [let], not [with], so that they take precedence over any [with] *)
       Portable_lazy.from_fun (fun () ->
-        Env.add_with
-          env
-          ~attrs:(Value.thunk (fun _par -> Attrs (Set_once.Atomic.get_exn res_set_once))))
+        let { Value.Attrs.attrs } = Set_once.Atomic.get_exn res_set_once in
+        Env.merge env (Map.filter_keys attrs ~f:(Set.mem scope))))
     else Portable_lazy.from_val env
   in
   let already_defined key =
@@ -291,7 +305,11 @@ and eval_attrset par ~env ~recursive bindings =
                      Map.set
                        m
                        ~key
-                       ~data:(thunk ~env:(Portable_lazy.force binding_env) expr)
+                       ~data:
+                         (Value.thunk (fun par ->
+                            (* [binding_env] can't be forced until the attrset has been
+                               built *)
+                            eval par ~env:(Portable_lazy.force binding_env) expr))
                    | n ->
                      Map.update m key ~f:(fun next ->
                        let next =
@@ -331,6 +349,23 @@ and eval_attrset par ~env ~recursive bindings =
   in
   Set_once.Atomic.set_exn res_set_once res;
   res
+
+(* The name of [attr], if it doesn't depend on evaluation *)
+and static_attr_name (attr : Ast.attr) : Ident.t or_null =
+  match attr with
+  | Ident_attr i -> This i
+  | String_attr parts ->
+    if Iarray.for_all parts ~f:(function
+         | Lit _ -> true
+         | Interp _ -> false)
+    then
+      This
+        (Ident.of_string
+           (Iarray.fold parts ~init:"" ~f:(fun acc part ->
+              match part with
+              | Lit s -> acc ^ s
+              | Interp _ -> assert false)))
+    else Null
 
 and eval_attr par ~env (attr : Ast.attr) =
   match attr with

@@ -414,6 +414,16 @@ let%expect_test "default arguments can refer to other arguments" =
   [%expect {| 3 |}]
 ;;
 
+let%expect_test "let and rec bindings take precedence over with" =
+  let test expr = require_does_not_raise (fun () -> test_parse_and_eval expr) in
+  test "let x = 1; y = with { x = 2; }; x; in y";
+  [%expect {| 1 |}];
+  test "let x = 1; f = with { x = 2; }; _: x; in f 0";
+  [%expect {| 1 |}];
+  test "(rec { x = 1; y = with { x = 2; }; x; }).y";
+  [%expect {| 1 |}]
+;;
+
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
     let dir = Unix.opendir "lang" in
@@ -1154,22 +1164,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-replacestrings.nix)
         (err ("Identifier not bound" (ident builtins))))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Wrong result"
-        (path     eval-okay-scope-2.nix)
-        (expected 1)
-        (actual   3))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Wrong result"
-        (path     eval-okay-scope-3.nix)
-        (expected 4)
-        (actual   3))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
