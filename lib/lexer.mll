@@ -1,6 +1,6 @@
 {
 open Core
-open Menhir_parser
+open Menhir_parser_portable
 
 exception LexError of string
 
@@ -12,7 +12,8 @@ let[@inline] illegal c =
 (* Lexer modes. Nix paths and strings can contain [${ expr }] interpolations, so
    the lexer has to switch between lexing string contents and lexing code. We
    keep a stack of modes; the top of the stack determines which rule
-   [next_token] dispatches to. *)
+   [next_token] dispatches to. The stack belongs to a single parse, so that
+   several parses can run at once. *)
 type mode =
   | Brace
   | Interp
@@ -21,19 +22,24 @@ type mode =
   | Path
   | Path_slash
 
-let modes : mode Vec.t = Vec.create ()
-let push mode = Vec.push_back_imm modes mode
-let pop () = Vec.pop_back_unit_imm_exn modes
+module State = struct
+  type t = { modes : mode Vec.t }
+
+  let create () = { modes = Vec.create () }
+end
+
+let push (st : State.t) mode = Vec.push_back_imm st.modes mode
+let pop (st : State.t) = Vec.pop_back_unit_imm_exn st.modes
 
 let path_mode_after s =
   if String.is_suffix s ~suffix:"/"
   then Path_slash
   else Path
 
-let end_path () =
-  match Vec.last modes with
+let end_path (st : State.t) =
+  match Vec.last st.modes with
   | This Path_slash -> failwith "path has a trailing slash"
-  | _ -> pop (); PATH_END
+  | _ -> pop st; PATH_END
 
 (* Un-consume the last [n] characters of the current match, which must not
    contain a newline (ocamllex has no equivalent of flex's [yyless]) *)
@@ -90,18 +96,18 @@ let path = path_char* ('/' path_char+)+ '/'?
 let path_seg = path_char* '/'
 let search_path = '<' path_char+ ('/' path_char+)* '>'
 
-rule token = parse
+rule token st = parse
   | eof { EOF }
   | whitespace+
-    { token lexbuf }
+    { token st lexbuf }
   | newline
-    { Lexing.new_line lexbuf; token lexbuf }
-  | '#' { comment lexbuf }
-  | "/*" { block_comment lexbuf }
+    { Lexing.new_line lexbuf; token st lexbuf }
+  | '#' { comment st lexbuf }
+  | "/*" { block_comment st lexbuf }
   | '(' { LPAR }
   | ')' { RPAR }
-  | '{' { push Brace; LCURLY }
-  | '}' { pop (); RCURLY }
+  | '{' { push st Brace; LCURLY }
+  | '}' { pop st; RCURLY }
   | '[' { LSQUARE }
   | ']' { RSQUARE }
   | ';' { SEMI }
@@ -138,11 +144,11 @@ rule token = parse
   | "inherit" { INHERIT }
   | "assert" { ASSERT }
 
-  | '"' { push String; STRING_START }
+  | '"' { push st String; STRING_START }
   (* If the first line of an indented string is blank, it's not part of the
      string *)
   | "''" (' '* '\n')? as s
-    { new_lines lexbuf s; push Ind_string; IND_STRING_START }
+    { new_lines lexbuf s; push st Ind_string; IND_STRING_START }
 
   | float_literal as fl
     { try
@@ -161,32 +167,32 @@ rule token = parse
   (* Must come after the rules for literals and identifiers: those never
      contain a '/', so any input that matches [path] produces a strictly longer
      match and is lexed as a path regardless of rule order. *)
-  | path as p { push (path_mode_after p); PATH p }
+  | path as p { push st (path_mode_after p); PATH p }
   (* Only a path if followed by an interpolation. Leave the "${" to be lexed
      in [Path_slash] mode. *)
-  | (path_seg as p) "${" { unread lexbuf 2; push Path_slash; PATH p }
+  | (path_seg as p) "${" { unread lexbuf 2; push st Path_slash; PATH p }
   | search_path as p
     { SEARCH_PATH (String.sub p ~pos:1 ~len:(String.length p - 2)) }
 
   | _ as chr { illegal chr }
 
-and comment = parse
-  | newline { Lexing.new_line lexbuf; token lexbuf }
+and comment st = parse
+  | newline { Lexing.new_line lexbuf; token st lexbuf }
   | eof { EOF }
-  | _ { comment lexbuf }
+  | _ { comment st lexbuf }
 
 (* Block comments don't nest: the first "*/" ends the comment *)
-and block_comment = parse
-  | "*/" { token lexbuf }
-  | newline { Lexing.new_line lexbuf; block_comment lexbuf }
+and block_comment st = parse
+  | "*/" { token st lexbuf }
+  | newline { Lexing.new_line lexbuf; block_comment st lexbuf }
   | eof { failwith "Unterminated block comment" }
-  | _ { block_comment lexbuf }
+  | _ { block_comment st lexbuf }
 
 (* String contents. Each call returns one [STRING_PART] chunk (the parser
    merges adjacent chunks) or a delimiter token. *)
-and string_token = parse
-  | '"' { pop (); STRING_END }
-  | "${" { push Interp; DOLLAR_CURLY }
+and string_token st = parse
+  | '"' { pop st; STRING_END }
+  | "${" { push st Interp; DOLLAR_CURLY }
   | "\\n" { STRING_PART "\n" }
   | "\\r" { STRING_PART "\r" }
   | "\\t" { STRING_PART "\t" }
@@ -206,9 +212,9 @@ and string_token = parse
    the tokens of the nix lexer, since the parser's indentation stripping
    depends on where the chunk boundaries are, and on which chunks came from
    [''\] escapes. *)
-and ind_string_token = parse
-  | "''" { pop (); IND_STRING_END }
-  | "${" { push Interp; DOLLAR_CURLY }
+and ind_string_token st = parse
+  | "''" { pop st; IND_STRING_END }
+  | "${" { push st Interp; DOLLAR_CURLY }
   | "'''" { STRING_PART "''" }
   | "''$" { STRING_PART "$" }
   | "''\\n" { IND_STRING_ESCAPE "\n" }
@@ -228,23 +234,19 @@ and ind_string_token = parse
   | eof { failwith "Unterminated indented string" }
 
 (* The rest of a path, after the initial [PATH] token *)
-and path_token = parse
-  | "${" { pop (); push Path; push Interp; DOLLAR_CURLY }
+and path_token st = parse
+  | "${" { pop st; push st Path; push st Interp; DOLLAR_CURLY }
   | path | path_seg | path_char+ as s
-    { pop (); push (path_mode_after s); STRING_PART s }
+    { pop st; push st (path_mode_after s); STRING_PART s }
   (* Anything else ends the path, and is not part of it *)
-  | _ { unread lexbuf 1; end_path () }
-  | eof { end_path () }
+  | _ { unread lexbuf 1; end_path st }
+  | eof { end_path st }
 
 {
-let next_token lexbuf =
-  (* Nothing consumed yet means this is a fresh lexbuf, so discard any modes
-     left over from a previous parse that failed partway through. *)
-  if lexbuf.Lexing.lex_abs_pos + lexbuf.lex_curr_pos = 0 then Vec.clear modes;
-  match Vec.last modes with
-  | This String -> string_token lexbuf
-  | This Ind_string -> ind_string_token lexbuf
-  | This (Path | Path_slash) -> path_token lexbuf
-  | Null | This (Brace | Interp) -> token lexbuf
+let next_token (st : State.t) lexbuf =
+  match Vec.last st.modes with
+  | This String -> string_token st lexbuf
+  | This Ind_string -> ind_string_token st lexbuf
+  | This (Path | Path_slash) -> path_token st lexbuf
+  | Null | This (Brace | Interp) -> token st lexbuf
 }
-

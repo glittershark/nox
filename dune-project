@@ -32,7 +32,6 @@
   core
   core_unix
   filesystem
-  nice_parser
   parallel
   ppx_jane
   vec

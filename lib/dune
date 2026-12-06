@@ -5,6 +5,23 @@
  (modules menhir_parser)
  (explain true))
 
+; Menhir's generated interface doesn't say that the parser is portable, and the menhir
+; stanza can't change it. So we compile the generated code a second time, against the
+; same interface with [@@ portable] added, for the compiler to check that it is. Use
+; [Menhir_parser_portable], not [Menhir_parser].
+
+(rule
+ (action
+  (copy menhir_parser.ml menhir_parser_portable.ml)))
+
+(rule
+ (action
+  (with-stdout-to
+   menhir_parser_portable.mli
+   (progn
+    (echo "@@ portable\n")
+    (cat menhir_parser.mli)))))
+
 (library
  (name nox)
  (libraries
@@ -15,7 +32,6 @@
   concurrent
   concurrent.in_async
   filesystem.async
-  nice_parser
   ox
   vec)
  (preprocess

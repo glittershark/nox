@@ -792,13 +792,13 @@ let%expect_test "NUL in strings" =
   let test_raises expr = require_does_raise (fun () -> Nox.Parser.parse_string expr) in
   test_raises "\"foo\000bar\"";
   [%expect
-    {| ("\nLine 1, characters 4-5:\n1 | \"foo\000bar\"\n        ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
+    {| ("Line 1, characters 4-5:\n1 | \"foo\000bar\"\n        ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
   test_raises "\"foo\\\000bar\"";
   [%expect
-    {| ("\nLine 1, characters 4-6:\n1 | \"foo\\\000bar\"\n        ^^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
+    {| ("Line 1, characters 4-6:\n1 | \"foo\\\000bar\"\n        ^^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
   test_raises "\"${\"a\000\"}\"";
   [%expect
-    {| ("\nLine 1, characters 5-6:\n1 | \"${\"a\000\"}\"\n         ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
+    {| ("Line 1, characters 5-6:\n1 | \"${\"a\000\"}\"\n         ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
   (* [\0] isn't an escape for NUL: it's just a [0] *)
   test "\"foo\\0bar\"";
   [%expect {| ((desc (String_lit (parts ((Lit foo0bar)))))) |}]
@@ -884,18 +884,18 @@ let%expect_test "indented strings" =
   test "'foo''";
   [%expect {| ((desc (Ident 'foo''))) |}];
   test_fails "''foo";
-  [%expect {| ("\nLine 1, characters 5-5:\nError: Unterminated indented string\n") |}];
+  [%expect {| ("Line 1, characters 5-5:\nError: Unterminated indented string\n") |}];
   test_fails "''foo\000bar''";
   [%expect
-    {| ("\nLine 1, characters 5-6:\n1 | ''foo\000bar''\n         ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
+    {| ("Line 1, characters 5-6:\n1 | ''foo\000bar''\n         ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
   (* Indented strings can't be attribute names *)
   test_fails "{ ''foo'' = 1; }";
   [%expect
-    {| ("\nLine 1, characters 2-4:\n1 | { ''foo'' = 1; }\n      ^^\nError: [parser] unexpected token\n") |}];
+    {| ("Line 1, characters 2-4:\n1 | { ''foo'' = 1; }\n      ^^\nError: [parser] unexpected token\n") |}];
   (* Positions after a multi-line indented string *)
   test_fails "''\n  foo\n  bar\n'' ]";
   [%expect
-    {| ("\nLine 4, characters 3-4:\n4 | '' ]\n       ^\nError: [parser] unexpected token\n") |}]
+    {| ("Line 4, characters 3-4:\n4 | '' ]\n       ^\nError: [parser] unexpected token\n") |}]
 ;;
 
 let%expect_test "block comments" =
@@ -920,7 +920,7 @@ let%expect_test "block comments" =
   [%expect {| ((desc (Lit (Integer 1)))) |}];
   test_fails "/* /* foo */ */ 1";
   [%expect
-    {| ("\nLine 1, characters 13-14:\n1 | /* /* foo */ */ 1\n                 ^\nError: [parser] unexpected token\n") |}];
+    {| ("Line 1, characters 13-14:\n1 | /* /* foo */ */ 1\n                 ^\nError: [parser] unexpected token\n") |}];
   test "/* # */ 1";
   [%expect {| ((desc (Lit (Integer 1)))) |}];
   test "# /*\n1";
@@ -944,11 +944,23 @@ let%expect_test "block comments" =
         (rhs ((desc (Lit (Integer 2))))))))
     |}];
   test_fails "1 /* foo";
-  [%expect {| ("\nLine 1, characters 8-8:\nError: Unterminated block comment\n") |}];
+  [%expect {| ("Line 1, characters 8-8:\nError: Unterminated block comment\n") |}];
   test_fails "1 /*/";
-  [%expect {| ("\nLine 1, characters 5-5:\nError: Unterminated block comment\n") |}];
+  [%expect {| ("Line 1, characters 5-5:\nError: Unterminated block comment\n") |}];
   (* Positions after a multi-line comment *)
   test_fails "/*\n\n*/ ]";
   [%expect
-    {| ("\nLine 3, characters 3-4:\n3 | */ ]\n       ^\nError: [parser] unexpected token\n") |}]
+    {| ("Line 3, characters 3-4:\n3 | */ ]\n       ^\nError: [parser] unexpected token\n") |}]
+;;
+
+let%expect_test "error locations" =
+  test_fails "1 +\n  ]";
+  [%expect
+    {| ("Line 2, characters 2-3:\n2 |   ]\n      ^\nError: [parser] unexpected token\n") |}];
+  (* An empty location, at the end of the input *)
+  test_fails "1 +";
+  [%expect {| ("Line 1, characters 3-3:\nError: [parser] unexpected token\n") |}];
+  (* A token that spans more than one line *)
+  test_fails "{ ''\n  foo'' = 1; }";
+  [%expect {| ("Lines 1-2, characters 2-0:\nError: [parser] unexpected token\n") |}]
 ;;
