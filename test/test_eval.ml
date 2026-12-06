@@ -309,6 +309,23 @@ let%expect_test "assert" =
   [%expect {| "Assertion failed" |}]
 ;;
 
+let%expect_test "has_attr" =
+  test_parse_and_eval "{} ? x";
+  [%expect {| false |}];
+  test_parse_and_eval "{ x = 1; } ? x";
+  [%expect {| true |}];
+  test_parse_and_eval {| let att = "x"; in { x = 1; } ? "${att}" |};
+  [%expect {| true |}];
+  test_parse_and_eval {| let att = "y"; in { x = 1; } ? "${att}" |};
+  [%expect {| false |}];
+  test_parse_and_eval {| { x.y.z = 1; } ? x.y.z |};
+  [%expect {| true |}];
+  test_parse_and_eval {| { x.y.z = 1; } ? x.y.z.w |};
+  [%expect {| false |}];
+  test_parse_and_eval {| { x.y = [ 1 ]; } ? x.y.z |};
+  [%expect {| false |}]
+;;
+
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
     let dir = Unix.opendir "lang" in
@@ -474,11 +491,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-attrs3.nix)
         (err ("Identifier not bound" (ident toString))))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error" (path eval-okay-attrs4.nix) (err (Failure TODO)))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -690,13 +702,6 @@ module%test Lang_tests = struct
         (path eval-okay-dynamic-attrs-bare.nix)
         (err (
           "\nFile \"eval-okay-dynamic-attrs-bare.nix\", line LINE, characters C1-C2:\n7 |   hasAttrs = { a.b = null; } ? ${aString}.b;\n                                   ^\nError: [lexer] unexpected character: '$\n")))
-      (* CR require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-dynamic-attrs.nix)
-        (err (Failure TODO)))
       (* CR require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

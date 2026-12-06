@@ -36,7 +36,33 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
      | Minus -> Value.minus par lhs_v rhs_v
      | And | Or -> assert false
      | _ -> failwith "TODO")
-  | Has_attr _ -> failwith "TODO"
+  | Has_attr { scrutinee; attr_path } ->
+    let #(scrutinee, attr_path) =
+      Parallel.fork_join2
+        par
+        (fun par -> eval par ~env scrutinee)
+        (fun par ->
+          attr_path
+          |> Parallel.Arrays.Iarray.of_iarray
+          |> Parallel.Arrays.Iarray.map par ~f:(fun par attr -> eval_attr par ~env attr)
+          |> Parallel.Arrays.Iarray.to_iarray)
+    in
+    (match Value.recursive_force par scrutinee with
+     | Attrs { attrs } ->
+       let rec has attrs i =
+         if i >= Iarray.length attr_path
+         then false
+         else (
+           let attr = Iarray.unsafe_get attr_path i in
+           match Map.find_or_null attrs attr with
+           | Null -> false
+           | This _ when i = Iarray.length attr_path - 1 -> true
+           | This (Value.Attrs { attrs }) -> has attrs (i + 1)
+           (* Not an attrset, but more attrs in the path *)
+           | _ -> false)
+       in
+       Bool (has attrs 0)
+     | _ -> Bool false)
   | Not expr -> expr |> eval par ~env |> Value.to_bool_exn par |> not |> Bool
   | Negate _ -> failwith "TODO"
   | If { cond; then_; else_ } ->

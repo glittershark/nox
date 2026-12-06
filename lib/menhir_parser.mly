@@ -108,7 +108,7 @@ expr_op:
   | lhs=expr_op UPDATE rhs=expr_op
     { { Ast.desc = Bin_op { lhs; op = Update; rhs } } }
   | scrutinee=expr_op QUESTION ap=attr_path
-    { { Ast.desc = Has_attr { scrutinee; attr = ap } } }
+    { { Ast.desc = Has_attr { scrutinee; attr_path = ap } } }
   | lhs=expr_op PLUS rhs=expr_op
     { { Ast.desc = Bin_op { lhs; op = Plus; rhs } } }
   | lhs=expr_op MINUS rhs=expr_op

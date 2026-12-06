@@ -16,7 +16,7 @@ and expr_desc = Types.expr_desc =
       }
   | Has_attr of
       { scrutinee : expr
-      ; attr : attr_path
+      ; attr_path : attr_path
       }
   | Not of expr
   | Negate of expr
