@@ -31,5 +31,6 @@ CLOSED: [2026-11-30 Mon 14:48]
 ** TODO ~//~
 ** TODO Detect infinite recursion
 * Builtins
-** TODO ~import~
+** DONE ~import~
+CLOSED: [2026-12-06 Sun 17:06]
 ** TODO others

@@ -89,3 +89,4 @@ val to_bool_exn : Parallel.t @ local -> t -> bool
 val to_int_exn : Parallel.t @ local -> t -> int
 val to_list_exn : Parallel.t @ local -> t -> t iarray
 val to_attrs_exn : Parallel.t @ local -> t -> Attrs.t
+val to_path_exn : Parallel.t @ local -> t -> File_path.Absolute.t

@@ -275,3 +275,9 @@ let to_attrs_exn par t =
   | Attrs attrs -> attrs
   | v -> raise_s [%message "Expected an attribute set, but got:" ~_:(v : t)]
 ;;
+
+let to_path_exn par t =
+  match recursive_force par t with
+  | Path p -> p
+  | v -> raise_s [%message "Expected a path, but got:" ~_:(v : t)]
+;;

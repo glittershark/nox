@@ -6,6 +6,11 @@ module Ident = Ident
 module Value = Value
 module Parser = Parser
 
+(* Referring to a value in [Import_cache] makes sure it's linked, so that it registers
+   [import] with [Builtins]. A module alias isn't enough: it doesn't count as a dependency
+   on the module. *)
+let (_ : _) = Import_cache.import
+
 module Env = struct
   include Env
 
@@ -64,7 +69,7 @@ module Eval = struct
        fun () ->
          let%bind input = Input.load input
          and directory = Input.directory input in
-         let env = Env.create ~directory in
+         let env = Env.create ~directory |> Env.with_builtins in
          with_parallel ~f:(fun conc ->
            match Parser.parse_string input with
            | exception exn ->

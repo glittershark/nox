@@ -40,6 +40,23 @@ let strict3 impl par ~env #((a : Value.t), (b : Value.t), (c : Value.t)) =
   impl par ~env #(a, b, c)
 ;;
 
+let import = ref { portable = (fun _ _ -> assert false) }
+
+module Private = struct
+  let set_import f = import := { portable = f }
+end
+
+(* SAFETY: This ref is not changed after toplevel initialization *)
+let import par path = !(Obj.magic_uncontended import).portable par path
+
+let toplevel_builtins =
+  [ (mk1 "import"
+     @@ fun par ~env arg ->
+     let path = Value.to_path_exn par arg in
+     import par path)
+  ]
+;;
+
 let builtins =
   [ (mk1 "isNull" @@ fun par ~env:_ value -> Bool (Value.is_null par value))
   ; (mk1 "head"
@@ -70,8 +87,13 @@ let builtins =
        let len = if len < 0 then rest else Int.min len rest in
        String (String.sub s ~pos:start ~len)))
   ]
+  @ toplevel_builtins
   |> Value.Attrs.of_alist_exn
   |> Value.Attrs
 ;;
 
-let add_to_env env = Env.set env ~ident:(Ident.of_string "builtins") ~value:builtins
+let add_to_env env =
+  let env = Env.set env ~ident:(Ident.of_string "builtins") ~value:builtins in
+  List.fold toplevel_builtins ~init:env ~f:(fun env (ident, builtin) ->
+    Env.set env ~ident ~value:builtin)
+;;
