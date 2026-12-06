@@ -96,7 +96,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
        Bool (has attrs 0)
      | _ -> Bool false)
   | Not expr -> expr |> eval par ~env |> Value.to_bool_exn par |> not |> Bool
-  | Negate _ -> failwith "TODO"
+  | Negate expr -> expr |> eval par ~env |> Value.to_int_exn par |> Int.neg |> Integer
   | If { cond; then_; else_ } ->
     let cond = eval par ~env cond in
     if Value.to_bool_exn par cond then eval par ~env then_ else eval par ~env else_
