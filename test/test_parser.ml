@@ -365,7 +365,7 @@ let%expect_test "assert" =
     ((
       desc (
         Assert
-        (cond ((desc (Lit (Bool true)))))
+        (cond ((desc (Ident true))))
         (body ((
           desc (Apply (func ((desc (Ident foo)))) (args (((desc (Ident bar))))))))))))
     |}]
@@ -596,16 +596,16 @@ let%expect_test "operator precedence" =
         (lhs ((
           desc (
             Bin_op
-            (lhs ((desc (Not ((desc (Lit (Bool false))))))))
+            (lhs ((desc (Not ((desc (Ident false)))))))
             (op And)
             (rhs ((
               desc (
                 Bin_op
-                (lhs ((desc (Lit (Bool true)))))
+                (lhs ((desc (Ident true))))
                 (op Or)
-                (rhs ((desc (Lit (Bool false)))))))))))))
+                (rhs ((desc (Ident false))))))))))))
         (op Imply)
-        (rhs ((desc (Lit (Bool true))))))))
+        (rhs ((desc (Ident true)))))))
     |}]
 ;;
 

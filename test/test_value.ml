@@ -1,7 +1,10 @@
 open! Core
 open Expect_test_helpers_core
 
-let env = Nox.Env.create ~directory:(File_path.Absolute.of_string "/eval/directory")
+let env =
+  Nox.Env.create ~directory:(File_path.Absolute.of_string "/eval/directory")
+  |> Nox.Env.with_builtins
+;;
 
 (* [Nox.Value.equal] takes its [Parallel.t] locally, so it can't be partially applied.
    Eta-expand it into a module that [require_equal] and friends can consume. *)

@@ -139,9 +139,6 @@ rule token st = parse
   | "if" { IF }
   | "then" { THEN }
   | "else" { ELSE }
-  | "null" { NULL }
-  | "true" { TRUE }
-  | "false" { FALSE }
   | "or" { OR }
   | "with" { WITH }
   | "rec" { REC }

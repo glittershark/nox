@@ -50,7 +50,10 @@ end
 let import par path = !(Obj.magic_uncontended import).portable par path
 
 let toplevel_builtins =
-  [ (mk1 "import"
+  [ Ident.of_string "true", Value.Bool true
+  ; Ident.of_string "false", Bool false
+  ; Ident.of_string "null", Null
+  ; (mk1 "import"
      @@ fun par ~env arg ->
      let path = Value.to_path_exn par arg in
      import par path)
