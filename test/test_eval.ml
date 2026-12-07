@@ -638,6 +638,13 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
+      ("Unexpected ok"
+        (path eval-fail-overflowing-mul.nix)
+        (value (Integer 12884901889)))
+      (* CR-soon require-failed: test_eval.ml:LINE:COL.
+         Do not 'X' this CR; instead make the required property true,
+         which will make the CR disappear.  For more information, see
+         [Expect_test_helpers_base.require]. *)
       ("Skipped test" (file eval-fail-recursion.skip.nix))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
@@ -1039,14 +1046,14 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-hashfile.nix)
-        (err ("Attr not found" (path ((Ident_attr concatLists))))))
+        (err ("Attr not found" (path ((Ident_attr hashFile))))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-hashstring.nix)
-        (err ("Attr not found" (path ((Ident_attr concatLists))))))
+        (err ("Attr not found" (path ((Ident_attr hashString))))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1150,9 +1157,7 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-partition.nix)
-        (err ("Attr not found" (path ((Ident_attr partition))))))
+      ("Unexpected error" (path eval-okay-partition.nix) (err (Failure TODO)))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

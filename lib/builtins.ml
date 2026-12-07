@@ -60,27 +60,57 @@ let toplevel_builtins =
   ; (mk2 "map"
      @@ strict2
      @@ fun par ~env #(f, l) ->
-     let res =
-       l
-       |> Value.to_list_exn par
-       |> Parallel.Arrays.Iarray.of_iarray
-       |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
-         Eval.apply par ~env f [: elt :])
-       |> Parallel.Arrays.Iarray.to_iarray
-       |> Value.List
-     in
-     res)
+     l
+     |> Value.to_list_exn par
+     |> Iarray.map ~f:(fun elt ->
+       Value.thunk (fun par -> Eval.apply par ~env f [: elt :]))
+     |> Value.List)
   ]
 ;;
 
 let builtins =
-  [ (mk1 "head"
+  [ (mk1 "concatLists"
+     @@ fun par ~env:_ lists ->
+     lists
+     |> Value.to_list_exn par
+     |> Parallel.Sequence.of_iarray
+     |> Parallel.Sequence.concat_map ~f:(fun par elt ->
+       Parallel.Sequence.globalize
+         (elt |> Value.to_list_exn par |> Parallel.Sequence.of_iarray) [@nontail])
+     |> Parallel.Sequence.to_iarray par
+     |> Value.List)
+  ; (mk1 "head"
      @@ fun par ~env:_ list ->
      let list = Value.to_list_exn par list in
      if Iarray.is_empty list
      then raise_s [%message "'builtins.head' called on an empty list"]
      else Iarray.get list 0)
   ; (mk1 "isNull" @@ fun par ~env:_ value -> Bool (Value.is_null par value))
+  ; (mk2 "partition"
+     @@ strict2
+     @@ fun par ~env #(pred, list) ->
+     let list = Value.to_list_exn par list in
+     let length = Iarray.length list in
+     let arr = Parallel.Arrays.Iarray.of_iarray list in
+     let trues = Capsule.Sync.With_mutex.create (fun () -> Vec.create ()) in
+     let falses = Capsule.Sync.With_mutex.create (fun () -> Vec.create ()) in
+     Parallel.for_ par ~start:0 ~stop:length ~f:(fun par i ->
+       let elt = Parallel.Arrays.Iarray.get arr i in
+       let res = Eval.apply par ~env pred [: elt :] |> Value.to_bool_exn par in
+       let push_to = if res then trues else falses in
+       Capsule.Sync.With_mutex.with_lock (Parallel.sync par) push_to ~f:(fun _sync v ->
+         Vec.push_back v elt)
+       [@nontail]);
+     let extract v_mut =
+       v_mut |> Capsule.Sync.With_mutex.destroy (Parallel.sync par) |> Vec.to_iarray
+     in
+     Value.Attrs
+       { attrs =
+           Ident.Map.of_alist_exn
+             [ Ident.of_string "right", Value.List (extract trues)
+             ; Ident.of_string "wrong", Value.List (extract falses)
+             ]
+       })
   ; (mk2 "sub" @@ strict2 @@ fun par ~env:_ #(a, b) -> Value.minus par a b)
   ; (mk3 "substring"
      @@ fun par ~env:_ #(start, len, s) : Value.t ->

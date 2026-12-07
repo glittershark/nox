@@ -43,3 +43,5 @@ module Parallel = struct
     ;;]
   end
 end
+
+module Capsule = Await.Capsule
