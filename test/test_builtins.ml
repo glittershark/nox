@@ -285,3 +285,12 @@ let%expect_test "string interpolation uses weak coercion" =
     test_parse_and_eval {|builtins.concatStringsSep "," [ "a" 1 ]|});
   [%expect {| "Cannot coerce an integer to a string" |}]
 ;;
+
+let%expect_test "builtins.nixVersion" =
+  (* Not compared against nix, since that depends on which version is installed *)
+  test_parse_and_eval ~compare_against_nix:false "builtins.nixVersion";
+  [%expect {| "2.34.9" |}];
+  (* It's only available under [builtins] *)
+  require_does_raise (fun () -> test_parse_and_eval "nixVersion");
+  [%expect {| ("Identifier not bound" (ident nixVersion)) |}]
+;;

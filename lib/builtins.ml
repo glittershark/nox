@@ -129,6 +129,8 @@ let builtins =
      then raise_s [%message "'builtins.head' called on an empty list"]
      else Iarray.get list 0)
   ; (mk1 "isNull" @@ fun par ~env:_ value -> Bool (Value.is_null par value))
+  ; (* The version of nix whose behaviour we implement *)
+    Ident.of_string "nixVersion", String "2.34.9"
   ; (mk2 "partition"
      @@ strict2
      @@ fun par ~env #(pred, list) ->
