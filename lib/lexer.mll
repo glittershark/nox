@@ -4,10 +4,14 @@ open Menhir_parser_portable
 
 exception LexError of string
 
+(* An error about a construct that starts at [start], like a string that's never
+   terminated, rather than about the current token *)
+exception LexError_at of { message : string; start : Lexing.position; length : int }
+
 let[@inline] failwith msg = raise (LexError msg)
 
 let[@inline] illegal c =
-  failwith (Printf.sprintf "[lexer] unexpected character: '%c" c)
+  failwith (Printf.sprintf "unexpected character '%c'" c)
 
 (* Lexer modes. Nix paths and strings can contain [${ expr }] interpolations, so
    the lexer has to switch between lexing string contents and lexing code. We
@@ -23,10 +27,31 @@ type mode =
   | Path_slash
 
 module State = struct
-  type t = { modes : mode Vec.t }
+  type t =
+    { modes : mode Vec.t
+    ; mutable openers : (Lexing.position * int) list
+    (** The positions and lengths of the delimiters that opened the strings and
+        comments that we're in, innermost first, for errors if they're never
+        closed *)
+    }
 
-  let create () = { modes = Vec.create () }
+  let create () = { modes = Vec.create (); openers = [] }
 end
+
+(* Record that the current token, of [length] characters, opens a string or a comment *)
+let open_delimiter (st : State.t) lexbuf ~length =
+  st.openers <- (lexbuf.Lexing.lex_start_p, length) :: st.openers
+
+let close_delimiter (st : State.t) =
+  match st.openers with
+  | [] -> ()
+  | _ :: openers -> st.openers <- openers
+
+(* Raise an error about the innermost string or comment never being closed *)
+let unterminated (st : State.t) message =
+  match st.openers with
+  | (start, length) :: _ -> raise (LexError_at { message; start; length })
+  | [] -> failwith message
 
 let push (st : State.t) mode = Vec.push_back_imm st.modes mode
 let pop (st : State.t) = Vec.pop_back_unit_imm_exn st.modes
@@ -103,7 +128,7 @@ rule token st = parse
   | newline
     { Lexing.new_line lexbuf; token st lexbuf }
   | '#' { comment st lexbuf }
-  | "/*" { block_comment st lexbuf }
+  | "/*" { open_delimiter st lexbuf ~length:2; block_comment st lexbuf }
   | '(' { LPAR }
   | ')' { RPAR }
   | '{' { push st Brace; LCURLY }
@@ -147,23 +172,27 @@ rule token st = parse
   | "inherit" { INHERIT }
   | "assert" { ASSERT }
 
-  | '"' { push st String; STRING_START }
+  | '"' { open_delimiter st lexbuf ~length:1; push st String; STRING_START }
   (* If the first line of an indented string is blank, it's not part of the
      string *)
   | "''" (' '* '\n')? as s
-    { new_lines lexbuf s; push st Ind_string; IND_STRING_START }
+    { open_delimiter st lexbuf ~length:2;
+      new_lines lexbuf s;
+      push st Ind_string;
+      IND_STRING_START
+    }
 
   | float_literal as fl
     { try
         FLOAT (float_of_string fl)
       with Failure _ ->
-        failwith "Float literal overflow"
+        failwith "float literal overflow"
     }  
   | int_literal as il
     { try
         INT (Int64.of_string il)
       with Failure _ ->
-        failwith "Integer literal overflow"
+        failwith "integer literal overflow"
     }
   | ident as id { IDENT id }
 
@@ -186,15 +215,15 @@ and comment st = parse
 
 (* Block comments don't nest: the first "*/" ends the comment *)
 and block_comment st = parse
-  | "*/" { token st lexbuf }
+  | "*/" { close_delimiter st; token st lexbuf }
   | newline { Lexing.new_line lexbuf; block_comment st lexbuf }
-  | eof { failwith "Unterminated block comment" }
+  | eof { unterminated st "unterminated block comment" }
   | _ { block_comment st lexbuf }
 
 (* String contents. Each call returns one [STRING_PART] chunk (the parser
    merges adjacent chunks) or a delimiter token. *)
 and string_token st = parse
-  | '"' { pop st; STRING_END }
+  | '"' { close_delimiter st; pop st; STRING_END }
   | "${" { push st Interp; DOLLAR_CURLY }
   | "\\n" { STRING_PART "\n" }
   | "\\r" { STRING_PART "\r" }
@@ -209,14 +238,14 @@ and string_token st = parse
   | '$' { STRING_PART "$" }
   | newline as nl { Lexing.new_line lexbuf; STRING_PART nl }
   | [^ '"' '\\' '$' '\r' '\n' '\000']+ as s { STRING_PART s }
-  | eof { failwith "Unterminated string" }
+  | eof { unterminated st "unterminated string" }
 
 (* The contents of an indented string. The chunks returned here have to match
    the tokens of the nix lexer, since the parser's indentation stripping
    depends on where the chunk boundaries are, and on which chunks came from
    [''\] escapes. *)
 and ind_string_token st = parse
-  | "''" { pop st; IND_STRING_END }
+  | "''" { close_delimiter st; pop st; IND_STRING_END }
   | "${" { push st Interp; DOLLAR_CURLY }
   | "'''" { STRING_PART "''" }
   | "''$" { STRING_PART "$" }
@@ -234,7 +263,7 @@ and ind_string_token st = parse
     | '$' [^ '{' '\'' '\000']
     | '\'' [^ '\'' '$' '\000'] )+ as s
     { new_lines lexbuf s; STRING_PART s }
-  | eof { failwith "Unterminated indented string" }
+  | eof { unterminated st "unterminated indented string" }
 
 (* The rest of a path, after the initial [PATH] token *)
 and path_token st = parse

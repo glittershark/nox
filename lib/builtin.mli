@@ -4,7 +4,8 @@ open! Core
 open! Import
 open! Ox
 
-type ('arg : any) fn := Parallel.t @ local -> env:Types.env -> 'arg -> Types.value
+type ('arg : any) fn :=
+  Parallel.t @ local -> env:Types.env -> loc:Location.t -> 'arg -> Types.value
 
 type t = Types.builtin =
   | Builtin1 of

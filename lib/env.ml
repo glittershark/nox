@@ -21,20 +21,18 @@ let merge t bindings =
 
 let find_bound t ~ident = Map.find_or_null t.bindings ident
 
-let find par t ~ident =
+let find par t ~loc ~ident =
   match Map.find_or_null t.bindings ident with
   | This res -> This res
   | Null ->
     List.find_map_or_null t.withs ~f:(fun attrs ->
-      match Value.recursive_force par attrs with
-      | Attrs { attrs } -> Map.find_or_null attrs ident
-      | value ->
-        raise_s [%message "Expected a set in `with`, but got" ~_:(value : Value.t)])
+      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
+      Map.find_or_null attrs ident)
     [@nontail]
 ;;
 
-let find_exn par t ~ident =
-  match find par t ~ident with
-  | Null -> raise_s [%message "Identifier not bound" (ident : Ident.t)]
+let find_exn par t ~loc ~ident =
+  match find par t ~loc ~ident with
+  | Null -> Diagnostic.raise ~loc [%string "undefined variable '%{(ident :> string)}'"]
   | This v -> v
 ;;

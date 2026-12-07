@@ -78,46 +78,122 @@ let rec deep_force par : t -> t = function
   | t -> t
 ;;
 
-let overflow ~verb ~op i1 i2 : unit =
-  raise_s
-    [%message
-      [%string
-        "integer overflow in %{verb} %{I64.to_string i1} %{op} %{I64.to_string i2}"]]
+let escape_string s =
+  let out = Buffer.create (String.length s) in
+  String.iter s ~f:(function
+    | ('"' | '$' | '\\') as c ->
+      Buffer.add_char out '\\';
+      Buffer.add_char out c
+    | '\n' -> Buffer.add_string out "\\n"
+    | c -> Buffer.add_char out c);
+  Buffer.contents out
+;;
+
+(* Values that print the same way whether or not we force thunks *)
+let scalar_to_string : t -> string or_null = function
+  | Null -> This "null"
+  | Bool true -> This "true"
+  | Bool false -> This "false"
+  | Integer i -> This (I64.to_string i)
+  (* Like nix, which uses C++'s default stream formatting: [%g], with 6 significant
+     digits. That prints NaN with its sign, which OCaml's [%g] doesn't. *)
+  | Float f when Float.is_nan f -> This (if Float.ieee_negative f then "-nan" else "nan")
+  | Float f -> This (sprintf "%g" f)
+  | String s ->
+    let escaped = escape_string s in
+    This [%string {|"%{escaped}"|}]
+  | Path p -> This (File_path.Absolute.to_string p)
+  | Builtin builtin -> This [%string "«primop %{Builtin.name builtin#Ident}»"]
+  | Lambda _ -> This "<lambda>"
+  | Attrs _ | List _ | Thunk _ -> Null
+;;
+
+let attrs_to_string ~(f : _ @ local) attrs =
+  String.concat
+    [ "{ "
+    ; Map.fold attrs ~init:"" ~f:(fun ~key ~data acc ->
+        String.concat [ acc; Ident.to_string key; " = "; f data; "; " ])
+    ; "}"
+    ]
+;;
+
+let list_to_string ~(f : _ @ local) l =
+  String.concat [ "["; Iarray.fold l ~init:"" ~f:(fun acc v -> acc ^ " " ^ f v); " ]" ]
+;;
+
+let rec describe t =
+  match scalar_to_string t with
+  | This s -> s
+  | Null ->
+    (match t with
+     | Attrs { attrs } -> attrs_to_string attrs ~f:describe
+     | List l -> list_to_string l ~f:describe
+     | Thunk lzy ->
+       (match Parallel.Lazy.peek lzy with
+        | This v -> describe v
+        | Null -> "«thunk»")
+     | _ -> assert false)
+;;
+
+let type_name : t -> string = function
+  | Null -> "null"
+  | Bool _ -> "a Boolean"
+  | Integer _ -> "an integer"
+  | Float _ -> "a float"
+  | String _ -> "a string"
+  | Path _ -> "a path"
+  | Attrs _ -> "a set"
+  | List _ -> "a list"
+  | Lambda _ -> "a function"
+  | Builtin _ -> "a built-in function"
+  | Thunk _ -> "a thunk"
+;;
+
+let type_error ~loc ~expected v =
+  Diagnostic.raise
+    ~loc
+    [%string "expected %{expected} but found %{type_name v}: %{describe v}"]
+;;
+
+let overflow ~loc ~verb ~op i1 i2 : unit =
+  Diagnostic.raise
+    ~loc
+    [%string "integer overflow in %{verb} %{I64.to_string i1} %{op} %{I64.to_string i2}"]
 ;;
 
 (* Integer arithmetic which raises on overflow instead of wrapping *)
 module Checked = struct
   open I64.O
 
-  let add i1 i2 =
+  let add ~loc i1 i2 =
     let res = i1 + i2 in
     (* Overflow iff the operands have the same sign, and the result has the other one *)
     if Bool.equal (i1 >= #0L) (i2 >= #0L) && not (Bool.equal (res >= #0L) (i1 >= #0L))
-    then overflow ~verb:"adding" ~op:"+" i1 i2;
+    then overflow ~loc ~verb:"adding" ~op:"+" i1 i2;
     res
   ;;
 
-  let sub i1 i2 =
+  let sub ~loc i1 i2 =
     let res = i1 - i2 in
     if (not (Bool.equal (i1 >= #0L) (i2 >= #0L)))
        && not (Bool.equal (res >= #0L) (i1 >= #0L))
-    then overflow ~verb:"subtracting" ~op:"-" i1 i2;
+    then overflow ~loc ~verb:"subtracting" ~op:"-" i1 i2;
     res
   ;;
 
-  let mul i1 i2 =
+  let mul ~loc i1 i2 =
     let res = i1 * i2 in
     if i1 <> #0L
        && ((i1 = I64.minus_one && i2 = I64.min_value)
            || (i2 = I64.minus_one && i1 = I64.min_value)
            || res / i1 <> i2)
-    then overflow ~verb:"multiplying" ~op:"*" i1 i2;
+    then overflow ~loc ~verb:"multiplying" ~op:"*" i1 i2;
     res
   ;;
 
-  let div i1 i2 =
+  let div ~loc i1 i2 =
     if i1 = I64.min_value && i2 = I64.minus_one
-    then overflow ~verb:"dividing" ~op:"/" i1 i2;
+    then overflow ~loc ~verb:"dividing" ~op:"/" i1 i2;
     i1 / i2
   ;;
 end
@@ -125,45 +201,56 @@ end
 let float_of_i64 i = Float_u.to_float (I64.to_f64 i)
 
 (* Arithmetic on two numbers: integers if both are integers, otherwise floats *)
-let arith par v1 v2 ~op ~int ~float : t =
+let arith par ~loc v1 v2 ~(op : string) ~int ~float : t =
   match #(recursive_force par v1, recursive_force par v2) with
-  | #(Integer i1, Integer i2) -> Integer (int i1 i2)
+  | #(Integer i1, Integer i2) -> Integer (int ~loc i1 i2)
   | #(Integer i1, Float f2) -> Float (float (float_of_i64 i1) f2)
   | #(Float f1, Integer i2) -> Float (float f1 (float_of_i64 i2))
   | #(Float f1, Float f2) -> Float (float f1 f2)
   | #(v1, v2) ->
-    raise_s [%message "Cannot do arithmetic on" (op : string) (v1 : t) (v2 : t)]
+    let v1_type = type_name v1 in
+    let v2_type = type_name v2 in
+    Diagnostic.raise
+      ~loc
+      (match op with
+       | "+" -> [%string "cannot add %{v2_type} to %{v1_type}"]
+       | "-" -> [%string "cannot subtract %{v2_type} from %{v1_type}"]
+       | "*" -> [%string "cannot multiply %{v1_type} by %{v2_type}"]
+       | _ -> [%string "cannot divide %{v1_type} by %{v2_type}"])
 ;;
 
-let plus par v1 v2 =
+let plus par ~loc v1 v2 =
   match #(recursive_force par v1, recursive_force par v2) with
   | #(String s1, String s2) -> String (s1 ^ s2)
-  | #(v1, v2) -> arith par v1 v2 ~op:"+" ~int:Checked.add ~float:Float.( + )
+  | #(v1, v2) -> arith par ~loc v1 v2 ~op:"+" ~int:Checked.add ~float:Float.( + )
 ;;
 
-let minus par v1 v2 = arith par v1 v2 ~op:"-" ~int:Checked.sub ~float:Float.( - )
-let mul par v1 v2 = arith par v1 v2 ~op:"*" ~int:Checked.mul ~float:Float.( * )
+let minus par ~loc v1 v2 =
+  arith par ~loc v1 v2 ~op:"-" ~int:Checked.sub ~float:Float.( - )
+;;
 
-let div par v1 v2 =
-  (* Dividing by zero is an error even for floats *)
+let mul par ~loc v1 v2 = arith par ~loc v1 v2 ~op:"*" ~int:Checked.mul ~float:Float.( * )
+
+let div par ~loc v1 v2 =
+  (* Like nix, dividing by zero is an error even for floats *)
   (match recursive_force par v2 with
-   | Integer i when I64.equal i #0L -> raise_s [%message "division by zero"]
-   | Float f when Float.equal f 0. -> raise_s [%message "division by zero"]
+   | Integer i when I64.equal i #0L -> Diagnostic.raise ~loc "division by zero"
+   | Float f when Float.equal f 0. -> Diagnostic.raise ~loc "division by zero"
    | _ -> ());
-  arith par v1 v2 ~op:"/" ~int:Checked.div ~float:Float.( / )
+  arith par ~loc v1 v2 ~op:"/" ~int:Checked.div ~float:Float.( / )
 ;;
 
-let negate par v : t =
+let negate par ~loc v : t =
   (* Nix defines [-x] as [0 - x], so [-(0.0)] is [0.0], not [-0.0] *)
   match recursive_force par v with
-  | Integer i -> Integer (Checked.sub #0L i)
+  | Integer i -> Integer (Checked.sub ~loc #0L i)
   | Float f -> Float (0. -. f)
-  | v -> raise_s [%message "Expected a number, but got:" ~_:(v : t)]
+  | v -> type_error ~loc ~expected:"a number" v
 ;;
 
-(* Nix's [CompareValues]: numbers, strings and paths compare in the obvious way, and lists
-   compare lexicographically. *)
-let rec less_than (par : Parallel.t @ local) v1 v2 =
+(* Like nix's [CompareValues]: numbers, strings and paths compare in the obvious way, and
+   lists compare lexicographically. *)
+let rec less_than (par : Parallel.t @ local) ~loc v1 v2 =
   match #(recursive_force par v1, recursive_force par v2) with
   | #(Integer i1, Integer i2) -> I64.( < ) i1 i2
   | #(Float f1, Float f2) -> Float.( < ) f1 f2
@@ -183,14 +270,25 @@ let rec less_than (par : Parallel.t @ local) v1 v2 =
       else (
         let e1 = Iarray.unsafe_get l1 i in
         let e2 = Iarray.unsafe_get l2 i in
-        if less_than par e1 e2
+        if less_than par ~loc e1 e2
         then true
-        else if less_than par e2 e1
+        else if less_than par ~loc e2 e1
         then false
         else loop (i + 1))
     in
     loop 0 [@nontail]
-  | _ -> failwith "Cannot compare those things"
+  | #(v1, v2) ->
+    let v1_type = type_name v1 in
+    let v2_type = type_name v2 in
+    let values = [%string "%{describe v1} and %{describe v2}"] in
+    Diagnostic.raise
+      ~loc
+      (if String.equal v1_type v2_type
+       then
+         [%string
+           "cannot compare %{v1_type} with %{v2_type}; values of that type are \
+            incomparable (values are %{values})"]
+       else [%string "cannot compare %{v1_type} with %{v2_type}; values are %{values}"])
 ;;
 
 let thunk f : t = Thunk (Parallel.Lazy.from_fun (fun par : t -> f par))
@@ -265,47 +363,15 @@ module Round_trippable = struct
   ;;
 end
 
-let rec to_string =
-  let escape_string s =
-    let out = Buffer.create (String.length s) in
-    String.iter s ~f:(function
-      | ('"' | '$' | '\\') as c ->
-        Buffer.add_char out '\\';
-        Buffer.add_char out c
-      | '\n' -> Buffer.add_string out "\\n"
-      | c -> Buffer.add_char out c);
-    Buffer.contents out
-  in
-  fun par t ->
-    match t with
-    | Null -> "null"
-    | Bool true -> "true"
-    | Bool false -> "false"
-    | Integer i -> I64.to_string i
-    (* Nix uses C++'s default stream formatting: [%g], with 6 significant digits. That
-       prints NaN with its sign, which OCaml's [%g] doesn't. *)
-    | Float f when Float.is_nan f -> if Float.ieee_negative f then "-nan" else "nan"
-    | Float f -> sprintf "%g" f
-    | String s ->
-      let escaped = escape_string s in
-      [%string {|"%{escaped}"|}]
-    | Path p -> File_path.Absolute.to_string p
-    | Attrs a ->
-      String.concat
-        [ "{ "
-        ; Map.fold a.attrs ~init:"" ~f:(fun ~key ~data acc ->
-            String.concat [ acc; Ident.to_string key; " = "; to_string par data; "; " ])
-        ; "}"
-        ]
-    | List l ->
-      String.concat
-        [ "["
-        ; Iarray.fold l ~init:"" ~f:(fun acc v -> acc ^ " " ^ to_string par v)
-        ; " ]"
-        ]
-    | Builtin builtin -> [%string "«primop %{Builtin.name builtin#Ident}»"]
-    | Lambda _ -> "<lambda>"
-    | Thunk _ -> to_string par (force par t)
+let rec to_string (par : Parallel.t @ local) t =
+  match scalar_to_string t with
+  | This s -> s
+  | Null ->
+    (match t with
+     | Attrs a -> attrs_to_string a.attrs ~f:(fun v -> to_string par v) [@nontail]
+     | List l -> list_to_string l ~f:(fun v -> to_string par v) [@nontail]
+     | Thunk _ -> to_string par (force par t)
+     | _ -> assert false)
 ;;
 
 module Coercion_kind = struct
@@ -359,35 +425,36 @@ let rec equal par a b =
   | (Lambda _ | Builtin _), _ -> false
 ;;
 
-let to_bool_exn par t =
+let to_bool_exn par ~loc t =
   match recursive_force par t with
   | Bool b -> b
-  | v -> raise_s [%message "Expected a boolean, but got:" ~_:(v : t)]
+  | v -> type_error ~loc ~expected:"a Boolean" v
 ;;
 
-let to_int_exn par t =
+let to_int_exn par ~loc t =
   match recursive_force par t with
   | Integer i ->
     (match I64.to_int i with
      | Some i -> i
-     | None -> raise_s [%message "Integer out of range" ~_:(I64.to_string i : string)])
-  | v -> raise_s [%message "Expected an integer, but got:" ~_:(v : t)]
+     | None ->
+       Diagnostic.raise ~loc [%string "integer %{I64.to_string i} is out of range"])
+  | v -> type_error ~loc ~expected:"an integer" v
 ;;
 
-let to_list_exn par t =
+let to_list_exn par ~loc t =
   match recursive_force par t with
   | List l -> l
-  | v -> raise_s [%message "Expected a list, but got:" ~_:(v : t)]
+  | v -> type_error ~loc ~expected:"a list" v
 ;;
 
-let to_attrs_exn par t =
+let to_attrs_exn par ~loc t =
   match recursive_force par t with
   | Attrs attrs -> attrs
-  | v -> raise_s [%message "Expected an attribute set, but got:" ~_:(v : t)]
+  | v -> type_error ~loc ~expected:"a set" v
 ;;
 
-let to_path_exn par t =
+let to_path_exn par ~loc t =
   match recursive_force par t with
   | Path p -> p
-  | v -> raise_s [%message "Expected a path, but got:" ~_:(v : t)]
+  | v -> type_error ~loc ~expected:"a path" v
 ;;

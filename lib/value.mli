@@ -43,16 +43,21 @@ module (Round_trippable @@ nonportable) : sig @@ portable
   [%%rederive.nonportable: type nonrec t = t [@@deriving quickcheck ~generator ~shrinker]]
 end
 
-val plus : Parallel.t @ local -> t -> t -> t
-val minus : Parallel.t @ local -> t -> t -> t
-val div : Parallel.t @ local -> t -> t -> t
-val mul : Parallel.t @ local -> t -> t -> t
+(** {2 Operators}
 
-(** Unary minus. [-x] is [0 - x]. *)
-val negate : Parallel.t @ local -> t -> t
+    Errors, like type errors and overflow, are raised as [Diagnostic.Error] at [loc], the
+    location of the operator's expression. *)
+
+val plus : Parallel.t @ local -> loc:Location.t -> t -> t -> t
+val minus : Parallel.t @ local -> loc:Location.t -> t -> t -> t
+val div : Parallel.t @ local -> loc:Location.t -> t -> t -> t
+val mul : Parallel.t @ local -> loc:Location.t -> t -> t -> t
+
+(** Unary minus. Like nix, [-x] is [0 - x]. *)
+val negate : Parallel.t @ local -> loc:Location.t -> t -> t
 
 (** Nix's [<]: compares numbers, strings, and paths, and lists lexicographically *)
-val less_than : Parallel.t @ local -> t -> t -> bool
+val less_than : Parallel.t @ local -> loc:Location.t -> t -> t -> bool
 
 (** Force one layer of thunks *)
 val force : Parallel.t @ local -> t -> t
@@ -64,6 +69,15 @@ val recursive_force : Parallel.t @ local -> t -> t
 val deep_force : Parallel.t @ local -> t -> t
 
 val to_string : Parallel.t @ local -> t -> string
+
+(** Like [to_string], but without forcing anything: unevaluated thunks print as [«thunk»].
+    For error messages, which shouldn't raise or fail to terminate. *)
+val describe : t -> string
+
+(** Nix's name for the type of a value, with an article, like ["an integer"] or ["a set"],
+    for error messages *)
+val type_name : t -> string
+
 val equal : Parallel.t @ local -> t -> t -> bool
 
 module Coercion_kind : sig
@@ -92,10 +106,12 @@ end
 
 val is_null : Parallel.t @ local -> t -> bool
 
-(** {2 Type assertions} *)
+(** {2 Type assertions}
 
-val to_bool_exn : Parallel.t @ local -> t -> bool
-val to_int_exn : Parallel.t @ local -> t -> int
-val to_list_exn : Parallel.t @ local -> t -> t iarray
-val to_attrs_exn : Parallel.t @ local -> t -> Attrs.t
-val to_path_exn : Parallel.t @ local -> t -> File_path.Absolute.t
+    These raise [Diagnostic.Error] at [loc] if the value has the wrong type. *)
+
+val to_bool_exn : Parallel.t @ local -> loc:Location.t -> t -> bool
+val to_int_exn : Parallel.t @ local -> loc:Location.t -> t -> int
+val to_list_exn : Parallel.t @ local -> loc:Location.t -> t -> t iarray
+val to_attrs_exn : Parallel.t @ local -> loc:Location.t -> t -> Attrs.t
+val to_path_exn : Parallel.t @ local -> loc:Location.t -> t -> File_path.Absolute.t

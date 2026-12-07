@@ -117,23 +117,42 @@ module Eval = struct
          let%bind file, input = Input.load input
          and directory = Input.directory input in
          let env = Env.create ~directory |> Env.with_builtins in
+         (* Errors are returned as [Diagnostic.t]s, which (unlike [exn]) are portable *)
+         let to_diagnostic = function
+           | Diagnostic.Error diagnostic -> diagnostic
+           | exn -> Diagnostic.create ~loc:Location.none (Exn.to_string exn)
+         in
          with_parallel ~f:(fun conc ->
            match Parser.parse_string ?file:(Or_null.to_option file) input with
-           | exception exn ->
-             Core.print_endline (Stdlib.Printexc.to_string exn);
-             Error exn
+           | exception exn -> Error (to_diagnostic exn)
            | expr ->
-             Concurrent.spawn_join conc () ~f:(fun _ par _ : (unit, exn) result ->
-               let res =
+             Concurrent.spawn_join conc () ~f:(fun _ par _ ->
+               match
                  eval par ~env expr
-                 |> Eval.maybe_autocall par ~args:autocall_args
+                 |> Eval.maybe_autocall par ~loc:expr.loc ~args:autocall_args
                  |> Value.recursive_force par
-               in
-               Core.print_endline (Value.to_string par res);
-               Ok ()))
+                 |> Value.to_string par
+               with
+               | res ->
+                 Core.print_endline res;
+                 Ok ()
+               | exception exn -> Error (to_diagnostic exn)))
          >>= function
          | Ok () -> return ()
-         | Error _ -> exit 1)
+         | Error diagnostic ->
+           (* Locations outside of any file are in the [-expr] input *)
+           let string_source =
+             match file with
+             | Null -> Some input
+             | This _ -> None
+           in
+           Core.eprintf
+             "%s\n%!"
+             (Report.to_string
+                ?string_source
+                ~color:(Stdlib.Out_channel.isatty Stdlib.stderr)
+                diagnostic);
+           exit 1)
   ;;
 end
 

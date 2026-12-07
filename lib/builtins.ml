@@ -19,18 +19,24 @@ let mk3 name impl =
 
 (* Wrap the implementation of a builtin which is strict in all of its arguments, to force
    them in parallel. If more than one argument raises, the exception from the first one is
-   raised. *)
-let strict2 impl par ~(env : Env.t) #((a : Value.t), (b : Value.t)) =
+   raised, as in nix. *)
+let strict2 impl par ~(env : Env.t) ~(loc : Location.t) #((a : Value.t), (b : Value.t)) =
   let #(a, b) =
     Parallel.fork_join2
       par
       (fun par -> Value.recursive_force par a)
       (fun par -> Value.recursive_force par b)
   in
-  impl par ~env #(a, b)
+  impl par ~env ~loc #(a, b)
 ;;
 
-let strict3 impl par ~env #((a : Value.t), (b : Value.t), (c : Value.t)) =
+let strict3
+  impl
+  par
+  ~env
+  ~(loc : Location.t)
+  #((a : Value.t), (b : Value.t), (c : Value.t))
+  =
   let #(a, b, c) =
     Parallel.fork_join3
       par
@@ -38,13 +44,16 @@ let strict3 impl par ~env #((a : Value.t), (b : Value.t), (c : Value.t)) =
       (fun par -> Value.recursive_force par b)
       (fun par -> Value.recursive_force par c)
   in
-  impl par ~env #(a, b, c)
+  impl par ~env ~loc #(a, b, c)
 ;;
 
-let string_exn par (v : Value.t) =
+let string_exn par ~loc (v : Value.t) =
   match Value.recursive_force par v with
   | String s -> s
-  | v -> raise_s [%message "Expected a string, but got:" ~_:(v : Value.t)]
+  | v ->
+    Diagnostic.raise
+      ~loc
+      [%string "expected a string but found %{Value.type_name v}: %{Value.describe v}"]
 ;;
 
 (* A port of [compareVersions] from nix's libstore/names.cc *)
@@ -119,43 +128,59 @@ let import par path = !(Obj.magic_uncontended import).portable par path
 
 let toplevel_builtins =
   [ (mk1 "abort"
-     @@ fun par ~env msg ->
-     msg
-     |> Value.recursive_force par
-     |> Eval.coerce_to_string par ~env ~kind:{ strong = false; import_paths = false }
-     |> failwith)
+     @@ fun par ~env ~loc msg ->
+     let msg =
+       msg
+       |> Value.recursive_force par
+       |> Eval.coerce_to_string
+            par
+            ~env
+            ~loc
+            ~kind:{ strong = false; import_paths = false }
+     in
+     Diagnostic.raise
+       ~loc
+       [%string "evaluation aborted with the following error message: '%{msg}'"])
   ; (mk1 "toString"
-     @@ fun par ~env v ->
+     @@ fun par ~env ~loc v ->
      Value.String
-       (Eval.coerce_to_string par ~env ~kind:Value.Coercion_kind.for_to_string v))
+       (Eval.coerce_to_string par ~env ~loc ~kind:Value.Coercion_kind.for_to_string v))
   ; Ident.of_string "true", Value.Bool true
   ; Ident.of_string "false", Bool false
   ; Ident.of_string "null", Null
   ; (mk1 "import"
-     @@ fun par ~env arg ->
-     let path = Value.to_path_exn par arg in
-     import par path)
+     @@ fun par ~env ~loc arg ->
+     let path = Value.to_path_exn par ~loc arg in
+     match import par path with
+     | value -> value
+     | exception Sys_error message ->
+       let path = File_path.Absolute.to_string path in
+       let reason =
+         String.chop_prefix message ~prefix:(path ^ ": ") |> Option.value ~default:message
+       in
+       Diagnostic.raise ~loc [%string "cannot import '%{path}': %{reason}"])
   ; (mk2 "map"
      @@ strict2
-     @@ fun par ~env #(f, l) ->
+     @@ fun par ~env ~loc #(f, l) ->
      l
-     |> Value.to_list_exn par
+     |> Value.to_list_exn par ~loc
      |> Iarray.map ~f:(fun elt ->
-       Value.thunk (fun par -> Eval.apply par ~env f [: elt :]))
+       Value.thunk (fun par -> Eval.apply par ~env ~loc f [: elt :]))
      |> Value.List)
   ; (mk2 "removeAttrs"
-     @@ fun par ~env #(set, list) ->
+     @@ fun par ~env ~loc #(set, list) ->
      let #(attrs, list) =
        Parallel.fork_join2
          par
-         (fun par -> Value.to_attrs_exn par set)
+         (fun par -> Value.to_attrs_exn par ~loc set)
          (fun par ->
-           Value.to_list_exn par list
+           Value.to_list_exn par ~loc list
            |> Parallel.Arrays.Iarray.of_iarray
            |> Parallel.Arrays.Iarray.map par ~f:(fun par v ->
              Eval.coerce_to_string
                par
                ~env
+               ~loc
                ~kind:{ strong = false; import_paths = false }
                v
              |> Ident.of_string)
@@ -170,33 +195,34 @@ let toplevel_builtins =
 
 let builtins =
   [ (mk1 "concatLists"
-     @@ fun par ~env:_ lists ->
+     @@ fun par ~env:_ ~loc lists ->
      lists
-     |> Value.to_list_exn par
+     |> Value.to_list_exn par ~loc
      |> Parallel.Sequence.of_iarray
      |> Parallel.Sequence.concat_map ~f:(fun par elt ->
        Parallel.Sequence.globalize
-         (elt |> Value.to_list_exn par |> Parallel.Sequence.of_iarray) [@nontail])
+         (elt |> Value.to_list_exn par ~loc |> Parallel.Sequence.of_iarray) [@nontail])
      |> Parallel.Sequence.to_iarray par
      |> Value.List)
   ; (mk2 "compareVersions"
      @@ strict2
-     @@ fun par ~env:_ #(v1, v2) ->
+     @@ fun par ~env:_ ~loc #(v1, v2) ->
      (* In order, so that the first argument's error takes precedence *)
-     let v1 = string_exn par v1 in
-     let v2 = string_exn par v2 in
+     let v1 = string_exn par ~loc v1 in
+     let v2 = string_exn par ~loc v2 in
      Value.Integer (I64.of_int (Version.compare v1 v2)))
   ; (mk2 "concatStringsSep"
      @@ strict2
-     @@ fun par ~env #(sep, list) ->
-     let sep = string_exn par sep in
+     @@ fun par ~env ~loc #(sep, list) ->
+     let sep = string_exn par ~loc sep in
      list
-     |> Value.to_list_exn par
+     |> Value.to_list_exn par ~loc
      |> Parallel.Arrays.Iarray.of_iarray
      |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
        Eval.coerce_to_string
          par
          ~env
+         ~loc
          ~kind:Value.Coercion_kind.for_string_interpolation
          elt)
      |> Parallel.Arrays.Iarray.to_iarray
@@ -204,37 +230,39 @@ let builtins =
      |> String.concat ~sep
      |> Value.String)
   ; (mk2 "genList"
-     @@ fun par ~env #(f, length) ->
+     @@ fun par ~env ~loc #(f, length) ->
      let #(length, f) =
        Parallel.fork_join2
          par
-         (fun par -> Value.to_int_exn par length)
+         (fun par -> Value.to_int_exn par ~loc length)
          (fun par -> Value.recursive_force par f)
      in
-     if length < 0 then raise_s [%message "cannot create list of size" (length : int)];
+     if length < 0
+     then Diagnostic.raise ~loc [%string "cannot create list of size %{length#Int}"];
      Iarray.init length ~f:(fun i ->
-       Value.thunk (fun par -> Eval.apply par ~env f [: Value.Integer (I64.of_int i) :]))
+       Value.thunk (fun par ->
+         Eval.apply par ~env ~loc f [: Value.Integer (I64.of_int i) :]))
      |> Value.List)
   ; (mk1 "head"
-     @@ fun par ~env:_ list ->
-     let list = Value.to_list_exn par list in
+     @@ fun par ~env:_ ~loc list ->
+     let list = Value.to_list_exn par ~loc list in
      if Iarray.is_empty list
-     then raise_s [%message "'builtins.head' called on an empty list"]
+     then Diagnostic.raise ~loc "'builtins.head' called on an empty list"
      else Iarray.get list 0)
-  ; (mk1 "isNull" @@ fun par ~env:_ value -> Bool (Value.is_null par value))
+  ; (mk1 "isNull" @@ fun par ~env:_ ~loc:_ value -> Bool (Value.is_null par value))
   ; (* The version of nix whose behaviour we implement *)
     Ident.of_string "nixVersion", String "2.34.9"
   ; (mk2 "partition"
      @@ strict2
-     @@ fun par ~env #(pred, list) ->
-     let list = Value.to_list_exn par list in
+     @@ fun par ~env ~loc #(pred, list) ->
+     let list = Value.to_list_exn par ~loc list in
      let length = Iarray.length list in
      let arr = Parallel.Arrays.Iarray.of_iarray list in
      let trues = Capsule.Sync.With_mutex.create (fun () -> Vec.create ()) in
      let falses = Capsule.Sync.With_mutex.create (fun () -> Vec.create ()) in
      Parallel.for_ par ~start:0 ~stop:length ~f:(fun par i ->
        let elt = Parallel.Arrays.Iarray.get arr i in
-       let res = Eval.apply par ~env pred [: elt :] |> Value.to_bool_exn par in
+       let res = Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc in
        let push_to = if res then trues else falses in
        Capsule.Sync.With_mutex.with_lock (Parallel.sync par) push_to ~f:(fun _sync v ->
          Vec.push_back v elt)
@@ -249,21 +277,23 @@ let builtins =
              ; Ident.of_string "wrong", Value.List (extract falses)
              ]
        })
-  ; (mk2 "sub" @@ strict2 @@ fun par ~env:_ #(a, b) -> Value.minus par a b)
+  ; (mk2 "sub" @@ strict2 @@ fun par ~env:_ ~loc #(a, b) -> Value.minus par ~loc a b)
   ; (mk3 "substring"
-     @@ fun par ~env #(start, len, s) : Value.t ->
+     @@ fun par ~env ~loc #(start, len, s) : Value.t ->
      let #(start, len, s) =
        Parallel.fork_join3
          par
          (fun par ->
-           let start = Value.to_int_exn par start in
-           if start < 0 then raise_s [%message "negative start position in 'substring'"];
+           let start = Value.to_int_exn par ~loc start in
+           if start < 0
+           then Diagnostic.raise ~loc "negative start position in 'substring'";
            start)
-         (fun par -> Value.to_int_exn par len)
+         (fun par -> Value.to_int_exn par ~loc len)
          (fun par ->
            Eval.coerce_to_string
              par
              ~env
+             ~loc
              ~kind:Value.Coercion_kind.for_string_interpolation
              s)
      in

@@ -30,15 +30,23 @@ and lambda =
 and builtin =
   | Builtin1 of
       { name : Ident.t
-      ; impl : Parallel.t @ local -> env:env -> value -> value @@ portable
+      ; impl : Parallel.t @ local -> env:env -> loc:Location.t -> value -> value
+        @@ portable
       }
   | Builtin2 of
       { name : Ident.t
-      ; impl : Parallel.t @ local -> env:env -> #(value * value) -> value @@ portable
+      ; impl :
+          Parallel.t @ local -> env:env -> loc:Location.t -> #(value * value) -> value
+        @@ portable
       }
   | Builtin3 of
       { name : Ident.t
-      ; impl : Parallel.t @ local -> env:env -> #(value * value * value) -> value
+      ; impl :
+          Parallel.t @ local
+          -> env:env
+          -> loc:Location.t
+          -> #(value * value * value)
+          -> value
         @@ portable
       }
 

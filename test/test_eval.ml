@@ -33,8 +33,14 @@ let nix_eval expr =
           (stderr : string)]
 ;;
 
-let test_eval ?(force = true) ?(print = true) ?compare_against_nix expr =
-  let res = Nox.eval ~env par { desc = expr; loc = Nox.Location.none } in
+let test_eval
+  ?(force = true)
+  ?(print = true)
+  ?compare_against_nix
+  ?(loc = Nox.Location.none)
+  expr
+  =
+  let res = Nox.eval ~env par { desc = expr; loc } in
   let res = if force then Nox.Value.deep_force par res else res in
   let res_string = Nox.Value.to_string par res in
   if print then print_endline res_string else print_s [%sexp (res : Nox.Value.t)];
@@ -54,13 +60,16 @@ let%expect_test "literal integer" =
   [%expect {| 1 |}]
 ;;
 
+(* Errors are printed as they would be by the CLI, before being re-raised *)
 let test_parse_and_eval ?force ?print ?(compare_against_nix = true) expr_string =
-  let expr = Nox.Parser.parse_string expr_string in
-  test_eval
-    ?force
-    ?print
-    ?compare_against_nix:(Option.some_if compare_against_nix expr_string)
-    expr.desc
+  Print_diagnostic.around ~source:expr_string (fun () ->
+    let expr = Nox.Parser.parse_string expr_string in
+    test_eval
+      ?force
+      ?print
+      ?compare_against_nix:(Option.some_if compare_against_nix expr_string)
+      ~loc:expr.loc
+      expr.desc)
 ;;
 
 let%expect_test "literal integer, parsed" =
@@ -110,11 +119,17 @@ let%expect_test "string interpolation" =
     |});
   [%expect
     {|
+    error: TODO: importing paths into the store isn't implemented
+        ┌─ «string»:3:21
+      3 │      "the path is: ${./foo}"
+        │                      ^^^^^
     (* CR-soon require-failed: test/test_eval.ml:LINE:COL.
        Do not 'X' this CR; instead make the required property true,
        which will make the CR disappear.  For more information, see
        [Expect_test_helpers_base.require]. *)
-    ("unexpectedly raised" (Failure "TODO: import path"))
+    ("unexpectedly raised" (
+      Nox.Diagnostic.Error
+      "3:21: TODO: importing paths into the store isn't implemented"))
     |}]
 ;;
 
@@ -225,11 +240,35 @@ let%expect_test "<" =
   test_parse_and_eval "[1 (assert false; 2)] < [2 3]";
   [%expect {| true |}];
   require_does_raise (fun () -> test_parse_and_eval {| 1 < "a" |});
-  [%expect {| (Failure "Cannot compare those things") |}];
+  [%expect
+    {|
+    error: cannot compare an integer with a string; values are 1 and "a"
+        ┌─ «string»:1:2
+      1 │   1 < "a"
+        │   ^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: cannot compare an integer with a string; values are 1 and \"a\"")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval "true < false");
-  [%expect {| (Failure "Cannot compare those things") |}];
+  [%expect
+    {|
+    error: cannot compare a Boolean with a Boolean; values of that type are incomparable (values are true and false)
+        ┌─ «string»:1:1
+      1 │  true < false
+        │  ^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: cannot compare a Boolean with a Boolean; values of that type are incomparable (values are true and false)")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval "{} < {}");
-  [%expect {| (Failure "Cannot compare those things") |}]
+  [%expect
+    {|
+    error: cannot compare a set with a set; values of that type are incomparable (values are { } and { })
+        ┌─ «string»:1:1
+      1 │  {} < {}
+        │  ^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: cannot compare a set with a set; values of that type are incomparable (values are { } and { })")
+    |}]
 ;;
 
 let%expect_test ">" =
@@ -246,7 +285,15 @@ let%expect_test ">" =
   test_parse_and_eval "[1 3] > [1 2]";
   [%expect {| true |}];
   require_does_raise (fun () -> test_parse_and_eval "null > null");
-  [%expect {| (Failure "Cannot compare those things") |}]
+  [%expect
+    {|
+    error: cannot compare null with null; values of that type are incomparable (values are null and null)
+        ┌─ «string»:1:1
+      1 │  null > null
+        │  ^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: cannot compare null with null; values of that type are incomparable (values are null and null)")
+    |}]
 ;;
 
 let%expect_test "<=" =
@@ -265,7 +312,15 @@ let%expect_test "<=" =
   test_parse_and_eval "[1 2 3] <= [1 2]";
   [%expect {| false |}];
   require_does_raise (fun () -> test_parse_and_eval {| 1 <= "a" |});
-  [%expect {| (Failure "Cannot compare those things") |}]
+  [%expect
+    {|
+    error: cannot compare a string with an integer; values are "a" and 1
+        ┌─ «string»:1:2
+      1 │   1 <= "a"
+        │   ^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: cannot compare a string with an integer; values are \"a\" and 1")
+    |}]
 ;;
 
 let%expect_test ">=" =
@@ -284,7 +339,15 @@ let%expect_test ">=" =
   test_parse_and_eval "/a/c >= /a/b";
   [%expect {| true |}];
   require_does_raise (fun () -> test_parse_and_eval {| [1] >= ["a"] |});
-  [%expect {| (Failure "Cannot compare those things") |}]
+  [%expect
+    {|
+    error: cannot compare an integer with a string; values are 1 and "a"
+        ┌─ «string»:1:2
+      1 │   [1] >= ["a"]
+        │   ^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: cannot compare an integer with a string; values are 1 and \"a\"")
+    |}]
 ;;
 
 let%expect_test "comparison precedence" =
@@ -323,28 +386,58 @@ let%expect_test "float arithmetic" =
   test_parse_and_eval "1.e308 * 10 - 1.e308 * 10";
   [%expect {| -nan |}];
   require_does_raise (fun () -> test_parse_and_eval "1 / 0");
-  [%expect {| "division by zero" |}];
+  [%expect
+    {|
+    error: division by zero
+        ┌─ «string»:1:1
+      1 │  1 / 0
+        │  ^^^^^
+    (Nox.Diagnostic.Error "1:1: division by zero")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval "1.5 / 0");
-  [%expect {| "division by zero" |}];
+  [%expect
+    {|
+    error: division by zero
+        ┌─ «string»:1:1
+      1 │  1.5 / 0
+        │  ^^^^^^^
+    (Nox.Diagnostic.Error "1:1: division by zero")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval "1 / 0.0");
-  [%expect {| "division by zero" |}];
+  [%expect
+    {|
+    error: division by zero
+        ┌─ «string»:1:1
+      1 │  1 / 0.0
+        │  ^^^^^^^
+    (Nox.Diagnostic.Error "1:1: division by zero")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval "1 / (-0.0)");
-  [%expect {| "division by zero" |}];
+  [%expect
+    {|
+    error: division by zero
+        ┌─ «string»:1:1
+      1 │  1 / (-0.0)
+        │  ^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: division by zero")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval {|1.5 + "a"|});
   [%expect
     {|
-    ("Cannot do arithmetic on"
-      (op +)
-      (v1 (Float  1.5))
-      (v2 (String a)))
+    error: cannot add a string to a float
+        ┌─ «string»:1:1
+      1 │  1.5 + "a"
+        │  ^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: cannot add a string to a float")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "1.5 * true");
   [%expect
     {|
-    ("Cannot do arithmetic on"
-      (op *)
-      (v1 (Float 1.5))
-      (v2 (Bool  true)))
+    error: cannot multiply a float by a Boolean
+        ┌─ «string»:1:1
+      1 │  1.5 * true
+        │  ^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: cannot multiply a float by a Boolean")
     |}]
 ;;
 
@@ -366,26 +459,88 @@ let%expect_test "integers are 64-bit" =
   [%expect {| true |}];
   require_does_raise (fun () -> test_parse_and_eval "9223372036854775808");
   [%expect
-    {| ("Line 1, characters 0-19:\n1 | 9223372036854775808\n    ^^^^^^^^^^^^^^^^^^^\nError: Integer literal overflow\n") |}]
+    {|
+    error: integer literal overflow
+        ┌─ «string»:1:1
+      1 │  9223372036854775808
+        │  ^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: integer literal overflow")
+    |}]
 ;;
 
 let%expect_test "integer overflow" =
   require_does_raise (fun () -> test_parse_and_eval "9223372036854775807 + 1");
-  [%expect {| "integer overflow in adding 9223372036854775807 + 1" |}];
+  [%expect
+    {|
+    error: integer overflow in adding 9223372036854775807 + 1
+        ┌─ «string»:1:1
+      1 │  9223372036854775807 + 1
+        │  ^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: integer overflow in adding 9223372036854775807 + 1")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval "(0 - 9223372036854775807) - 2");
-  [%expect {| "integer overflow in subtracting -9223372036854775807 - 2" |}];
+  [%expect
+    {|
+    error: integer overflow in subtracting -9223372036854775807 - 2
+        ┌─ «string»:1:1
+      1 │  (0 - 9223372036854775807) - 2
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: integer overflow in subtracting -9223372036854775807 - 2")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval "9223372036854775807 * 2");
-  [%expect {| "integer overflow in multiplying 9223372036854775807 * 2" |}];
+  [%expect
+    {|
+    error: integer overflow in multiplying 9223372036854775807 * 2
+        ┌─ «string»:1:1
+      1 │  9223372036854775807 * 2
+        │  ^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: integer overflow in multiplying 9223372036854775807 * 2")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval "3037000500 * 3037000500");
-  [%expect {| "integer overflow in multiplying 3037000500 * 3037000500" |}];
+  [%expect
+    {|
+    error: integer overflow in multiplying 3037000500 * 3037000500
+        ┌─ «string»:1:1
+      1 │  3037000500 * 3037000500
+        │  ^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: integer overflow in multiplying 3037000500 * 3037000500")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval "(0 - 9223372036854775807 - 1) * (0 - 1)");
-  [%expect {| "integer overflow in multiplying -9223372036854775808 * -1" |}];
+  [%expect
+    {|
+    error: integer overflow in multiplying -9223372036854775808 * -1
+        ┌─ «string»:1:1
+      1 │  (0 - 9223372036854775807 - 1) * (0 - 1)
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: integer overflow in multiplying -9223372036854775808 * -1")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval "(0 - 9223372036854775807 - 1) / (0 - 1)");
-  [%expect {| "integer overflow in dividing -9223372036854775808 / -1" |}];
+  [%expect
+    {|
+    error: integer overflow in dividing -9223372036854775808 / -1
+        ┌─ «string»:1:1
+      1 │  (0 - 9223372036854775807 - 1) / (0 - 1)
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: integer overflow in dividing -9223372036854775808 / -1")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval "(-(0 - 9223372036854775807 - 1))");
-  [%expect {| "integer overflow in subtracting 0 - -9223372036854775808" |}];
+  [%expect
+    {|
+    error: integer overflow in subtracting 0 - -9223372036854775808
+        ┌─ «string»:1:2
+      1 │  (-(0 - 9223372036854775807 - 1))
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: integer overflow in subtracting 0 - -9223372036854775808")
+    |}];
   (* Overflowing into a float is fine *)
   test_parse_and_eval "9223372036854775807 + 1.0";
   [%expect {| 9.22337e+18 |}]
@@ -453,7 +608,15 @@ let%expect_test "float literals" =
   test_parse_and_eval "1-1";
   [%expect {| 0 |}];
   require_does_raise (fun () -> test_parse_and_eval "01.5");
-  [%expect {| "Expected function" |}]
+  [%expect
+    {|
+    error: attempt to call something which is not a function but an integer: 1
+        ┌─ «string»:1:1
+      1 │  01.5
+        │  ^^^^
+    (Nox.Diagnostic.Error
+     "1:1: attempt to call something which is not a function but an integer: 1")
+    |}]
 ;;
 
 let%expect_test "unary negation of floats" =
@@ -467,7 +630,14 @@ let%expect_test "unary negation of floats" =
   test_parse_and_eval "toString (-(0.0))";
   [%expect {| "0.000000" |}];
   require_does_raise (fun () -> test_parse_and_eval {|(-"a")|});
-  [%expect {| ("Expected a number, but got:" (String a)) |}]
+  [%expect
+    {|
+    error: expected a number but found a string: "a"
+        ┌─ «string»:1:2
+      1 │  (-"a")
+        │   ^^^^
+    (Nox.Diagnostic.Error "1:2: expected a number but found a string: \"a\"")
+    |}]
 ;;
 
 let%expect_test "unary negation" =
@@ -574,7 +744,14 @@ let%expect_test "formals" =
       {| let f = { x, y }: x + y; in
          f { x = 2; y = 4; z = 8; }
   |});
-  [%expect {| ("Function called with unexpected argument" z) |}];
+  [%expect
+    {|
+    error: function called with unexpected argument 'z'
+        ┌─ «string»:2:10
+      2 │           f { x = 2; y = 4; z = 8; }
+        │           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "2:10: function called with unexpected argument 'z'")
+    |}];
   test_parse_and_eval
     {| let f = { x, y, ... }: x + y; in
        f { x = 2; y = 4; z = 8; } |};
@@ -615,7 +792,14 @@ let%expect_test "assert" =
   test_parse_and_eval "assert true; 4";
   [%expect {| 4 |}];
   require_does_raise (fun () -> test_parse_and_eval "assert (4 == 7); 4");
-  [%expect {| "Assertion failed" |}]
+  [%expect
+    {|
+    error: assertion failed
+        ┌─ «string»:1:9
+      1 │  assert (4 == 7); 4
+        │          ^^^^^^
+    (Nox.Diagnostic.Error "1:9: assertion failed")
+    |}]
 ;;
 
 let%expect_test "dynamic attrs" =
@@ -640,9 +824,23 @@ let%expect_test "dynamic attrs" =
   test_parse_and_eval {| (x: x.${"a"}) { a = 6; } |};
   [%expect {| 6 |}];
   require_does_raise (fun () -> test_parse_and_eval {| { a = 1; }.${"b"} |});
-  [%expect {| ("Attr not found" (path ((String_attr ((Lit b)))))) |}];
+  [%expect
+    {|
+    error: attribute 'b' missing
+        ┌─ «string»:1:2
+      1 │   { a = 1; }.${"b"}
+        │   ^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: attribute 'b' missing")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval {| { ${1} = 1; } |});
-  [%expect {| "Cannot coerce an integer to a string" |}]
+  [%expect
+    {|
+    error: cannot coerce an integer to a string: 1
+        ┌─ «string»:1:6
+      1 │   { ${1} = 1; }
+        │       ^
+    (Nox.Diagnostic.Error "1:6: cannot coerce an integer to a string: 1")
+    |}]
 ;;
 
 let%expect_test "dynamic attrs named null are skipped" =
@@ -663,9 +861,23 @@ let%expect_test "dynamic attrs named null are skipped" =
   [%expect {| { x = 2; } |}];
   (* Selecting with a null name is still an error *)
   require_does_raise (fun () -> test_parse_and_eval {| { a = 1; }.${null} |});
-  [%expect {| "Cannot coerce null to a string" |}];
+  [%expect
+    {|
+    error: cannot coerce null to a string: null
+        ┌─ «string»:1:15
+      1 │   { a = 1; }.${null}
+        │                ^^^^
+    (Nox.Diagnostic.Error "1:15: cannot coerce null to a string: null")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval {| { a = 1; } ? ${null} |});
-  [%expect {| "Cannot coerce null to a string" |}];
+  [%expect
+    {|
+    error: cannot coerce null to a string: null
+        ┌─ «string»:1:17
+      1 │   { a = 1; } ? ${null}
+        │                  ^^^^
+    (Nox.Diagnostic.Error "1:17: cannot coerce null to a string: null")
+    |}];
   (* Nix raises here, as ["${null}"] can't coerce null to a string, but we can't tell
      ["${e}"] from [${e}] apart *)
   test_parse_and_eval ~compare_against_nix:false {| { "${null}" = 1; } |};
@@ -709,46 +921,137 @@ let%expect_test "dynamic attrs in recursive scope" =
   (* Dynamic attributes aren't in scope by name *)
   require_does_raise (fun () ->
     test_parse_and_eval {| rec { x = "y"; ${x} = 1; z = y; } |});
-  [%expect {| ("Identifier not bound" (ident y)) |}]
+  [%expect
+    {|
+    error: undefined variable 'y'
+        ┌─ «string»:1:31
+      1 │   rec { x = "y"; ${x} = 1; z = y; }
+        │                                ^
+    (Nox.Diagnostic.Error "1:31: undefined variable 'y'")
+    |}]
 ;;
 
 let%expect_test "dynamic attrs already defined" =
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { a = 1; ${k} = 2; } |});
-  [%expect {| ("Dynamic attribute already defined" a) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'a' already defined
+        ┌─ «string»:1:34
+      1 │   let k = "a"; in { a = 1; ${k} = 2; }
+        │                                   ^
+    (Nox.Diagnostic.Error "1:34: dynamic attribute 'a' already defined")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { ${k} = 2; a = 1; } |});
-  [%expect {| ("Dynamic attribute already defined" a) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'a' already defined
+        ┌─ «string»:1:27
+      1 │   let k = "a"; in { ${k} = 2; a = 1; }
+        │                            ^
+    (Nox.Diagnostic.Error "1:27: dynamic attribute 'a' already defined")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { ${k} = 1; ${k} = 2; } |});
-  [%expect {| ("Dynamic attribute already defined" a) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'a' already defined
+        ┌─ «string»:1:37
+      1 │   let k = "a"; in { ${k} = 1; ${k} = 2; }
+        │                                      ^
+    (Nox.Diagnostic.Error "1:37: dynamic attribute 'a' already defined")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { a.b = 1; ${k}.c = 2; } |});
-  [%expect {| ("Dynamic attribute already defined" a) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'a' already defined
+        ┌─ «string»:1:38
+      1 │   let k = "a"; in { a.b = 1; ${k}.c = 2; }
+        │                                       ^
+    (Nox.Diagnostic.Error "1:38: dynamic attribute 'a' already defined")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { ${k}.b = 1; ${k}.c = 2; } |});
-  [%expect {| ("Dynamic attribute already defined" a) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'a' already defined
+        ┌─ «string»:1:41
+      1 │   let k = "a"; in { ${k}.b = 1; ${k}.c = 2; }
+        │                                          ^
+    (Nox.Diagnostic.Error "1:41: dynamic attribute 'a' already defined")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { a = { b = 1; }; ${k}.c = 2; } |});
-  [%expect {| ("Dynamic attribute already defined" a) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'a' already defined
+        ┌─ «string»:1:45
+      1 │   let k = "a"; in { a = { b = 1; }; ${k}.c = 2; }
+        │                                              ^
+    (Nox.Diagnostic.Error "1:45: dynamic attribute 'a' already defined")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in rec { a = 1; ${k} = 2; } |});
-  [%expect {| ("Dynamic attribute already defined" a) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'a' already defined
+        ┌─ «string»:1:38
+      1 │   let k = "a"; in rec { a = 1; ${k} = 2; }
+        │                                       ^
+    (Nox.Diagnostic.Error "1:38: dynamic attribute 'a' already defined")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "k"; in { inherit k; ${k} = 1; } |});
-  [%expect {| ("Dynamic attribute already defined" k) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'k' already defined
+        ┌─ «string»:1:38
+      1 │   let k = "k"; in { inherit k; ${k} = 1; }
+        │                                       ^
+    (Nox.Diagnostic.Error "1:38: dynamic attribute 'k' already defined")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in let a = 1; b.${k} = 2; b.a = 3; in b |});
-  [%expect {| ("Dynamic attribute already defined" a) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'a' already defined
+        ┌─ «string»:1:38
+      1 │   let k = "a"; in let a = 1; b.${k} = 2; b.a = 3; in b
+        │                                       ^
+    (Nox.Diagnostic.Error "1:38: dynamic attribute 'a' already defined")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "b"; in { a.${k} = 1; a.b = 2; } |});
-  [%expect {| ("Dynamic attribute already defined" b) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'b' already defined
+        ┌─ «string»:1:29
+      1 │   let k = "b"; in { a.${k} = 1; a.b = 2; }
+        │                              ^
+    (Nox.Diagnostic.Error "1:29: dynamic attribute 'b' already defined")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "b"; in { a.${k}.c = 1; a.${k}.d = 2; } |});
-  [%expect {| ("Dynamic attribute already defined" b) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'b' already defined
+        ┌─ «string»:1:45
+      1 │   let k = "b"; in { a.${k}.c = 1; a.${k}.d = 2; }
+        │                                              ^
+    (Nox.Diagnostic.Error "1:45: dynamic attribute 'b' already defined")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { a = 1; ${k} = 2; }.a |});
-  [%expect {| ("Dynamic attribute already defined" a) |}];
+  [%expect
+    {|
+    error: dynamic attribute 'a' already defined
+        ┌─ «string»:1:34
+      1 │   let k = "a"; in { a = 1; ${k} = 2; }.a
+        │                                   ^
+    (Nox.Diagnostic.Error "1:34: dynamic attribute 'a' already defined")
+    |}];
   (* No collision, or (in the first) one in a nested attrset that isn't evaluated *)
   test_parse_and_eval {| let k = "b"; in { a.b = 1; a.${k} = 2; c = 3; }.c |};
   test_parse_and_eval {| let k = "a"; in { inherit k; ${k} = 1; } |};
@@ -781,7 +1084,11 @@ let%expect_test "inherit scope" =
     1
     { a = { x = 2; }; x = 2; }
     { a = { x = 3; }; x = 3; }
-    ("Attribute already defined" x)
+    error: attribute 'x' already defined
+        ┌─ «string»:1:16
+      1 │   let x = 1; in { inherit x; x = 2; }
+        │                 ^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:16: attribute 'x' already defined")
     |}]
 ;;
 
@@ -859,7 +1166,15 @@ let%expect_test "builtin arities" =
   test_parse_and_eval "builtins.head [ (builtins.sub 10) ] 3";
   [%expect {| 7 |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.sub 10 3 2");
-  [%expect {| "Expected function" |}]
+  [%expect
+    {|
+    error: attempt to call something which is not a function but an integer: 7
+        ┌─ «string»:1:1
+      1 │  builtins.sub 10 3 2
+        │  ^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: attempt to call something which is not a function but an integer: 7")
+    |}]
 ;;
 
 let%expect_test "arguments are lazy" =
@@ -875,12 +1190,35 @@ let%expect_test "arguments are lazy" =
   test_parse_and_eval "(x: y: x + y) 1 (let z = 2; in z)";
   [%expect {| 3 |}];
   require_does_raise (fun () -> test_parse_and_eval "(x: y: y) 1 (assert false; 2)");
-  [%expect {| "Assertion failed" |}];
+  [%expect
+    {|
+    error: assertion failed
+        ┌─ «string»:1:21
+      1 │  (x: y: y) 1 (assert false; 2)
+        │                      ^^^^^
+    (Nox.Diagnostic.Error "1:21: assertion failed")
+    |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.sub 1 (assert false; 2)");
-  [%expect {| "Assertion failed" |}];
+  [%expect
+    {|
+    error: assertion failed
+        ┌─ «string»:1:24
+      1 │  builtins.sub 1 (assert false; 2)
+        │                         ^^^^^
+        = while calling the 'sub' builtin
+    (Nox.Diagnostic.Error "1:24: assertion failed")
+    |}];
   require_does_raise (fun () ->
     test_parse_and_eval {|builtins.substring 0 (assert false; 1) "abc"|});
-  [%expect {| "Assertion failed" |}]
+  [%expect
+    {|
+    error: assertion failed
+        ┌─ «string»:1:30
+      1 │  builtins.substring 0 (assert false; 1) "abc"
+        │                               ^^^^^
+        = while calling the 'substring' builtin
+    (Nox.Diagnostic.Error "1:30: assertion failed")
+    |}]
 ;;
 
 let%expect_test "default arguments can refer to other arguments" =
@@ -921,7 +1259,14 @@ let%expect_test "list elements are lazy" =
   test_parse_and_eval "[ (1 + 1) [ (2 + 2) ] ]";
   [%expect {| [ 2 [ 4 ] ] |}];
   require_does_raise (fun () -> test_parse_and_eval "[ (assert false; 1) ]");
-  [%expect {| "Assertion failed" |}]
+  [%expect
+    {|
+    error: assertion failed
+        ┌─ «string»:1:11
+      1 │  [ (assert false; 1) ]
+        │            ^^^^^
+    (Nox.Diagnostic.Error "1:11: assertion failed")
+    |}]
 ;;
 
 let%expect_test "inherit doesn't force with" =
@@ -1015,11 +1360,19 @@ module%test Lang_tests = struct
         in
         let result =
           lazy
-            (Or_error.try_with (fun () ->
+            (match
                File_path.Absolute.of_string (cwd ^/ path)
                |> Nox.Parser.parse_file
                |> Nox.eval ~env par
-               |> Nox.Value.deep_force par))
+               |> Nox.Value.deep_force par
+             with
+             | value -> Ok value
+             | exception Nox.Diagnostic.Error diagnostic ->
+               Error
+                 (Nox.Report.to_string_compact
+                    ~display_path:Print_diagnostic.display_path
+                    diagnostic)
+             | exception exn -> Error (Exn.to_string exn))
         in
         (match expectation with
          | `Skip ->
@@ -1056,7 +1409,7 @@ module%test Lang_tests = struct
                 ~cr:CR_soon
                 ~hide_positions:true
                 ~hide_paths:true
-                [%message "Unexpected error" (path : Filename.t) (err : Error.t)]);
+                [%message "Unexpected error" (path : Filename.t) (err : string)]);
            true
          | `Fail ->
            (match force result with
@@ -1136,40 +1489,45 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-any-all.nix)
-        (err ("Identifier not bound" (ident any))))
+        (err "eval-okay-any-all.nix:LINE:COL: error: undefined variable 'any'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-arithmetic.nix)
-        (err ("Identifier not bound" (ident foldl'))))
+        (err "lib.nix:LINE:COL: error: undefined variable 'foldl''"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-attrnames.nix)
-        (err ("Attr not found" (path ((Ident_attr attrValues))))))
+        (err
+         "eval-okay-attrnames.nix:LINE:COL: error: attribute 'attrValues' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error" (path eval-okay-attrs.nix) (err (Failure TODO)))
+      ("Unexpected error"
+        (path eval-okay-attrs.nix)
+        (err
+         "eval-okay-attrs.nix:LINE:COL: error: TODO: the '//' operator isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-attrs2.nix)
-        (err ("Attr not found" (path ((Ident_attr hasAttr))))))
+        (err "eval-okay-attrs2.nix:LINE:COL: error: attribute 'hasAttr' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-attrs5.nix)
-        (err ("Expected an attribute set, but got:" (Integer 123))))
+        (err
+         "eval-okay-attrs5.nix:LINE:COL: error: expected a set but found an integer: 123"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1193,315 +1551,345 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-baseNameOf.nix)
-        (err ("Identifier not bound" (ident baseNameOf))))
+        (err
+         "eval-okay-baseNameOf.nix:LINE:COL: error: undefined variable 'baseNameOf'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-break.nix)
-        (err ("Attr not found" (path ((Ident_attr break))))))
+        (err "eval-okay-break.nix:LINE:COL: error: attribute 'break' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-builtins-add.nix)
-        (err ("Attr not found" (path ((Ident_attr add))))))
+        (err "eval-okay-builtins-add.nix:LINE:COL: error: attribute 'add' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-builtins-dirOf.nix)
-        (err ("Identifier not bound" (ident dirOf))))
+        (err
+         "eval-okay-builtins-dirOf.nix:LINE:COL: error: undefined variable 'dirOf'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-builtins.nix)
-        (err  "Assertion failed"))
+        (err "eval-okay-builtins.nix:LINE:COL: error: assertion failed"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-callable-attrs.nix)
-        (err (Failure TODO)))
+        (err
+         "eval-okay-callable-attrs.nix:LINE:COL: error: TODO: the '//' operator isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-catattrs.nix)
-        (err ("Attr not found" (path ((Ident_attr catAttrs))))))
+        (err "eval-okay-catattrs.nix:LINE:COL: error: attribute 'catAttrs' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-closure.nix)
-        (err ("Identifier not bound" (ident lessThan))))
+        (err "lib.nix:LINE:COL: error: undefined variable 'lessThan'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error" (path eval-okay-concat.nix) (err (Failure TODO)))
+      ("Unexpected error"
+        (path eval-okay-concat.nix)
+        (err
+         "eval-okay-concat.nix:LINE:COL: error: TODO: the '++' operator isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-concatmap.nix)
-        (err ("Attr not found" (path ((Ident_attr concatMap))))))
+        (err
+         "eval-okay-concatmap.nix:LINE:COL: error: attribute 'concatMap' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-context-introspection.nix)
-        (err ("Attr not found" (path ((Ident_attr concatMap))))))
+        (err
+         "eval-okay-context-introspection.nix:LINE:COL: error: attribute 'concatMap' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-context.nix)
-        (err ("Identifier not bound" (ident baseNameOf))))
+        (err
+         "eval-okay-context.nix:LINE:COL: error: undefined variable 'baseNameOf'\n = while calling the 'substring' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-convertHash.nix)
-        (err ("Attr not found" (path ((Ident_attr tail))))))
+        (err
+         "eval-okay-convertHash.nix:LINE:COL: error: attribute 'tail' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-curpos.nix)
-        (err ("Identifier not bound" (ident __curPos))))
+        (err "eval-okay-curpos.nix:LINE:COL: error: undefined variable '__curPos'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-deepseq.nix)
-        (err ("Attr not found" (path ((Ident_attr deepSeq))))))
+        (err "eval-okay-deepseq.nix:LINE:COL: error: attribute 'deepSeq' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-delayed-with-inherit.nix)
-        (err (Failure TODO)))
+        (err
+         "eval-okay-delayed-with-inherit.nix:LINE:COL: error: TODO: the '//' operator isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-delayed-with.nix)
-        (err (Failure TODO)))
+        (err
+         "eval-okay-delayed-with.nix:LINE:COL: error: TODO: the '//' operator isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-deprecate-cursed-or.nix)
-        (err (
-          "File \"eval-okay-deprecate-cursed-or.nix\", line LINE, characters C1-C2:\n3 |   cursed0 = builtins.length (let or = 1; in [ (x: x) or ]);\n                                     ^^\nError: [parser] unexpected token\n")))
+        (err
+         "eval-okay-deprecate-cursed-or.nix:LINE:COL: error: syntax error, unexpected 'or'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-derivation-legacy.nix)
-        (err ("Attr not found" (path ((Ident_attr derivationStrict))))))
+        (err
+         "eval-okay-derivation-legacy.nix:LINE:COL: error: attribute 'derivationStrict' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-dotdotslash-abs-fatal.nix)
-        (err ("Attr not found" (path ((Ident_attr isPath))))))
+        (err
+         "eval-okay-dotdotslash-abs-fatal.nix:LINE:COL: error: attribute 'isPath' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-dotslash-abs-fatal.nix)
-        (err ("Attr not found" (path ((Ident_attr isPath))))))
+        (err
+         "eval-okay-dotslash-abs-fatal.nix:LINE:COL: error: attribute 'isPath' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-elem.nix)
-        (err ("Attr not found" (path ((Ident_attr elem))))))
+        (err "eval-okay-elem.nix:LINE:COL: error: attribute 'elem' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-eq-derivations.nix)
-        (err ("Identifier not bound" (ident derivation))))
+        (err
+         "eval-okay-eq-derivations.nix:LINE:COL: error: undefined variable 'derivation'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-filter.nix)
-        (err ("Attr not found" (path ((Ident_attr filter))))))
+        (err "eval-okay-filter.nix:LINE:COL: error: attribute 'filter' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-flake-ref-to-string.nix)
-        (err ("Attr not found" (path ((Ident_attr flakeRefToString))))))
+        (err
+         "eval-okay-flake-ref-to-string.nix:LINE:COL: error: attribute 'flakeRefToString' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-flatten.nix)
-        (err ("Identifier not bound" (ident isList))))
+        (err "lib.nix:LINE:COL: error: undefined variable 'isList'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-float.nix)
-        (err ("Attr not found" (path ((Ident_attr add))))))
+        (err "eval-okay-float.nix:LINE:COL: error: attribute 'add' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-floor-ceil.nix)
-        (err ("Attr not found" (path ((Ident_attr floor))))))
+        (err
+         "eval-okay-floor-ceil.nix:LINE:COL: error: attribute 'floor' missing\n = while calling the 'toString' builtin\n = while calling the 'concatStringsSep' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-foldlStrict-lazy-elements.nix)
-        (err ("Attr not found" (path ((Ident_attr foldl'))))))
+        (err
+         "eval-okay-foldlStrict-lazy-elements.nix:LINE:COL: error: attribute 'foldl'' missing\n = while calling the 'head' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-foldlStrict-lazy-initial-accumulator.nix)
-        (err ("Attr not found" (path ((Ident_attr foldl'))))))
+        (err
+         "eval-okay-foldlStrict-lazy-initial-accumulator.nix:LINE:COL: error: attribute 'foldl'' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-foldlStrict.nix)
-        (err ("Attr not found" (path ((Ident_attr foldl'))))))
+        (err
+         "eval-okay-foldlStrict.nix:LINE:COL: error: attribute 'foldl'' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-fromTOML-timestamps.nix)
-        (err ("Attr not found" (path ((Ident_attr fromTOML))))))
+        (err
+         "eval-okay-fromTOML-timestamps.nix:LINE:COL: error: attribute 'fromTOML' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-fromTOML.nix)
-        (err ("Attr not found" (path ((Ident_attr fromTOML))))))
+        (err "eval-okay-fromTOML.nix:LINE:COL: error: attribute 'fromTOML' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-fromjson-escapes.nix)
-        (err ("Attr not found" (path ((Ident_attr fromJSON))))))
+        (err
+         "eval-okay-fromjson-escapes.nix:LINE:COL: error: attribute 'fromJSON' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-fromjson.nix)
-        (err ("Attr not found" (path ((Ident_attr fromJSON))))))
+        (err "eval-okay-fromjson.nix:LINE:COL: error: attribute 'fromJSON' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-functionargs.nix)
-        (err (Failure TODO)))
+        (err
+         "eval-okay-functionargs.nix:LINE:COL: error: TODO: the '//' operator isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-getattrpos-functionargs.nix)
-        (err ("Attr not found" (path ((Ident_attr unsafeGetAttrPos))))))
+        (err
+         "eval-okay-getattrpos-functionargs.nix:LINE:COL: error: attribute 'unsafeGetAttrPos' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-getattrpos-undefined.nix)
-        (err ("Attr not found" (path ((Ident_attr unsafeGetAttrPos))))))
+        (err
+         "eval-okay-getattrpos-undefined.nix:LINE:COL: error: attribute 'unsafeGetAttrPos' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-getattrpos.nix)
-        (err ("Attr not found" (path ((Ident_attr unsafeGetAttrPos))))))
+        (err
+         "eval-okay-getattrpos.nix:LINE:COL: error: attribute 'unsafeGetAttrPos' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-getenv.nix)
-        (err ("Attr not found" (path ((Ident_attr getEnv))))))
+        (err "eval-okay-getenv.nix:LINE:COL: error: attribute 'getEnv' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-groupBy.nix)
-        (err ("Attr not found" (path ((Ident_attr groupBy))))))
+        (err "eval-okay-groupBy.nix:LINE:COL: error: attribute 'groupBy' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-hashfile.nix)
-        (err ("Attr not found" (path ((Ident_attr hashFile))))))
+        (err
+         "eval-okay-hashfile.nix:LINE:COL: error: attribute 'hashFile' missing\n = while calling the 'map' builtin\n = while calling the 'concatLists' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-hashstring.nix)
-        (err ("Attr not found" (path ((Ident_attr hashString))))))
+        (err
+         "eval-okay-hashstring.nix:LINE:COL: error: attribute 'hashString' missing\n = while calling the 'map' builtin\n = while calling the 'concatLists' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-home-path-warn.nix)
-        (err (
-          "File \"eval-okay-home-path-warn.nix\", line LINE, characters C1-C2:\n1 | builtins.isPath ~foo\n                    ^\nError: [lexer] unexpected character: '~\n")))
+        (err
+         "eval-okay-home-path-warn.nix:LINE:COL: error: unexpected character '~'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-import.nix)
-        (err ("Identifier not bound" (ident scopedImport))))
+        (err
+         "eval-okay-import.nix:LINE:COL: error: undefined variable 'scopedImport'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1518,49 +1906,53 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-inherit-attr-pos.nix)
-        (err ("Attr not found" (path ((Ident_attr unsafeGetAttrPos))))))
+        (err
+         "eval-okay-inherit-attr-pos.nix:LINE:COL: error: attribute 'unsafeGetAttrPos' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-inherit-from.nix)
-        (err ("Attr not found" (path ((Ident_attr trace))))))
+        (err
+         "eval-okay-inherit-from.nix:LINE:COL: error: attribute 'trace' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-intersectAttrs.nix)
-        (err ("Attr not found" (path ((Ident_attr intersectAttrs))))))
+        (err
+         "eval-okay-intersectAttrs.nix:LINE:COL: error: attribute 'intersectAttrs' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-list.nix)
-        (err ("Identifier not bound" (ident tail))))
+        (err "lib.nix:LINE:COL: error: undefined variable 'tail'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-listtoattrs.nix)
-        (err ("Attr not found" (path ((Ident_attr listToAttrs))))))
+        (err
+         "eval-okay-listtoattrs.nix:LINE:COL: error: attribute 'listToAttrs' missing\n = while calling the 'map' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-map.nix)
-        (err ("Identifier not bound" (ident tail))))
+        (err "lib.nix:LINE:COL: error: undefined variable 'tail'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-mapattrs.nix)
-        (err ("Attr not found" (path ((Ident_attr mapAttrs))))))
+        (err "eval-okay-mapattrs.nix:LINE:COL: error: attribute 'mapAttrs' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1577,275 +1969,293 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-parse-flake-ref.nix)
-        (err ("Attr not found" (path ((Ident_attr parseFlakeRef))))))
+        (err
+         "eval-okay-parse-flake-ref.nix:LINE:COL: error: attribute 'parseFlakeRef' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-path-string-interpolation.nix)
-        (err (
-          "File \"eval-okay-path-string-interpolation.nix\", line LINE, characters C1-C2:\n9 |   home = ~/${foo};\n             ^\nError: [lexer] unexpected character: '~\n")))
+        (err
+         "eval-okay-path-string-interpolation.nix:LINE:COL: error: unexpected character '~'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-path.nix)
-        (err ("Attr not found" (path ((Ident_attr path))))))
+        (err "eval-okay-path.nix:LINE:COL: error: attribute 'path' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-pathexists.nix)
-        (err ("Attr not found" (path ((Ident_attr pathExists))))))
+        (err
+         "eval-okay-pathexists.nix:LINE:COL: error: attribute 'pathExists' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-print.nix)
-        (err ("Identifier not bound" (ident trace))))
+        (err "eval-okay-print.nix:LINE:COL: error: undefined variable 'trace'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-readDir-symlinked-directory.nix)
-        (err ("Attr not found" (path ((Ident_attr readDir))))))
+        (err
+         "eval-okay-readDir-symlinked-directory.nix:LINE:COL: error: attribute 'readDir' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-readDir.nix)
-        (err ("Attr not found" (path ((Ident_attr readDir))))))
+        (err "eval-okay-readDir.nix:LINE:COL: error: attribute 'readDir' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-readFileType.nix)
-        (err ("Attr not found" (path ((Ident_attr readFileType))))))
+        (err
+         "eval-okay-readFileType.nix:LINE:COL: error: attribute 'readFileType' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-readfile.nix)
-        (err ("Attr not found" (path ((Ident_attr readFile))))))
+        (err "eval-okay-readfile.nix:LINE:COL: error: attribute 'readFile' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-redefine-builtin.nix)
-        (err ("Attr not found" (path ((Ident_attr tryEval))))))
+        (err
+         "eval-okay-redefine-builtin.nix:LINE:COL: error: attribute 'tryEval' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-regex-match.nix)
-        (err ("Identifier not bound" (ident match))))
+        (err
+         "eval-okay-regex-match.nix:LINE:COL: error: undefined variable 'match'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-regex-match2.nix)
-        (err ("Attr not found" (path ((Ident_attr match))))))
+        (err
+         "eval-okay-regex-match2.nix:LINE:COL: error: attribute 'match' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-regex-split.nix)
-        (err ("Identifier not bound" (ident split))))
+        (err
+         "eval-okay-regex-split.nix:LINE:COL: error: undefined variable 'split'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-regrettable-rec-attrset-merge.nix)
-        (err ("Identifier not bound" (ident c))))
+        (err
+         "eval-okay-regrettable-rec-attrset-merge.nix:LINE:COL: error: undefined variable 'c'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-replacestrings.nix)
-        (err ("Identifier not bound" (ident replaceStrings))))
+        (err
+         "eval-okay-replacestrings.nix:LINE:COL: error: undefined variable 'replaceStrings'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-search-path.nix)
-        (err ("Identifier not bound" (ident isFunction))))
+        (err
+         "eval-okay-search-path.nix:LINE:COL: error: undefined variable 'isFunction'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-seq.nix)
-        (err ("Attr not found" (path ((Ident_attr seq))))))
+        (err "eval-okay-seq.nix:LINE:COL: error: attribute 'seq' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-sort.nix)
-        (err ("Identifier not bound" (ident sort))))
+        (err "eval-okay-sort.nix:LINE:COL: error: undefined variable 'sort'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-splitversion.nix)
-        (err ("Attr not found" (path ((Ident_attr splitVersion))))))
+        (err
+         "eval-okay-splitversion.nix:LINE:COL: error: attribute 'splitVersion' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-string.nix)
-        (err (
-          "Cannot do arithmetic on"
-          (op +)
-          (v1 (Path b))
-          (v2 (Path d)))))
+        (err
+         "eval-okay-string.nix:LINE:COL: error: cannot add a path to a path\n = while calling the 'toString' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-strings-as-attrs-names.nix)
-        (err ("Attr not found" (path ((Ident_attr getAttr))))))
+        (err
+         "eval-okay-strings-as-attrs-names.nix:LINE:COL: error: attribute 'getAttr' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-substring-context.nix)
-        (err ("Identifier not bound" (ident getContext))))
+        (err
+         "eval-okay-substring-context.nix:LINE:COL: error: undefined variable 'getContext'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-substring.nix)
-        (err ("Identifier not bound" (ident stringLength))))
+        (err
+         "eval-okay-substring.nix:LINE:COL: error: undefined variable 'stringLength'\n = while calling the 'substring' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-symlink-resolution.nix)
-        (err (
-          Sys_error
-          "overlay.nix: No such file or directory")))
+        (err
+         "eval-okay-symlink-resolution.nix:LINE:COL: error: cannot import 'overlay.nix': No such file or directory\n = while calling the 'import' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-toJSON-peel.nix)
-        (err ("Attr not found" (path ((Ident_attr toJSON))))))
+        (err
+         "eval-okay-toJSON-peel.nix:LINE:COL: error: attribute 'toJSON' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-toString-peel.nix)
-        (err (Failure "TODO: import path")))
+        (err
+         "eval-okay-toString-peel.nix:LINE:COL: error: TODO: importing paths into the store isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-tojson.nix)
-        (err ("Attr not found" (path ((Ident_attr toJSON))))))
+        (err "eval-okay-tojson.nix:LINE:COL: error: attribute 'toJSON' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-toxml.nix)
-        (err ("Attr not found" (path ((Ident_attr toXML))))))
+        (err "eval-okay-toxml.nix:LINE:COL: error: attribute 'toXML' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-toxml2.nix)
-        (err ("Attr not found" (path ((Ident_attr toXML))))))
+        (err "eval-okay-toxml2.nix:LINE:COL: error: attribute 'toXML' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-tryeval-failed-thunk-reeval.nix)
-        (err ("Attr not found" (path ((Ident_attr seq))))))
+        (err
+         "eval-okay-tryeval-failed-thunk-reeval.nix:LINE:COL: error: attribute 'seq' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-tryeval.nix)
-        (err ("Attr not found" (path ((Ident_attr tryEval))))))
+        (err "eval-okay-tryeval.nix:LINE:COL: error: attribute 'tryEval' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-types.nix)
-        (err ("Identifier not bound" (ident isFunction))))
+        (err "eval-okay-types.nix:LINE:COL: error: undefined variable 'isFunction'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-url-literal-default.nix)
-        (err (
-          "File \"eval-okay-url-literal-default.nix\", line LINE, characters C1-C2:\n2 | http:/example.com\n         ^^\nError: [parser] unexpected token\n")))
+        (err
+         "eval-okay-url-literal-default.nix:LINE:COL: error: syntax error, unexpected '//'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-url-literal-warn.nix)
-        (err (
-          "File \"eval-okay-url-literal-warn.nix\", line LINE, characters C1-C2:\n1 | http:/example.com\n         ^^\nError: [parser] unexpected token\n")))
+        (err
+         "eval-okay-url-literal-warn.nix:LINE:COL: error: syntax error, unexpected '//'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-versions.nix)
-        (err ("Attr not found" (path ((Ident_attr parseDrvName))))))
+        (err
+         "eval-okay-versions.nix:LINE:COL: error: attribute 'parseDrvName' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-warn-indentation.nix)
-        (err ("Attr not found" (path ((Ident_attr warn))))))
+        (err
+         "eval-okay-warn-indentation.nix:LINE:COL: error: attribute 'warn' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-warn-indentation2.nix)
-        (err ("Attr not found" (path ((Ident_attr warn))))))
+        (err
+         "eval-okay-warn-indentation2.nix:LINE:COL: error: attribute 'warn' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-zipAttrsWith.nix)
-        (err ("Attr not found" (path ((Ident_attr zipAttrsWith))))))
+        (err
+         "eval-okay-zipAttrsWith.nix:LINE:COL: error: attribute 'zipAttrsWith' missing"))
       |}]
   ;;
 end

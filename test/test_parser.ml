@@ -7,7 +7,11 @@ let test ?cr expr =
     print_s [%sexp (res : Nox.Ast.expr)])
 ;;
 
-let test_fails expr = require_does_raise (fun () -> Nox.Parser.parse_string expr)
+(* Parse errors are printed as they would be by the CLI, before being re-raised *)
+let test_fails expr =
+  require_does_raise (fun () ->
+    Print_diagnostic.around ~source:expr (fun () -> Nox.Parser.parse_string expr))
+;;
 
 let%expect_test "ints" =
   test "4";
@@ -98,10 +102,22 @@ let%expect_test "not-quite floats" =
   (* ...and negation isn't allowed in list elements *)
   test_fails "[ -1 ]";
   [%expect
-    {| ("Line 1, characters 2-3:\n1 | [ -1 ]\n      ^\nError: [parser] unexpected token\n") |}];
+    {|
+    error: syntax error, unexpected '-'
+        ┌─ «string»:1:3
+      1 │  [ -1 ]
+        │    ^
+    (Nox.Diagnostic.Error "1:3: syntax error, unexpected '-'")
+    |}];
   test_fails "[ -1.5 ]";
   [%expect
-    {| ("Line 1, characters 2-3:\n1 | [ -1.5 ]\n      ^\nError: [parser] unexpected token\n") |}]
+    {|
+    error: syntax error, unexpected '-'
+        ┌─ «string»:1:3
+      1 │  [ -1.5 ]
+        │    ^
+    (Nox.Diagnostic.Error "1:3: syntax error, unexpected '-'")
+    |}]
 ;;
 
 let%expect_test "strings" =
@@ -231,10 +247,22 @@ let%expect_test "dynamic attrs" =
   (* Dynamic attributes aren't allowed outside attribute paths *)
   test_fails "${foo}";
   [%expect
-    {| ("Line 1, characters 0-2:\n1 | ${foo}\n    ^^\nError: [parser] unexpected token\n") |}];
+    {|
+    error: syntax error, unexpected '${'
+        ┌─ «string»:1:1
+      1 │  ${foo}
+        │  ^^
+    (Nox.Diagnostic.Error "1:1: syntax error, unexpected '${'")
+    |}];
   test_fails "foo.${a}${b}";
   [%expect
-    {| ("Line 1, characters 8-10:\n1 | foo.${a}${b}\n            ^^\nError: [parser] unexpected token\n") |}]
+    {|
+    error: syntax error, unexpected '${'
+        ┌─ «string»:1:9
+      1 │  foo.${a}${b}
+        │          ^^
+    (Nox.Diagnostic.Error "1:9: syntax error, unexpected '${'")
+    |}]
 ;;
 
 let%expect_test "dynamic attrs in inherit and let" =
@@ -289,25 +317,61 @@ let%expect_test "dynamic attrs in inherit and let" =
     |}];
   test_fails "{ inherit ${foo}; }";
   [%expect
-    {| ("Line 1, characters 12-15:\n1 | { inherit ${foo}; }\n                ^^^\nError: [parser] unexpected token\n") |}];
+    {|
+    error: syntax error, unexpected 'foo'
+        ┌─ «string»:1:13
+      1 │  { inherit ${foo}; }
+        │              ^^^
+    (Nox.Diagnostic.Error "1:13: syntax error, unexpected 'foo'")
+    |}];
   test_fails {|{ inherit (x) ${foo}; }|};
   [%expect
-    {| ("Line 1, characters 16-19:\n1 | { inherit (x) ${foo}; }\n                    ^^^\nError: [parser] unexpected token\n") |}];
+    {|
+    error: syntax error, unexpected 'foo'
+        ┌─ «string»:1:17
+      1 │  { inherit (x) ${foo}; }
+        │                  ^^^
+    (Nox.Diagnostic.Error "1:17: syntax error, unexpected 'foo'")
+    |}];
   test_fails {|{ inherit "${"a"}"; }|};
   [%expect
-    {| ("Line 1, characters 11-13:\n1 | { inherit \"${\"a\"}\"; }\n               ^^\nError: [parser] unexpected token\n") |}];
+    {|
+    error: syntax error, unexpected '${'
+        ┌─ «string»:1:12
+      1 │  { inherit "${"a"}"; }
+        │             ^^
+    (Nox.Diagnostic.Error "1:12: syntax error, unexpected '${'")
+    |}];
   test_fails {|let ${"a" + ""} = 1; in a|};
   [%expect
-    {| ("Line 1, characters 10-11:\n1 | let ${\"a\" + \"\"} = 1; in a\n              ^\nError: [parser] unexpected token\n") |}];
+    {|
+    error: syntax error, unexpected '+'
+        ┌─ «string»:1:11
+      1 │  let ${"a" + ""} = 1; in a
+        │            ^
+    (Nox.Diagnostic.Error "1:11: syntax error, unexpected '+'")
+    |}];
   test_fails {|let "${"a"}" = 1; in a|};
   [%expect
-    {| ("Line 1, characters 5-7:\n1 | let \"${\"a\"}\" = 1; in a\n         ^^\nError: [parser] unexpected token\n") |}];
+    {|
+    error: syntax error, unexpected '${'
+        ┌─ «string»:1:6
+      1 │  let "${"a"}" = 1; in a
+        │       ^^
+    (Nox.Diagnostic.Error "1:6: syntax error, unexpected '${'")
+    |}];
   test_fails {|let
   b = 1;
   ${"${"a"}"} = 1;
 in a|};
   [%expect
-    {| ("Line 3, characters 5-7:\n3 |   ${\"${\"a\"}\"} = 1;\n         ^^\nError: [parser] unexpected token\n") |}]
+    {|
+    error: syntax error, unexpected '${'
+        ┌─ «string»:3:6
+      3 │    ${"${"a"}"} = 1;
+        │       ^^
+    (Nox.Diagnostic.Error "3:6: syntax error, unexpected '${'")
+    |}]
 ;;
 
 let%expect_test "attr select" =
@@ -690,7 +754,14 @@ let%expect_test "paths" =
           ((desc (Path_lit (parts ((Lit /b))))))))))
     |}];
   test_fails "./foo/";
-  [%expect {| ("Line 1, characters 6-6:\nError: path has a trailing slash\n") |}]
+  [%expect
+    {|
+    error: path has a trailing slash
+        ┌─ «string»:1:7
+      1 │  ./foo/
+        │        ^
+    (Nox.Diagnostic.Error "1:7: path has a trailing slash")
+    |}]
 ;;
 
 let%expect_test "path interpolation" =
@@ -1055,16 +1126,36 @@ let%expect_test "formals" =
 ;;
 
 let%expect_test "NUL in strings" =
-  let test_raises expr = require_does_raise (fun () -> Nox.Parser.parse_string expr) in
-  test_raises "\"foo\000bar\"";
+  test_fails "\"foo\000bar\"";
   [%expect
-    {| ("Line 1, characters 4-5:\n1 | \"foo\000bar\"\n        ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
-  test_raises "\"foo\\\000bar\"";
+    {|
+    error: input string cannot be represented as Nix string because it contains null bytes
+        ┌─ «string»:1:5
+      1 │  "foo?bar"
+        │      ^
+    (Nox.Diagnostic.Error
+     "1:5: input string cannot be represented as Nix string because it contains null bytes")
+    |}];
+  test_fails "\"foo\\\000bar\"";
   [%expect
-    {| ("Line 1, characters 4-6:\n1 | \"foo\\\000bar\"\n        ^^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
-  test_raises "\"${\"a\000\"}\"";
+    {|
+    error: input string cannot be represented as Nix string because it contains null bytes
+        ┌─ «string»:1:5
+      1 │  "foo\?bar"
+        │      ^^
+    (Nox.Diagnostic.Error
+     "1:5: input string cannot be represented as Nix string because it contains null bytes")
+    |}];
+  test_fails "\"${\"a\000\"}\"";
   [%expect
-    {| ("Line 1, characters 5-6:\n1 | \"${\"a\000\"}\"\n         ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
+    {|
+    error: input string cannot be represented as Nix string because it contains null bytes
+        ┌─ «string»:1:6
+      1 │  "${"a?"}"
+        │       ^
+    (Nox.Diagnostic.Error
+     "1:6: input string cannot be represented as Nix string because it contains null bytes")
+    |}];
   (* [\0] isn't an escape for NUL: it's just a [0] *)
   test "\"foo\\0bar\"";
   [%expect {| ((desc (String_lit (parts ((Lit foo0bar)))))) |}]
@@ -1150,18 +1241,44 @@ let%expect_test "indented strings" =
   test "'foo''";
   [%expect {| ((desc (Ident 'foo''))) |}];
   test_fails "''foo";
-  [%expect {| ("Line 1, characters 5-5:\nError: Unterminated indented string\n") |}];
+  [%expect
+    {|
+    error: unterminated indented string
+        ┌─ «string»:1:1
+      1 │  ''foo
+        │  ^^
+    (Nox.Diagnostic.Error "1:1: unterminated indented string")
+    |}];
   test_fails "''foo\000bar''";
   [%expect
-    {| ("Line 1, characters 5-6:\n1 | ''foo\000bar''\n         ^\nError: input string cannot be represented as Nix string because it contains null bytes\n") |}];
+    {|
+    error: input string cannot be represented as Nix string because it contains null bytes
+        ┌─ «string»:1:6
+      1 │  ''foo?bar''
+        │       ^
+    (Nox.Diagnostic.Error
+     "1:6: input string cannot be represented as Nix string because it contains null bytes")
+    |}];
   (* Indented strings can't be attribute names *)
   test_fails "{ ''foo'' = 1; }";
   [%expect
-    {| ("Line 1, characters 2-4:\n1 | { ''foo'' = 1; }\n      ^^\nError: [parser] unexpected token\n") |}];
+    {|
+    error: syntax error, unexpected ''''
+        ┌─ «string»:1:3
+      1 │  { ''foo'' = 1; }
+        │    ^^
+    (Nox.Diagnostic.Error "1:3: syntax error, unexpected ''''")
+    |}];
   (* Positions after a multi-line indented string *)
   test_fails "''\n  foo\n  bar\n'' ]";
   [%expect
-    {| ("Line 4, characters 3-4:\n4 | '' ]\n       ^\nError: [parser] unexpected token\n") |}]
+    {|
+    error: syntax error, unexpected ']'
+        ┌─ «string»:4:4
+      4 │  '' ]
+        │     ^
+    (Nox.Diagnostic.Error "4:4: syntax error, unexpected ']'")
+    |}]
 ;;
 
 let%expect_test "block comments" =
@@ -1186,7 +1303,13 @@ let%expect_test "block comments" =
   [%expect {| ((desc (Lit (Integer 1)))) |}];
   test_fails "/* /* foo */ */ 1";
   [%expect
-    {| ("Line 1, characters 13-14:\n1 | /* /* foo */ */ 1\n                 ^\nError: [parser] unexpected token\n") |}];
+    {|
+    error: syntax error, unexpected '*'
+        ┌─ «string»:1:14
+      1 │  /* /* foo */ */ 1
+        │               ^
+    (Nox.Diagnostic.Error "1:14: syntax error, unexpected '*'")
+    |}];
   test "/* # */ 1";
   [%expect {| ((desc (Lit (Integer 1)))) |}];
   test "# /*\n1";
@@ -1210,25 +1333,65 @@ let%expect_test "block comments" =
         (rhs ((desc (Lit (Integer 2))))))))
     |}];
   test_fails "1 /* foo";
-  [%expect {| ("Line 1, characters 8-8:\nError: Unterminated block comment\n") |}];
+  [%expect
+    {|
+    error: unterminated block comment
+        ┌─ «string»:1:3
+      1 │  1 /* foo
+        │    ^^
+    (Nox.Diagnostic.Error "1:3: unterminated block comment")
+    |}];
   test_fails "1 /*/";
-  [%expect {| ("Line 1, characters 5-5:\nError: Unterminated block comment\n") |}];
+  [%expect
+    {|
+    error: unterminated block comment
+        ┌─ «string»:1:3
+      1 │  1 /*/
+        │    ^^
+    (Nox.Diagnostic.Error "1:3: unterminated block comment")
+    |}];
   (* Positions after a multi-line comment *)
   test_fails "/*\n\n*/ ]";
   [%expect
-    {| ("Line 3, characters 3-4:\n3 | */ ]\n       ^\nError: [parser] unexpected token\n") |}]
+    {|
+    error: syntax error, unexpected ']'
+        ┌─ «string»:3:4
+      3 │  */ ]
+        │     ^
+    (Nox.Diagnostic.Error "3:4: syntax error, unexpected ']'")
+    |}]
 ;;
 
 let%expect_test "error locations" =
   test_fails "1 +\n  ]";
   [%expect
-    {| ("Line 2, characters 2-3:\n2 |   ]\n      ^\nError: [parser] unexpected token\n") |}];
+    {|
+    error: syntax error, unexpected ']'
+        ┌─ «string»:2:3
+      2 │    ]
+        │    ^
+    (Nox.Diagnostic.Error "2:3: syntax error, unexpected ']'")
+    |}];
   (* An empty location, at the end of the input *)
   test_fails "1 +";
-  [%expect {| ("Line 1, characters 3-3:\nError: [parser] unexpected token\n") |}];
+  [%expect
+    {|
+    error: syntax error, unexpected end of file
+        ┌─ «string»:1:4
+      1 │  1 +
+        │     ^
+    (Nox.Diagnostic.Error "1:4: syntax error, unexpected end of file")
+    |}];
   (* A token that spans more than one line *)
   test_fails "{ ''\n  foo'' = 1; }";
-  [%expect {| ("Lines 1-2, characters 2-0:\nError: [parser] unexpected token\n") |}]
+  [%expect
+    {|
+    error: syntax error, unexpected '''\n'
+        ┌─ «string»:1:3
+      1 │  { ''
+        │    ^^^
+    (Nox.Diagnostic.Error "1:3: syntax error, unexpected '''\\n'")
+    |}]
 ;;
 
 (* Print the location of every expression in [source], and the source text it covers,

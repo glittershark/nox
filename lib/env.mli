@@ -14,6 +14,10 @@ val merge : t -> Value.t Ident.Map.t -> t
     [with]. Never forces anything. *)
 val find_bound : t -> ident:Ident.t -> Value.t or_null
 
-val find : Parallel.t @ local -> t -> ident:Ident.t -> Value.t or_null
-val find_exn : Parallel.t @ local -> t -> ident:Ident.t -> Value.t
+(** Find a value bound by anything, including [with], forcing the attrsets of [with]s as
+    necessary. Errors, like a [with] of something other than an attrset, and an unbound
+    identifier for [find_exn], are raised at [loc], the location of the identifier. *)
+val find : Parallel.t @ local -> t -> loc:Location.t -> ident:Ident.t -> Value.t or_null
+
+val find_exn : Parallel.t @ local -> t -> loc:Location.t -> ident:Ident.t -> Value.t
 val directory : t -> File_path.Absolute.t

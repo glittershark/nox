@@ -1,7 +1,8 @@
 open! Core
 open! Import
 
-type ('arg : any) fn = Parallel.t @ local -> env:Types.env -> 'arg -> Types.value
+type ('arg : any) fn =
+  Parallel.t @ local -> env:Types.env -> loc:Location.t -> 'arg -> Types.value
 [@@deriving sexp_of]
 
 type t = Types.builtin =

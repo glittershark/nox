@@ -1,6 +1,6 @@
 (library
  (name test_nox)
- (libraries core base_quickcheck expect_test_helpers_core nox)
+ (libraries core core_unix base_quickcheck expect_test_helpers_core nox)
  (preprocess
   (pps ppx_jane ppx_quick_test))
  (inline_tests
