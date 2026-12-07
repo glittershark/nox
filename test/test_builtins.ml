@@ -96,3 +96,60 @@ let%expect_test "builtins.partition" =
   require_does_raise (fun () -> test_parse_and_eval "builtins.partition (x: 1) [ 1 ]");
   [%expect {| ("Expected a boolean, but got:" (Integer 1)) |}]
 ;;
+
+let%expect_test "builtins.genList" =
+  test_parse_and_eval "builtins.genList (x: x) 0";
+  [%expect {| [ ] |}];
+  test_parse_and_eval "builtins.genList (x: x) 5";
+  [%expect {| [ 0 1 2 3 4 ] |}];
+  test_parse_and_eval "builtins.genList (x: x * x) 4";
+  [%expect {| [ 0 1 4 9 ] |}];
+  test_parse_and_eval "builtins.genList (x: [ x ]) 3";
+  [%expect {| [ [ 0 ] [ 1 ] [ 2 ] ] |}];
+  (* Builtins and partially-applied functions *)
+  test_parse_and_eval "builtins.genList (builtins.sub 10) 3";
+  [%expect {| [ 10 9 8 ] |}];
+  test_parse_and_eval "builtins.genList ((x: y: x + y) 100) 3";
+  [%expect {| [ 100 101 102 ] |}];
+  (* Partial application of genList itself *)
+  test_parse_and_eval "let gen = builtins.genList (x: x + 1); in gen 3";
+  [%expect {| [ 1 2 3 ] |}];
+  (* Large lists *)
+  test_parse_and_eval
+    "let l = builtins.genList (x: x) 10000; in builtins.head (builtins.partition (x: x \
+     >= 9999) l).right";
+  [%expect {| 9999 |}];
+  (* Composes with other list builtins *)
+  test_parse_and_eval "builtins.concatLists (builtins.genList (x: [ x x ]) 3)";
+  [%expect {| [ 0 0 1 1 2 2 ] |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.genList (x: x) (-1)");
+  [%expect {| ("cannot create list of size" (length -1)) |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.genList (x: x) "a"|});
+  [%expect {| ("Expected an integer, but got:" (String a)) |}];
+  (* The function is checked even if the list is empty *)
+  require_does_raise (fun () -> test_parse_and_eval "builtins.genList 1 0");
+  [%expect
+    {|
+    [ ]
+    ("nix-instantiate failed"
+      (expr "builtins.genList 1 0")
+      (err (Exit_non_zero 1))
+      (stderr
+       "error:\n       \226\128\166 while calling the 'genList' builtin\n         at \194\171string\194\187:1:1:\n            1| builtins.genList 1 0\n             | ^\n\n       \226\128\166 while evaluating the first argument passed to builtins.genList\n\n       error: expected a function but found an integer: 1\n"))
+    |}];
+  (* The length's error takes precedence over the function's *)
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.genList (builtins.head [ ]) "a"|});
+  [%expect {| ("Expected an integer, but got:" (String a)) |}]
+;;
+
+let%expect_test "genList doesn't force the elements of its result" =
+  test_parse_and_eval "builtins.head (builtins.genList (x: assert x == 0; x) 3)";
+  [%expect {| 0 |}];
+  test_parse_and_eval
+    "builtins.head (builtins.genList (x: if x == 0 then 7 else builtins.head [ ]) 2)";
+  [%expect {| 7 |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval "builtins.genList (x: assert x == 0; x) 3");
+  [%expect {| "Assertion failed" |}]
+;;

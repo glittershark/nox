@@ -1276,13 +1276,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-partition.nix)
-        (err ("Identifier not bound" (ident genList))))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-path-string-interpolation.nix)
         (err (
           "File \"eval-okay-path-string-interpolation.nix\", line LINE, characters C1-C2:\n9 |   home = ~/${foo};\n             ^\nError: [lexer] unexpected character: '~\n")))

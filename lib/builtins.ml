@@ -79,6 +79,18 @@ let builtins =
          (elt |> Value.to_list_exn par |> Parallel.Sequence.of_iarray) [@nontail])
      |> Parallel.Sequence.to_iarray par
      |> Value.List)
+  ; (mk2 "genList"
+     @@ fun par ~env #(f, length) ->
+     let #(length, f) =
+       Parallel.fork_join2
+         par
+         (fun par -> Value.to_int_exn par length)
+         (fun par -> Value.recursive_force par f)
+     in
+     if length < 0 then raise_s [%message "cannot create list of size" (length : int)];
+     Iarray.init length ~f:(fun i ->
+       Value.thunk (fun par -> Eval.apply par ~env f [: Value.Integer i :]))
+     |> Value.List)
   ; (mk1 "head"
      @@ fun par ~env:_ list ->
      let list = Value.to_list_exn par list in
