@@ -61,11 +61,44 @@ module Eval = struct
     ;;
   end
 
+  module Autocall_args = struct
+    let param =
+      let%map_open.Command value_args =
+        flag
+          "arg"
+          (listed
+             (Arg_type.create (fun s ->
+                let k, v = String.lsplit2_exn s ~on:'=' in
+                let value =
+                  match (Parser.parse_string v).desc with
+                  | Lit v -> v
+                  | _ -> failwith "Parse failed: expected literal value"
+                in
+                Ident.of_string k, value)))
+          ~doc:
+            "KEY=VALUE pass an argument as a Nix value to the top-level function that \
+             the input evaluates to"
+      and string_args =
+        flag
+          "argstr"
+          (listed
+             (Arg_type.create (fun s ->
+                let k, v = String.lsplit2_exn s ~on:'=' in
+                Ident.of_string k, Value.String v)))
+          ~doc:
+            "KEY=VALUE pass an argument as a string to the top-level function that the \
+             input evaluates to"
+      in
+      Ident.Map.of_alist_exn (value_args @ string_args)
+    ;;
+  end
+
   let command =
     Command.async
       ~summary:"Evaluate and print the result of a nix expression"
       (let%map_open.Command () = return ()
-       and input = Input.param in
+       and input = Input.param
+       and autocall_args = Autocall_args.param in
        fun () ->
          let%bind input = Input.load input
          and directory = Input.directory input in
@@ -77,7 +110,11 @@ module Eval = struct
              Error exn
            | expr ->
              Concurrent.spawn_join conc () ~f:(fun _ par _ : (unit, exn) result ->
-               let res = eval par ~env expr |> Value.recursive_force par in
+               let res =
+                 eval par ~env expr
+                 |> Eval.maybe_autocall par ~args:autocall_args
+                 |> Value.recursive_force par
+               in
                Core.print_endline (Value.to_string par res);
                Ok ()))
          >>= function

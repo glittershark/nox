@@ -406,3 +406,26 @@ and delay par ~env (expr : Ast.expr) =
      | Null -> thunk ~env expr)
   | _ -> thunk ~env expr
 ;;
+
+let maybe_autocall par value ~args =
+  match Value.recursive_force par value with
+  | Lambda ({ args = lambda_args; body = _; env = _ } as lambda) as func_v
+    when Iarray.length lambda_args >= 1 ->
+    let arg1 = Iarray.unsafe_get lambda_args 0 in
+    (match arg1 with
+     | Formals formals ->
+       let autocall_args =
+         Map.filter_keys args ~f:(fun arg_name ->
+           Iarray.exists formals.formals ~f:(fun { name; default = _ } ->
+             Ident.equal arg_name name))
+       in
+       apply_lambda
+         par
+         ~env:(Env.create ~directory:File_path.Absolute.root)
+         func_v
+         lambda
+         [: Attrs { attrs = autocall_args } :]
+         ~first_arg:0
+     | _ -> value)
+  | _ -> value
+;;

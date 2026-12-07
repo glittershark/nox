@@ -9,6 +9,11 @@ let test ?cr expr =
 
 let test_fails expr = require_does_raise (fun () -> Nox.Parser.parse_string expr)
 
+let%expect_test "ints" =
+  test "4";
+  [%expect {| ((desc (Lit (Integer 4)))) |}]
+;;
+
 let%expect_test "floats" =
   test "1.234";
   [%expect {| ((desc (Lit (Float 1.234)))) |}];
