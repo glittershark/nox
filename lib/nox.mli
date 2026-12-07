@@ -3,6 +3,7 @@
 open! Core
 open! Async
 module Ast = Ast
+module Location = Location
 module Ident = Ident
 module Value = Value
 module Parser = Parser

@@ -1,6 +1,10 @@
 open! Core
 
-type expr = Types.expr = { desc : expr_desc } [@@deriving sexp_of]
+type expr = Types.expr =
+  { desc : expr_desc
+  ; loc : Location.t [@sexp_drop_if Fn.const true]
+  }
+[@@deriving sexp_of]
 
 and expr_desc = Types.expr_desc =
   | Lit of Types.value
@@ -122,7 +126,7 @@ let[@inline] rec uncurry_lambda (expr : expr) : expr =
   | Lam { args; body } ->
     (match (uncurry_lambda body).desc with
      | Lam { args = body_args; body } ->
-       { desc = Lam { args = Iarray.concat [: args; body_args :]; body } }
+       { expr with desc = Lam { args = Iarray.concat [: args; body_args :]; body } }
      | _ -> expr)
   | _ -> expr
 ;;

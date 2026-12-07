@@ -25,7 +25,7 @@ let partially_apply ~env func_v ~arity args_vs ~first_arg : Value.t =
     ; body =
         { desc =
             Apply
-              { func = { desc = Lit func_v }
+              { func = { desc = Lit func_v; loc = Location.none }
               ; args =
                   Iarray.init arity ~f:(fun i : Ast.expr ->
                     { desc =
@@ -33,8 +33,10 @@ let partially_apply ~env func_v ~arity args_vs ~first_arg : Value.t =
                          then (* TODO: unsafe *)
                            Lit (Iarray.get args_vs (first_arg + i))
                          else Ident (Iarray.get extra_args (i - nargs_in_apply)))
+                    ; loc = Location.none
                     })
               }
+        ; loc = Location.none
         }
     ; env
     }
@@ -330,7 +332,7 @@ and eval_attrset par ~env ~recursive bindings =
               Iarray.fold attrs ~init:res ~f:(fun res attr ->
                 let ident = eval_attr par ~env attr in
                 (* Not [Env.find_exn], which would force any [with] *)
-                let data = delay par ~env { desc = Ident ident } in
+                let data = delay par ~env { desc = Ident ident; loc = Location.none } in
                 match Map.add res ~key:ident ~data with
                 | `Ok m -> m
                 | `Duplicate -> already_defined ident)

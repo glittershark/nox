@@ -969,3 +969,149 @@ let%expect_test "error locations" =
   test_fails "{ ''\n  foo'' = 1; }";
   [%expect {| ("Lines 1-2, characters 2-0:\nError: [parser] unexpected token\n") |}]
 ;;
+
+(* Print the location of every expression in [source], and the source text it covers,
+   indented by depth *)
+let test_locations ?file source =
+  let open Nox.Ast in
+  let rec go depth (e : expr) =
+    let text =
+      String.sub
+        source
+        ~pos:e.loc.start.pos_cnum
+        ~len:(e.loc.end_.pos_cnum - e.loc.start.pos_cnum)
+    in
+    printf "%s%s %S\n" (String.make (2 * depth) ' ') (Nox.Location.to_string e.loc) text;
+    let go = go (depth + 1) in
+    let go_parts =
+      Iarray.iter ~f:(function
+        | (Lit _ : string_part) -> ()
+        | Interp e -> go e)
+    in
+    let go_attr_path =
+      Iarray.iter ~f:(function
+        | Ident_attr _ -> ()
+        | String_attr parts -> go_parts parts)
+    in
+    let go_bindings =
+      Iarray.iter ~f:(function
+        | (Plain (path, e) : binding) ->
+          go_attr_path path;
+          go e
+        | Inherit attrs -> go_attr_path attrs
+        | Inherit_from { from; attrs } ->
+          go from;
+          go_attr_path attrs)
+    in
+    match e.desc with
+    | Lit _ | Ident _ -> ()
+    | String_lit { parts } | Path_lit { parts } -> go_parts parts
+    | Bin_op { lhs; op = _; rhs } ->
+      go lhs;
+      go rhs
+    | Has_attr { scrutinee; attr_path } ->
+      go scrutinee;
+      go_attr_path attr_path
+    | Not e | Negate e -> go e
+    | If { cond; then_; else_ } ->
+      go cond;
+      go then_;
+      go else_
+    | Apply { func; args } ->
+      go func;
+      Iarray.iter args ~f:go
+    | Let { bindings; body } ->
+      go_bindings bindings;
+      go body
+    | Lam { args; body } ->
+      Iarray.iter args ~f:(function
+        | (Plain _ : argument) -> ()
+        | Formals { formals; _ } ->
+          Iarray.iter formals ~f:(fun { name = _; default } -> Or_null.iter default ~f:go));
+      go body
+    | List es -> Iarray.iter es ~f:go
+    | Attrset { attrs; recursive = _ } -> go_bindings attrs
+    | Select { source; path; default } ->
+      go source;
+      go_attr_path path;
+      Or_null.iter default ~f:go
+    | With { attrs; body } | Assert { cond = attrs; body } ->
+      go attrs;
+      go body
+  in
+  go 0 (Nox.Parser.parse_string ?file source)
+;;
+
+let%expect_test "locations" =
+  test_locations "1 + 2 * foo";
+  [%expect
+    {|
+    1:0-1:11 "1 + 2 * foo"
+      1:0-1:1 "1"
+      1:4-1:11 "2 * foo"
+        1:4-1:5 "2"
+        1:8-1:11 "foo"
+    |}];
+  test_locations "f (x.y or 3) [ (!a) ] { b = -c; inherit (d) e; }";
+  [%expect
+    {|
+    1:0-1:48 "f (x.y or 3) [ (!a) ] { b = -c; inherit (d) e; }"
+      1:0-1:1 "f"
+      1:3-1:11 "x.y or 3"
+        1:3-1:4 "x"
+        1:10-1:11 "3"
+      1:13-1:21 "[ (!a) ]"
+        1:16-1:18 "!a"
+          1:17-1:18 "a"
+      1:22-1:48 "{ b = -c; inherit (d) e; }"
+        1:28-1:30 "-c"
+          1:29-1:30 "c"
+        1:41-1:42 "d"
+    |}];
+  test_locations "let\n  x = if a then b else c;\nin\n  x ? \"${y}\"";
+  [%expect
+    {|
+    1:0-4:12 "let\n  x = if a then b else c;\nin\n  x ? \"${y}\""
+      2:6-2:24 "if a then b else c"
+        2:9-2:10 "a"
+        2:16-2:17 "b"
+        2:23-2:24 "c"
+      4:2-4:12 "x ? \"${y}\""
+        4:2-4:3 "x"
+        4:9-4:10 "y"
+    |}];
+  test_locations "{ a ? 1 }: b: assert a; with b; ''\n  ${a}\n''";
+  [%expect
+    {|
+    1:0-3:2 "{ a ? 1 }: b: assert a; with b; ''\n  ${a}\n''"
+      1:6-1:7 "1"
+      1:14-3:2 "assert a; with b; ''\n  ${a}\n''"
+        1:21-1:22 "a"
+        1:24-3:2 "with b; ''\n  ${a}\n''"
+          1:29-1:30 "b"
+          1:32-3:2 "''\n  ${a}\n''"
+            2:4-2:5 "a"
+    |}];
+  test_locations "<nixpkgs> ./foo/${bar}";
+  [%expect
+    {|
+    1:0-1:22 "<nixpkgs> ./foo/${bar}"
+      1:0-1:9 "<nixpkgs>"
+        1:0-1:9 "<nixpkgs>"
+        1:0-1:9 "<nixpkgs>"
+        1:0-1:9 "<nixpkgs>"
+      1:10-1:22 "./foo/${bar}"
+        1:18-1:21 "bar"
+    |}]
+;;
+
+let%expect_test "locations in a file" =
+  test_locations ~file:(File_path.Absolute.of_string "/foo/bar.nix") "x: x + 1";
+  [%expect
+    {|
+    /foo/bar.nix:1:0-1:8 "x: x + 1"
+      /foo/bar.nix:1:3-1:8 "x + 1"
+        /foo/bar.nix:1:3-1:4 "x"
+        /foo/bar.nix:1:7-1:8 "1"
+    |}]
+;;

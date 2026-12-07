@@ -34,7 +34,7 @@ let nix_eval expr =
 ;;
 
 let test_eval ?(force = true) ?(print = true) ?compare_against_nix expr =
-  let res = Nox.eval ~env par { desc = expr } in
+  let res = Nox.eval ~env par { desc = expr; loc = Nox.Location.none } in
   let res = if force then Nox.Value.deep_force par res else res in
   let res_string = Nox.Value.to_string par res in
   if print then print_endline res_string else print_s [%sexp (res : Nox.Value.t)];
@@ -530,7 +530,7 @@ module%test Lang_tests = struct
         let result =
           lazy
             (Or_error.try_with (fun () ->
-               path
+               File_path.Absolute.of_string (cwd ^/ path)
                |> Nox.Parser.parse_file
                |> Nox.eval ~env par
                |> Nox.Value.deep_force par))

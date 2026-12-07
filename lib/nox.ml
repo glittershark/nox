@@ -2,6 +2,7 @@ open! Core
 open! Await
 open! Async
 module Ast = Ast
+module Location = Location
 module Ident = Ident
 module Value = Value
 module Parser = Parser
@@ -48,15 +49,18 @@ module Eval = struct
         ]
     ;;
 
+    (* Returns the file that the source was read from, if any, and the source *)
     let load = function
-      | Expr expr -> return expr
+      | Expr expr -> return (Null, expr)
       | Path path ->
         let%bind path =
           if%map Filesystem_async.is_directory_exn path
           then File_path.append_part path (File_path.Part.of_string "default.nix")
           else path
         in
-        Filesystem_async.read_file path
+        let%map source = Filesystem_async.read_file path
+        and path = Filesystem_async.realpath_relative_to_cwd path in
+        This path, source
     ;;
 
     let directory = function
@@ -108,11 +112,11 @@ module Eval = struct
        and input = Input.param
        and autocall_args = Autocall_args.param in
        fun () ->
-         let%bind input = Input.load input
+         let%bind file, input = Input.load input
          and directory = Input.directory input in
          let env = Env.create ~directory |> Env.with_builtins in
          with_parallel ~f:(fun conc ->
-           match Parser.parse_string input with
+           match Parser.parse_string ?file:(Or_null.to_option file) input with
            | exception exn ->
              Core.print_endline (Stdlib.Printexc.to_string exn);
              Error exn

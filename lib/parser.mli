@@ -8,7 +8,8 @@ open! Core
     where it is in the input, and is what's printed for the exception. *)
 exception Error of string
 
-val parse_string : string -> Ast.expr
+(** [file], if given, is where the source came from, for locations and errors *)
+val parse_string : ?file:File_path.Absolute.t -> string -> Ast.expr
 
 (** Parse the contents of the file at the given path *)
-val parse_file : string -> Ast.expr
+val parse_file : File_path.Absolute.t -> Ast.expr

@@ -30,6 +30,9 @@
 %{
 open! Core
 
+let expr loc (desc : Types.expr_desc) : Types.expr =
+  { desc; loc = Location.of_positions loc }
+
 let merge_parts (parts : Types.string_part list) =
   let rec merge (acc : Types.string_part list) (parts : Types.string_part list) =
     match acc, parts with
@@ -145,111 +148,111 @@ expr: e=expr_function { e } ;
 
 expr_function:
   | a=ident COLN body=expr_function
-    { { desc = Lam { args = [: Plain a :]; body } } |> Ast.uncurry_lambda }
+    { expr $loc (Lam { args = [: Plain a :]; body }) |> Ast.uncurry_lambda }
   | f=formal_set COLN body=expr_function
-    { { desc = Lam { args = [: Formals f :]; body } } |> Ast.uncurry_lambda }
+    { expr $loc (Lam { args = [: Formals f :]; body }) |> Ast.uncurry_lambda }
   | as_=ident AT f=formal_set COLN body=expr_function
-    { { desc = Lam { args = [: Formals { f with as_ = This as_} :]; body } }
+    { expr $loc (Lam { args = [: Formals { f with as_ = This as_} :]; body })
       |> Ast.uncurry_lambda
     }
   | f=formal_set AT as_=ident COLN body=expr_function
-    { { desc = Lam { args = [: Formals { f with as_ = This as_} :]; body } }
+    { expr $loc (Lam { args = [: Formals { f with as_ = This as_} :]; body })
       |> Ast.uncurry_lambda
     }
   | ASSERT cond=expr SEMI body=expr_function
-    { { desc = Assert { cond; body } } }
+    { expr $loc (Assert { cond; body }) }
   | WITH attrs=expr SEMI body=expr_function
-    { { desc = With { attrs; body } } }
+    { expr $loc (With { attrs; body }) }
   | LET bindings=binding+ IN body=expr_function
-    { { desc = Let { bindings = Iarray.of_list bindings; body } } }
+    { expr $loc (Let { bindings = Iarray.of_list bindings; body }) }
   | e=expr_if { e }
   ;
 
 expr_if:
   | IF cond = expr THEN then_ = expr ELSE else_ = expr
-    { { desc = If { cond; then_; else_ } } }
+    { expr $loc (If { cond; then_; else_ }) }
   | e=expr_op { e }
   ;
 
 expr_op:
-  | BANG rhs=expr_op %prec NOT { { Ast.desc = Not rhs } }
-  | MINUS rhs=expr_op %prec NEGATE { { Ast.desc = Negate rhs } }
+  | BANG rhs=expr_op %prec NOT { expr $loc (Not rhs) }
+  | MINUS rhs=expr_op %prec NEGATE { expr $loc (Negate rhs) }
   | lhs=expr_op EQEQ rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Eq; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Eq; rhs }) }
   | lhs=expr_op NEQ rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Neq; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Neq; rhs }) }
   | lhs=expr_op LE rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Less; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Less; rhs }) }
   | lhs=expr_op GT rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Greater; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Greater; rhs }) }
   | lhs=expr_op LEQ rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Less_equal; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Less_equal; rhs }) }
   | lhs=expr_op GEQ rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Greater_equal; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Greater_equal; rhs }) }
   | lhs=expr_op ANDAND rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = And; rhs } } }
+    { expr $loc (Bin_op { lhs; op = And; rhs }) }
   | lhs=expr_op OROR rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Or; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Or; rhs }) }
   | lhs=expr_op IMPL rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Imply; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Imply; rhs }) }
   | lhs=expr_op UPDATE rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Update; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Update; rhs }) }
   | scrutinee=expr_op QUESTION ap=attr_path
-    { { Ast.desc = Has_attr { scrutinee; attr_path = ap } } }
+    { expr $loc (Has_attr { scrutinee; attr_path = ap }) }
   | lhs=expr_op PLUS rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Plus; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Plus; rhs }) }
   | lhs=expr_op MINUS rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Minus; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Minus; rhs }) }
   | lhs=expr_op MUL rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Mul; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Mul; rhs }) }
   | lhs=expr_op DIV rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Div; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Div; rhs }) }
   | lhs=expr_op CONCAT rhs=expr_op
-    { { Ast.desc = Bin_op { lhs; op = Concat; rhs } } }
+    { expr $loc (Bin_op { lhs; op = Concat; rhs }) }
   | e=expr_app { e }
   ;
 
 expr_app:
   | func=expr_select args=expr_select+
-    { { Ast.desc = Apply { func; args = Iarray.of_list args } } }
+    { expr $loc (Apply { func; args = Iarray.of_list args }) }
   | e=expr_select { e }
 
 expr_select:
   | source=expr_simple DOT path=attr_path
-    { { Ast.desc = Select { source; path; default = Null } } }
+    { expr $loc (Select { source; path; default = Null }) }
   | source=expr_simple DOT path=attr_path OR default=expr_select
-    { { Ast.desc = Select { source; path; default = This default } } }
+    { expr $loc (Select { source; path; default = This default }) }
   | e=expr_simple { e }
 
 expr_simple:
-  | i=ident { { Ast.desc = Ident i } }
-  | l=literal { { Ast.desc = Lit l } }
-  | parts=string_lit { { Ast.desc = String_lit { parts = Iarray.of_list parts } } }
+  | i=ident { expr $loc (Ident i) }
+  | l=literal { expr $loc (Lit l) }
+  | parts=string_lit { expr $loc (String_lit { parts = Iarray.of_list parts }) }
   | IND_STRING_START parts=ind_string_part* IND_STRING_END
-    { { Ast.desc = String_lit { parts = Iarray.of_list (strip_indentation parts) } } }
+    { expr $loc (String_lit { parts = Iarray.of_list (strip_indentation parts) }) }
   | p=PATH parts=string_part* PATH_END
-    { { Ast.desc =
-          Path_lit { parts = Iarray.of_list (merge_parts (Lit p :: parts)) } } }
-  (* As in nix, <foo/bar> desugars to [__findFile __nixPath "foo/bar"] *)
+    { expr $loc (Path_lit { parts = Iarray.of_list (merge_parts (Lit p :: parts)) }) }
+  (* As in nix, <foo/bar> desugars to [__findFile __nixPath "foo/bar"]. Every node of
+     the desugaring gets the location of the search path. *)
   | p=SEARCH_PATH
-    { { Ast.desc =
-          Apply
-            { func = { desc = Ident (Ident.of_string "__findFile") }
-            ; args =
-                Iarray.of_list
-                  [ { Ast.desc = Ident (Ident.of_string "__nixPath") }
-                  ; { desc = Lit (String p) }
-                  ]
-            } } }
+    { expr $loc
+        (Apply
+           { func = expr $loc (Ident (Ident.of_string "__findFile"))
+           ; args =
+               Iarray.of_list
+                 [ expr $loc (Ident (Ident.of_string "__nixPath"))
+                 ; expr $loc (Lit (String p))
+                 ]
+           }) }
   | LPAR e=expr RPAR { e }
   | LCURLY bindings=binding+ RCURLY
-    { { Ast.desc = Attrset { attrs = (Iarray.of_list bindings); recursive = false } } }
+    { expr $loc (Attrset { attrs = (Iarray.of_list bindings); recursive = false }) }
   | LCURLY RCURLY
-    { { Ast.desc = Attrset { attrs = [: :]; recursive = false } } }
+    { expr $loc (Attrset { attrs = [: :]; recursive = false }) }
   | REC LCURLY bindings=binding* RCURLY
-    { { Ast.desc = Attrset { attrs = (Iarray.of_list bindings); recursive = true } } }
+    { expr $loc (Attrset { attrs = (Iarray.of_list bindings); recursive = true }) }
   | LSQUARE exprs=expr_select* RSQUARE
-    { { Ast.desc = List (Iarray.of_list exprs) } }
+    { expr $loc (List (Iarray.of_list exprs)) }
   ;
 
 attr:

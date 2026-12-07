@@ -23,12 +23,13 @@ module Arith = struct
   [@@deriving sexp_of, quickcheck]
 
   let rec to_expr (t : t) : Nox.Ast.expr =
+    let loc = Nox.Location.none in
     match t with
-    | Int i -> { desc = Lit (Integer i) }
+    | Int i -> { desc = Lit (Integer i); loc }
     | Add (lhs, rhs) ->
-      { desc = Bin_op { lhs = to_expr lhs; op = Plus; rhs = to_expr rhs } }
+      { desc = Bin_op { lhs = to_expr lhs; op = Plus; rhs = to_expr rhs }; loc }
     | Sub (lhs, rhs) ->
-      { desc = Bin_op { lhs = to_expr lhs; op = Minus; rhs = to_expr rhs } }
+      { desc = Bin_op { lhs = to_expr lhs; op = Minus; rhs = to_expr rhs }; loc }
   ;;
 
   let rec eval = function
@@ -55,13 +56,14 @@ module Term = struct
   [@@deriving sexp_of]
 
   let rec to_expr (t : t) : Nox.Ast.expr =
+    let loc = Nox.Location.none in
     match t with
-    | Int i -> { desc = Lit (Integer i) }
-    | Var name -> { desc = Ident (Nox.Ident.of_string name) }
+    | Int i -> { desc = Lit (Integer i); loc }
+    | Var name -> { desc = Ident (Nox.Ident.of_string name); loc }
     | Add (lhs, rhs) ->
-      { desc = Bin_op { lhs = to_expr lhs; op = Plus; rhs = to_expr rhs } }
+      { desc = Bin_op { lhs = to_expr lhs; op = Plus; rhs = to_expr rhs }; loc }
     | Sub (lhs, rhs) ->
-      { desc = Bin_op { lhs = to_expr lhs; op = Minus; rhs = to_expr rhs } }
+      { desc = Bin_op { lhs = to_expr lhs; op = Minus; rhs = to_expr rhs }; loc }
     | Let (name, bound, body) ->
       { desc =
           Let
@@ -71,6 +73,7 @@ module Term = struct
                 :]
             ; body = to_expr body
             }
+      ; loc
       }
   ;;
 

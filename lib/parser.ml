@@ -50,8 +50,12 @@ let format_error ~file ~source ~(start : Lexing.position) ~(end_ : Lexing.positi
   [%string "%{location}\n%{snippet}Error: %{msg}\n"]
 ;;
 
-let parse ?(file = "") source =
+let parse_string ?file source =
   let lexbuf = Lexing.from_string source in
+  (* So that the locations in the AST carry the file name. [Location.of_positions] relies
+     on it coming from [File_path.Absolute.to_string]. *)
+  let file = Option.value_map file ~default:"" ~f:File_path.Absolute.to_string in
+  Lexing.set_filename lexbuf file;
   (* All of the lexer's state is in [lexbuf] and [state], which belong to this parse *)
   let state = Lexer.State.create () in
   let error msg =
@@ -69,5 +73,6 @@ let parse ?(file = "") source =
   | Menhir_parser_portable.Error -> error "[parser] unexpected token"
 ;;
 
-let parse_string source = parse source
-let parse_file file = parse ~file (In_channel.read_all file)
+let parse_file file =
+  parse_string ~file (In_channel.read_all (File_path.Absolute.to_string file))
+;;

@@ -17,7 +17,7 @@ let do_import par path =
     then File_path.Absolute.append_part path (File_path.Part.of_string "default.nix")
     else path
   in
-  Parser.parse_file (File_path.Absolute.to_string path) |> Eval.eval par ~env
+  Parser.parse_file path |> Eval.eval par ~env
 ;;
 
 let import par path =

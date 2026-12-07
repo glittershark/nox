@@ -2,7 +2,11 @@
 
 open! Core
 
-type expr = Types.expr = { desc : expr_desc } [@@deriving sexp_of]
+type expr = Types.expr =
+  { desc : expr_desc
+  ; loc : Location.t
+  }
+[@@deriving sexp_of]
 
 and expr_desc = Types.expr_desc =
   | Lit of Types.value

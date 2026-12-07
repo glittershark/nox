@@ -49,7 +49,10 @@ and env =
   }
 
 (* Ast *)
-and expr = { desc : expr_desc }
+and expr =
+  { desc : expr_desc
+  ; loc : Location.t
+  }
 
 and expr_desc =
   | Lit of value
