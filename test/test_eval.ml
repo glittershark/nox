@@ -712,6 +712,79 @@ let%expect_test "dynamic attrs in recursive scope" =
   [%expect {| ("Identifier not bound" (ident y)) |}]
 ;;
 
+let%expect_test "dynamic attrs already defined" =
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "a"; in { a = 1; ${k} = 2; } |});
+  [%expect {| ("Dynamic attribute already defined" a) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "a"; in { ${k} = 2; a = 1; } |});
+  [%expect {| ("Dynamic attribute already defined" a) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "a"; in { ${k} = 1; ${k} = 2; } |});
+  [%expect {| ("Dynamic attribute already defined" a) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "a"; in { a.b = 1; ${k}.c = 2; } |});
+  [%expect {| ("Dynamic attribute already defined" a) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "a"; in { ${k}.b = 1; ${k}.c = 2; } |});
+  [%expect {| ("Dynamic attribute already defined" a) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "a"; in { a = { b = 1; }; ${k}.c = 2; } |});
+  [%expect {| ("Dynamic attribute already defined" a) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "a"; in rec { a = 1; ${k} = 2; } |});
+  [%expect {| ("Dynamic attribute already defined" a) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "k"; in { inherit k; ${k} = 1; } |});
+  [%expect {| ("Dynamic attribute already defined" k) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "a"; in let a = 1; b.${k} = 2; b.a = 3; in b |});
+  [%expect {| ("Dynamic attribute already defined" a) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "b"; in { a.${k} = 1; a.b = 2; } |});
+  [%expect {| ("Dynamic attribute already defined" b) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "b"; in { a.${k}.c = 1; a.${k}.d = 2; } |});
+  [%expect {| ("Dynamic attribute already defined" b) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let k = "a"; in { a = 1; ${k} = 2; }.a |});
+  [%expect {| ("Dynamic attribute already defined" a) |}];
+  (* No collision, or (in the first) one in a nested attrset that isn't evaluated *)
+  test_parse_and_eval {| let k = "b"; in { a.b = 1; a.${k} = 2; c = 3; }.c |};
+  test_parse_and_eval {| let k = "a"; in { inherit k; ${k} = 1; } |};
+  test_parse_and_eval {| let k = "a"; in { a.b = 1; a = { c = 2; }; } |};
+  test_parse_and_eval
+    {| let k = "c"; in { a = 1; ${null} = 2; b.${k} = 4; b.${null} = 5; } |};
+  test_parse_and_eval {| rec { x = "y"; a.${x}.b = 1; a.${x + "z"}.c = 2; a.q = x; } |};
+  [%expect
+    {|
+    3
+    { a = 1; k = "a"; }
+    { a = { b = 1; c = 2; }; }
+    { a = 1; b = { c = 4; }; }
+    { a = { q = "y"; y = { b = 1; }; yz = { c = 2; }; }; x = "y"; }
+    |}]
+;;
+
+let%expect_test "inherit scope" =
+  (* [inherit x] looks [x] up outside a recursive attrset, while [inherit (e) x] evaluates
+     [e] inside it *)
+  test_parse_and_eval {| let x = 1; in rec { inherit x; y = x; } |};
+  test_parse_and_eval {| let x = 1; in with { x = 2; }; let inherit x; in x |};
+  test_parse_and_eval {| let a = { x = 1; }; in rec { a = { x = 2; }; inherit (a) x; } |};
+  test_parse_and_eval {| rec { inherit (a) x; a = { x = 3; }; } |};
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let x = 1; in { inherit x; x = 2; } |});
+  [%expect
+    {|
+    { x = 1; y = 1; }
+    1
+    { a = { x = 2; }; x = 2; }
+    { a = { x = 3; }; x = 3; }
+    ("Attribute already defined" x)
+    |}]
+;;
+
 let%expect_test "static dynamic attrs in inherit and let" =
   test_parse_and_eval {| let ${"a"} = 1; in a |};
   [%expect {| 1 |}];

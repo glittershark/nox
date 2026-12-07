@@ -309,42 +309,95 @@ and eval_attrset par ~env ~recursive bindings =
   let already_defined key =
     raise_s [%message "Attribute already defined" ~_:(key : Ident.t)]
   in
-  (* Assign [expr] to the attribute [key] of [m], or to the path [rest] under it. As in
-     nix, where [a.b = e] means [a = { b = e; }], nested attrsets are lazy, and the names
-     in [rest] are evaluated in [binding_env]. *)
-  let rec assign par m ~key (rest : Ast.attr list) expr =
-    match rest with
-    | [] -> Map.set m ~key ~data:(delay_binding par expr)
-    | attr :: rest ->
-      let prev = Map.find m key in
-      Map.set
-        m
-        ~key
-        ~data:
-          (Value.thunk (fun par ->
-             let next =
-               match Option.map ~f:(Value.recursive_force par) prev with
-               | None -> Ident.Map.empty
-               | Some (Value.Attrs { attrs }) -> attrs
-               | _ -> already_defined key
-             in
-             match eval_binding_name par ~env:(Portable_lazy.force binding_env) attr with
-             | Null -> Value.Attrs { attrs = next }
-             | This key -> Value.Attrs { attrs = assign par next ~key rest expr }))
+  let dynamic_already_defined key =
+    raise_s [%message "Dynamic attribute already defined" ~_:(key : Ident.t)]
+  in
+  (* Add the bindings [path = expr] in [entries] with static names to [m]. Bindings with
+     the same name are grouped, so [a.b = 1; a.c = 2;] defines one [a], like nix's parser
+     does. As in nix, where [a.b = e] means [a = { b = e; }], nested attrsets are lazy,
+     with any dynamic names in them evaluated in [binding_env]. *)
+  let rec add_static par m (entries : (Ast.attr list * Ast.expr) list) =
+    let groups =
+      List.filter_map entries ~f:(fun (path, expr) ->
+        match path with
+        | [] -> None
+        | attr :: rest ->
+          (match static_attr_name attr with
+           | Null -> None
+           | This key -> Some (key, (rest, expr))))
+      |> Ident.Map.of_alist_multi
+    in
+    Map.fold groups ~init:m ~f:(fun ~key ~data:group m ->
+      let value =
+        List.fold group ~init:None ~f:(fun value (rest, expr) ->
+          match rest with
+          | [] -> Some (delay_binding par expr)
+          | _ :: _ -> value)
+      in
+      let nested = List.filter group ~f:(fun (rest, _) -> not (List.is_empty rest)) in
+      let data =
+        match value, nested with
+        | Some value, [] -> value
+        | _ ->
+          Value.thunk (fun par ->
+            let init =
+              match Option.map ~f:(Value.recursive_force par) value with
+              | None -> Ident.Map.empty
+              | Some (Value.Attrs { attrs }) -> attrs
+              | _ -> already_defined key
+            in
+            Value.Attrs { attrs = nested_attrs par ~init nested })
+      in
+      Map.set m ~key ~data)
+    [@nontail]
+  (* Add the bindings in [entries] with dynamic names to [m], evaluating their names in
+     [name_env]. Like nix, these are never merged with other bindings. *)
+  and add_dynamic par ~name_env m (entries : (Ast.attr list * Ast.expr) list) =
+    List.fold entries ~init:m ~f:(fun m (path, expr) ->
+      match path with
+      | [] -> m
+      | attr :: rest ->
+        (match static_attr_name attr with
+         | This _ -> m
+         | Null ->
+           (match eval_binding_name par ~env:name_env attr with
+            | Null -> m
+            | This key ->
+              let data =
+                match rest with
+                | [] -> delay_binding par expr
+                | rest ->
+                  Value.thunk (fun par ->
+                    Value.Attrs
+                      { attrs = nested_attrs par ~init:Ident.Map.empty [ rest, expr ] })
+              in
+              (match Map.add m ~key ~data with
+               | `Ok m -> m
+               | `Duplicate -> dynamic_already_defined key))))
+    [@nontail]
+  (* The attrs of a nested attrset, which nix evaluates like a non-recursive attrset in
+     [binding_env]: static names first, then dynamic ones *)
+  and nested_attrs par ~init entries =
+    let m = add_static par init entries in
+    add_dynamic par ~name_env:(Portable_lazy.force binding_env) m entries
+  in
+  let entries =
+    Iarray.fold_right bindings ~init:[] ~f:(fun binding entries ->
+      match binding with
+      | Plain (attrpath, expr) -> (Iarray.to_list attrpath, expr) :: entries
+      | Inherit _ | Inherit_from _ -> entries)
   in
   (* Static names first, so that they're in scope when evaluating dynamic names *)
   let static_attrs =
     (* TODO: parallel fold with recursive merge *)
     Iarray.fold
       bindings
-      ~init:(Ident.Map.empty : Value.t Ident.Map.t)
+      ~init:(add_static par Ident.Map.empty entries)
       ~f:(fun res binding ->
         match binding with
-        | Plain (attrpath, expr) ->
-          (match static_attr_name (Iarray.get attrpath 0) with
-           | This key -> assign par res ~key (List.tl_exn (Iarray.to_list attrpath)) expr
-           | Null -> res)
+        | Plain _ -> res
         | Inherit attrs ->
+          (* Names in [inherit] are always static; nix rejects dynamic ones *)
           Iarray.fold attrs ~init:res ~f:(fun res attr ->
             let ident = eval_attr par ~env attr in
             (* Not [Env.find_exn], which would force any [with] *)
@@ -369,18 +422,7 @@ and eval_attrset par ~env ~recursive bindings =
   in
   Set_once.Atomic.set_exn static_set_once static_attrs;
   { Value.Attrs.attrs =
-      Iarray.fold bindings ~init:static_attrs ~f:(fun res binding ->
-        match binding with
-        | Plain (attrpath, expr) ->
-          let attr = Iarray.get attrpath 0 in
-          (match static_attr_name attr with
-           | This _ -> res
-           | Null ->
-             (match eval_binding_name par ~env:(Portable_lazy.force binding_env) attr with
-              | Null -> res
-              | This key ->
-                assign par res ~key (List.tl_exn (Iarray.to_list attrpath)) expr))
-        | Inherit _ | Inherit_from _ -> res)
+      add_dynamic par ~name_env:(Portable_lazy.force binding_env) static_attrs entries
   }
 
 (* The name of [attr], if it doesn't depend on evaluation *)
