@@ -50,7 +50,13 @@ end
 let import par path = !(Obj.magic_uncontended import).portable par path
 
 let toplevel_builtins =
-  [ Ident.of_string "true", Value.Bool true
+  [ (mk1 "abort"
+     @@ fun par ~env:_ msg ->
+     msg
+     |> Value.recursive_force par
+     |> Value.coerce_to_string par ~kind:{ strong = false; import_paths = false }
+     |> failwith)
+  ; Ident.of_string "true", Value.Bool true
   ; Ident.of_string "false", Bool false
   ; Ident.of_string "null", Null
   ; (mk1 "import"
