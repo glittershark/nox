@@ -190,6 +190,110 @@ let%expect_test "/" =
   [%expect {| 2 |}]
 ;;
 
+let%expect_test "<" =
+  test_parse_and_eval "1 < 2";
+  [%expect {| true |}];
+  test_parse_and_eval "2 < 1";
+  [%expect {| false |}];
+  test_parse_and_eval "2 < 2";
+  [%expect {| false |}];
+  test_parse_and_eval "1 < 1.5";
+  [%expect {| true |}];
+  test_parse_and_eval "1.5 < 1";
+  [%expect {| false |}];
+  test_parse_and_eval {| "abc" < "abd" |};
+  [%expect {| true |}];
+  test_parse_and_eval {| "abc" < "ab" |};
+  [%expect {| false |}];
+  test_parse_and_eval {| "B" < "a" |};
+  [%expect {| true |}];
+  test_parse_and_eval "/a/b < /a/c";
+  [%expect {| true |}];
+  test_parse_and_eval "[1 2] < [1 3]";
+  [%expect {| true |}];
+  test_parse_and_eval "[1 2] < [1 2]";
+  [%expect {| false |}];
+  test_parse_and_eval "[1] < [1 2]";
+  [%expect {| true |}];
+  test_parse_and_eval "[1 2] < [1]";
+  [%expect {| false |}];
+  test_parse_and_eval "[] < [1]";
+  [%expect {| true |}];
+  test_parse_and_eval {| [[1 "a"]] < [[1 "b"]] |};
+  [%expect {| true |}];
+  (* Elements after the first difference aren't compared, or even evaluated *)
+  test_parse_and_eval "[1 (assert false; 2)] < [2 3]";
+  [%expect {| true |}];
+  require_does_raise (fun () -> test_parse_and_eval {| 1 < "a" |});
+  [%expect {| (Failure "Cannot compare those things") |}];
+  require_does_raise (fun () -> test_parse_and_eval "true < false");
+  [%expect {| (Failure "Cannot compare those things") |}];
+  require_does_raise (fun () -> test_parse_and_eval "{} < {}");
+  [%expect {| (Failure "Cannot compare those things") |}]
+;;
+
+let%expect_test ">" =
+  test_parse_and_eval "1 > 2";
+  [%expect {| false |}];
+  test_parse_and_eval "2 > 1";
+  [%expect {| true |}];
+  test_parse_and_eval "2 > 2";
+  [%expect {| false |}];
+  test_parse_and_eval "2.5 > 2";
+  [%expect {| true |}];
+  test_parse_and_eval {| "b" > "a" |};
+  [%expect {| true |}];
+  test_parse_and_eval "[1 3] > [1 2]";
+  [%expect {| true |}];
+  require_does_raise (fun () -> test_parse_and_eval "null > null");
+  [%expect {| (Failure "Cannot compare those things") |}]
+;;
+
+let%expect_test "<=" =
+  test_parse_and_eval "1 <= 2";
+  [%expect {| true |}];
+  test_parse_and_eval "2 <= 1";
+  [%expect {| false |}];
+  test_parse_and_eval "2 <= 2";
+  [%expect {| true |}];
+  test_parse_and_eval "2 <= 2.0";
+  [%expect {| true |}];
+  test_parse_and_eval {| "a" <= "a" |};
+  [%expect {| true |}];
+  test_parse_and_eval "[1 2] <= [1 2]";
+  [%expect {| true |}];
+  test_parse_and_eval "[1 2 3] <= [1 2]";
+  [%expect {| false |}];
+  require_does_raise (fun () -> test_parse_and_eval {| 1 <= "a" |});
+  [%expect {| (Failure "Cannot compare those things") |}]
+;;
+
+let%expect_test ">=" =
+  test_parse_and_eval "1 >= 2";
+  [%expect {| false |}];
+  test_parse_and_eval "2 >= 1";
+  [%expect {| true |}];
+  test_parse_and_eval "2 >= 2";
+  [%expect {| true |}];
+  test_parse_and_eval "1.5 >= 2";
+  [%expect {| false |}];
+  test_parse_and_eval {| "a" >= "b" |};
+  [%expect {| false |}];
+  test_parse_and_eval "[1 2] >= [1 2]";
+  [%expect {| true |}];
+  test_parse_and_eval "/a/c >= /a/b";
+  [%expect {| true |}];
+  require_does_raise (fun () -> test_parse_and_eval {| [1] >= ["a"] |});
+  [%expect {| (Failure "Cannot compare those things") |}]
+;;
+
+let%expect_test "comparison precedence" =
+  test_parse_and_eval "1 + 1 < 3 && 4 >= 2 * 2";
+  [%expect {| true |}];
+  test_parse_and_eval "let x = 3; y = 4; in x < y == true";
+  [%expect {| true |}]
+;;
+
 let%expect_test "unary negation" =
   test_parse_and_eval "(-4)";
   [%expect {| -4 |}];
@@ -1171,7 +1275,9 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error" (path eval-okay-partition.nix) (err (Failure TODO)))
+      ("Unexpected error"
+        (path eval-okay-partition.nix)
+        (err ("Identifier not bound" (ident genList))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

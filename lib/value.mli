@@ -47,6 +47,9 @@ val minus : Parallel.t @ local -> t -> t -> t
 val div : Parallel.t @ local -> t -> t -> t
 val mul : Parallel.t @ local -> t -> t -> t
 
+(** Nix's [<]: compares numbers, strings, and paths, and lists lexicographically *)
+val less_than : Parallel.t @ local -> t -> t -> bool
+
 (** Force one layer of thunks *)
 val force : Parallel.t @ local -> t -> t
 

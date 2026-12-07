@@ -71,7 +71,12 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
      | And | Or | Imply -> assert false
      | Div -> Value.div par lhs_v rhs_v
      | Mul -> Value.mul par lhs_v rhs_v
-     | Less | Greater | Less_equal | Greater_equal | Update | Concat -> failwith "TODO")
+     (* Defined in terms of [<] like nix does, which matters for NaN *)
+     | Less -> Bool (Value.less_than par lhs_v rhs_v)
+     | Greater -> Bool (Value.less_than par rhs_v lhs_v)
+     | Less_equal -> Bool (not (Value.less_than par rhs_v lhs_v))
+     | Greater_equal -> Bool (not (Value.less_than par lhs_v rhs_v))
+     | Update | Concat -> failwith "TODO")
   | Has_attr { scrutinee; attr_path } ->
     let #(scrutinee, attr_path) =
       Parallel.fork_join2

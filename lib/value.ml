@@ -104,6 +104,38 @@ let mul par v1 v2 =
   | _ -> failwith "Cannot * those things I think?"
 ;;
 
+(* Like nix's [CompareValues]: numbers, strings and paths compare in the obvious way, and
+   lists compare lexicographically. *)
+let rec less_than (par : Parallel.t @ local) v1 v2 =
+  match #(recursive_force par v1, recursive_force par v2) with
+  | #(Integer i1, Integer i2) -> i1 < i2
+  | #(Float f1, Float f2) -> Float.( < ) f1 f2
+  | #(Integer i1, Float f2) -> Float.( < ) (Float.of_int i1) f2
+  | #(Float f1, Integer i2) -> Float.( < ) f1 (Float.of_int i2)
+  | #(String s1, String s2) -> String.( < ) s1 s2
+  | #(Path p1, Path p2) ->
+    String.( < ) (File_path.Absolute.to_string p1) (File_path.Absolute.to_string p2)
+  | #(List l1, List l2) ->
+    let len1 = Iarray.length l1 in
+    let len2 = Iarray.length l2 in
+    let rec loop i =
+      if i >= len2
+      then false
+      else if i >= len1
+      then true
+      else (
+        let e1 = Iarray.unsafe_get l1 i in
+        let e2 = Iarray.unsafe_get l2 i in
+        if less_than par e1 e2
+        then true
+        else if less_than par e2 e1
+        then false
+        else loop (i + 1))
+    in
+    loop 0 [@nontail]
+  | _ -> failwith "Cannot compare those things"
+;;
+
 let thunk f : t = Thunk (Parallel.Lazy.from_fun (fun par : t -> f par))
 
 module Round_trippable = struct
