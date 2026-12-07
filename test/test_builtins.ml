@@ -153,3 +153,37 @@ let%expect_test "genList doesn't force the elements of its result" =
     test_parse_and_eval "builtins.genList (x: assert x == 0; x) 3");
   [%expect {| "Assertion failed" |}]
 ;;
+
+let%expect_test "builtins.concatStringsSep" =
+  test_parse_and_eval {|builtins.concatStringsSep ", " [ ]|};
+  [%expect {| "" |}];
+  test_parse_and_eval {|builtins.concatStringsSep ", " [ "foo" ]|};
+  [%expect {| "foo" |}];
+  test_parse_and_eval {|builtins.concatStringsSep ", " [ "foo" "bar" "xyzzy" ]|};
+  [%expect {| "foo, bar, xyzzy" |}];
+  test_parse_and_eval {|builtins.concatStringsSep "" [ "foo" "bar" "xyzzy" ]|};
+  [%expect {| "foobarxyzzy" |}];
+  test_parse_and_eval {|builtins.concatStringsSep "-" [ "" "" "" ]|};
+  [%expect {| "--" |}];
+  (* Elements are forced *)
+  test_parse_and_eval {|builtins.concatStringsSep "/" (map (x: "a${x}") [ "b" "c" ])|};
+  [%expect {| "ab/ac" |}];
+  test_parse_and_eval
+    {|let sep = "+"; in builtins.concatStringsSep "${sep}${sep}" [ "a" "b" ]|};
+  [%expect {| "a++b" |}];
+  (* Large lists *)
+  test_parse_and_eval
+    {|builtins.substring 19990 100 (builtins.concatStringsSep "," (builtins.genList (x: "x") 10000))|};
+  [%expect {| "x,x,x,x,x" |}];
+  (* Partial application *)
+  test_parse_and_eval {|let join = builtins.concatStringsSep " "; in join [ "a" "b" ]|};
+  [%expect {| "a b" |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.concatStringsSep 1 { }|});
+  [%expect {| ("Expected a string, but got:" (Integer 1)) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.concatStringsSep "foo" { }|});
+  [%expect {| ("Expected a list, but got:" (Attrs ((attrs ())))) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.concatStringsSep "foo" [ "a" (assert false; "b") ]|});
+  [%expect {| "Assertion failed" |}]
+;;

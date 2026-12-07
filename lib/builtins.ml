@@ -79,6 +79,23 @@ let builtins =
          (elt |> Value.to_list_exn par |> Parallel.Sequence.of_iarray) [@nontail])
      |> Parallel.Sequence.to_iarray par
      |> Value.List)
+  ; (mk2 "concatStringsSep"
+     @@ strict2
+     @@ fun par ~env:_ #(sep, list) ->
+     let sep =
+       match sep with
+       | String s -> s
+       | v -> raise_s [%message "Expected a string, but got:" ~_:(v : Value.t)]
+     in
+     list
+     |> Value.to_list_exn par
+     |> Parallel.Arrays.Iarray.of_iarray
+     |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
+       Value.coerce_to_string par ~kind:Value.Coercion_kind.for_string_interpolation elt)
+     |> Parallel.Arrays.Iarray.to_iarray
+     |> Iarray.to_list
+     |> String.concat ~sep
+     |> Value.String)
   ; (mk2 "genList"
      @@ fun par ~env #(f, length) ->
      let #(length, f) =

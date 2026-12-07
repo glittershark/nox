@@ -922,13 +922,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-concatstringssep.nix)
-        (err ("Identifier not bound" (ident concatStringsSep))))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-context-introspection.nix)
         (err ("Attr not found" (path ((Ident_attr concatMap))))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
@@ -1066,7 +1059,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-floor-ceil.nix)
-        (err ("Attr not found" (path ((Ident_attr concatStringsSep))))))
+        (err ("Identifier not bound" (ident toString))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
