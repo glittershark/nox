@@ -68,6 +68,9 @@ jobs:
           path: _opam
           key: ${{ steps.deps-cache.outputs.cache-primary-key }}
 
+      # The eval tests compare our results against `nix-instantiate`.
+      - uses: cachix/install-nix-action@v32
+
       - name: Build
         run: opam exec -- dune build @install
 
