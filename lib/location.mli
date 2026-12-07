@@ -15,6 +15,12 @@ include Stringable.To_stringable with type t := t
 (** The location of something that doesn't come from source code *)
 val none : t
 
+(** Whether [t] doesn't point to any source code, like [none] *)
+val is_none : t -> bool
+
+(** The line and column (both 1-based, the column in bytes) where [t] starts *)
+val start_line_and_column : t -> int * int
+
 (** The [pos_fname] of the positions must be empty or come from
     [File_path.Absolute.to_string], as the parser sets it. *)
 val of_positions : Lexing.position * Lexing.position -> t

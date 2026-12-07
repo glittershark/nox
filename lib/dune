@@ -32,6 +32,8 @@
   concurrent
   concurrent.in_async
   filesystem.async
+  grace
+  grace.ansi_renderer
   ox
   portable_lockfree_htbl
   vec)

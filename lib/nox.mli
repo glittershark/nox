@@ -7,6 +7,8 @@ module Location = Location
 module Ident = Ident
 module Value = Value
 module Parser = Parser
+module Diagnostic = Diagnostic
+module Report = Report
 
 module Env : sig
   type t = Types.env
