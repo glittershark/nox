@@ -159,7 +159,7 @@ rule token st = parse
     }  
   | int_literal as il
     { try
-        INT (int_of_string il)
+        INT (Int64.of_string il)
       with Failure _ ->
         failwith "Integer literal overflow"
     }

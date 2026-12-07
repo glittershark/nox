@@ -9,7 +9,7 @@
 %token <string> PATH
 %token PATH_END
 %token <string> SEARCH_PATH
-%token <int> INT
+%token <int64> INT
 %token <float> FLOAT
 
 %right IMPL
@@ -133,7 +133,7 @@ let strip_indentation (parts : ind_string_part list) : Types.string_part list =
 
 
 literal:
-  | i=INT { Value.Integer i }
+  | i=INT { Value.Integer (Ox.I64.unbox i) }
   | f=FLOAT { Value.Float f }
   ;
 

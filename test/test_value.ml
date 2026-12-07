@@ -1,4 +1,5 @@
 open! Core
+open! Ox
 open Expect_test_helpers_core
 
 let env =
@@ -67,7 +68,7 @@ module Small_value = struct
         ; (let%map b = bool in
            (Nox.Value.Bool b : Nox.Value.t))
         ; (let%map i = int_inclusive 0 2 in
-           (Nox.Value.Integer i : Nox.Value.t))
+           (Nox.Value.Integer (I64.of_int i) : Nox.Value.t))
         ; (let%map f = of_list [ 0.; 1. ] in
            (Nox.Value.Float f : Nox.Value.t))
         ; (let%map s = of_list [ "a"; "b" ] in
@@ -199,7 +200,9 @@ let%expect_test "lambdas are never equal, not even to themselves" =
   in
   require (not (Value.equal lambda lambda));
   (* And a lambda nested inside a structure poisons the whole structure. *)
-  let list : Nox.Value.t = List (Iarray.of_list [ (Integer 1 : Nox.Value.t); lambda ]) in
+  let list : Nox.Value.t =
+    List (Iarray.of_list [ (Integer #1L : Nox.Value.t); lambda ])
+  in
   require (not (Value.equal list list));
   [%expect {||}]
 ;;

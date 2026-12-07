@@ -1,4 +1,5 @@
 open! Core
+open! Ox
 open! Import
 
 (* Value *)
@@ -6,7 +7,7 @@ open! Import
 type value =
   | Null
   | Bool of bool
-  | Integer of int
+  | Integer of i64
   | Float of float
   | String of string (* TODO: context *)
   | Path of File_path.Absolute.t

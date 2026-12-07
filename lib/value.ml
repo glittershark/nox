@@ -1,4 +1,5 @@
 open! Core
+open! Ox
 open! Import
 
 type lambda = Types.lambda =
@@ -15,7 +16,7 @@ module T = struct
   type t = Types.value =
     | Null
     | Bool of bool
-    | Integer of int
+    | Integer of i64
     | Float of (float[@quickcheck.generator Float.gen_normal])
     | String of string (* TODO: context *)
     | Path of File_path.Absolute.t
@@ -77,12 +78,58 @@ let rec deep_force par : t -> t = function
   | t -> t
 ;;
 
+let overflow ~verb ~op i1 i2 : unit =
+  raise_s
+    [%message
+      [%string
+        "integer overflow in %{verb} %{I64.to_string i1} %{op} %{I64.to_string i2}"]]
+;;
+
+(* Integer arithmetic which, like nix's, raises on overflow instead of wrapping *)
+module Checked = struct
+  open I64.O
+
+  let add i1 i2 =
+    let res = i1 + i2 in
+    (* Overflow iff the operands have the same sign, and the result has the other one *)
+    if Bool.equal (i1 >= #0L) (i2 >= #0L) && not (Bool.equal (res >= #0L) (i1 >= #0L))
+    then overflow ~verb:"adding" ~op:"+" i1 i2;
+    res
+  ;;
+
+  let sub i1 i2 =
+    let res = i1 - i2 in
+    if (not (Bool.equal (i1 >= #0L) (i2 >= #0L)))
+       && not (Bool.equal (res >= #0L) (i1 >= #0L))
+    then overflow ~verb:"subtracting" ~op:"-" i1 i2;
+    res
+  ;;
+
+  let mul i1 i2 =
+    let res = i1 * i2 in
+    if i1 <> #0L
+       && ((i1 = I64.minus_one && i2 = I64.min_value)
+           || (i2 = I64.minus_one && i1 = I64.min_value)
+           || res / i1 <> i2)
+    then overflow ~verb:"multiplying" ~op:"*" i1 i2;
+    res
+  ;;
+
+  let div i1 i2 =
+    if i1 = I64.min_value && i2 = I64.minus_one
+    then overflow ~verb:"dividing" ~op:"/" i1 i2;
+    i1 / i2
+  ;;
+end
+
+let float_of_i64 i = Float_u.to_float (I64.to_f64 i)
+
 (* Arithmetic on two numbers: integers if both are integers, otherwise floats *)
 let arith par v1 v2 ~op ~int ~float : t =
   match #(recursive_force par v1, recursive_force par v2) with
   | #(Integer i1, Integer i2) -> Integer (int i1 i2)
-  | #(Integer i1, Float f2) -> Float (float (Float.of_int i1) f2)
-  | #(Float f1, Integer i2) -> Float (float f1 (Float.of_int i2))
+  | #(Integer i1, Float f2) -> Float (float (float_of_i64 i1) f2)
+  | #(Float f1, Integer i2) -> Float (float f1 (float_of_i64 i2))
   | #(Float f1, Float f2) -> Float (float f1 f2)
   | #(v1, v2) ->
     raise_s [%message "Cannot do arithmetic on" (op : string) (v1 : t) (v2 : t)]
@@ -91,29 +138,37 @@ let arith par v1 v2 ~op ~int ~float : t =
 let plus par v1 v2 =
   match #(recursive_force par v1, recursive_force par v2) with
   | #(String s1, String s2) -> String (s1 ^ s2)
-  | #(v1, v2) -> arith par v1 v2 ~op:"+" ~int:( + ) ~float:Float.( + )
+  | #(v1, v2) -> arith par v1 v2 ~op:"+" ~int:Checked.add ~float:Float.( + )
 ;;
 
-let minus par v1 v2 = arith par v1 v2 ~op:"-" ~int:( - ) ~float:Float.( - )
-let mul par v1 v2 = arith par v1 v2 ~op:"*" ~int:( * ) ~float:Float.( * )
+let minus par v1 v2 = arith par v1 v2 ~op:"-" ~int:Checked.sub ~float:Float.( - )
+let mul par v1 v2 = arith par v1 v2 ~op:"*" ~int:Checked.mul ~float:Float.( * )
 
 let div par v1 v2 =
   (* Like nix, dividing by zero is an error even for floats *)
   (match recursive_force par v2 with
-   | Integer 0 -> raise_s [%message "division by zero"]
+   | Integer i when I64.equal i #0L -> raise_s [%message "division by zero"]
    | Float f when Float.equal f 0. -> raise_s [%message "division by zero"]
    | _ -> ());
-  arith par v1 v2 ~op:"/" ~int:( / ) ~float:Float.( / )
+  arith par v1 v2 ~op:"/" ~int:Checked.div ~float:Float.( / )
+;;
+
+let negate par v : t =
+  (* Nix defines [-x] as [0 - x], so [-(0.0)] is [0.0], not [-0.0] *)
+  match recursive_force par v with
+  | Integer i -> Integer (Checked.sub #0L i)
+  | Float f -> Float (0. -. f)
+  | v -> raise_s [%message "Expected a number, but got:" ~_:(v : t)]
 ;;
 
 (* Like nix's [CompareValues]: numbers, strings and paths compare in the obvious way, and
    lists compare lexicographically. *)
 let rec less_than (par : Parallel.t @ local) v1 v2 =
   match #(recursive_force par v1, recursive_force par v2) with
-  | #(Integer i1, Integer i2) -> i1 < i2
+  | #(Integer i1, Integer i2) -> I64.( < ) i1 i2
   | #(Float f1, Float f2) -> Float.( < ) f1 f2
-  | #(Integer i1, Float f2) -> Float.( < ) (Float.of_int i1) f2
-  | #(Float f1, Integer i2) -> Float.( < ) f1 (Float.of_int i2)
+  | #(Integer i1, Float f2) -> Float.( < ) (float_of_i64 i1) f2
+  | #(Float f1, Integer i2) -> Float.( < ) f1 (float_of_i64 i2)
   | #(String s1, String s2) -> String.( < ) s1 s2
   | #(Path p1, Path p2) ->
     String.( < ) (File_path.Absolute.to_string p1) (File_path.Absolute.to_string p2)
@@ -144,7 +199,7 @@ module Round_trippable = struct
   type t = T.t =
     | Null
     | Bool of bool
-    | Integer of int
+    | Integer of i64
     | Float of float
     | String of string
     | Path of File_path.Absolute.t
@@ -153,7 +208,17 @@ module Round_trippable = struct
     | Lambda of lambda
     | Builtin of Builtin.t
     | Thunk of T.t Parallel.Lazy.t
-  [@@deriving variants ~fold, sexp_of]
+  [@@deriving sexp_of]
+
+  (* Whether we generate each constructor. This is exhaustive so that adding a constructor
+     forces a decision about it, which [Variants.fold] used to do, before [ppx_variants]
+     stopped supporting [Integer]'s unboxed argument. *)
+  let _generated : t -> bool = function
+    | Null | Bool _ | Integer _ | Float _ | String _ | Path _ | Attrs _ | List _ | Thunk _
+      -> true
+    (* Lambdas and builtins print in ways which can't be parsed *)
+    | Lambda _ | Builtin _ -> false
+  ;;
 
   let quickcheck_shrinker = Base_quickcheck.Shrinker.atomic
 
@@ -173,37 +238,30 @@ module Round_trippable = struct
 
   let quickcheck_generator =
     let open Base_quickcheck.Generator in
-    let leaf gen (leaves, nodes) (variant : _ Variant.t) =
-      map gen ~f:variant.constructor :: leaves, nodes
+    let leaves =
+      [ return Null
+      ; map bool ~f:(fun b -> Bool b)
+      ; (* Negative numbers print like [-1], which (as in nix) isn't a literal, so can't
+           be parsed in a list *)
+        map (Int64.gen_incl 0L Int64.max_value) ~f:(fun i -> Integer (I64.unbox i))
+      ; (* Floats print with 6 significant digits, and without a decimal point if they're
+           whole, so only floats like these round-trip *)
+        map (int_inclusive 0 9999) ~f:(fun n -> Float (Float.of_int n +. 0.5))
+      ; map
+          (string_of (filter char ~f:(fun c -> not (Char.equal c '\000'))))
+          ~f:(fun s -> String s)
+      ; map path_generator ~f:(fun p -> Path p)
+      ]
     in
-    let node gen (leaves, nodes) (variant : _ Variant.t) =
-      leaves, (fun sub -> map (gen sub) ~f:variant.constructor) :: nodes
+    let nodes sub =
+      [ map
+          (map_t_m (module Ident) Ident.quickcheck_generator sub)
+          ~f:(fun attrs -> Attrs { attrs })
+      ; map (list sub) ~f:(fun l -> List (Iarray.of_list l))
+      ; map (Parallel.Lazy.quickcheck_generator sub) ~f:(fun l -> Thunk l)
+      ]
     in
-    let leaves, nodes =
-      Variants.fold
-        ~init:([], [])
-        ~null:(fun (leaves, nodes) variant -> return variant.constructor :: leaves, nodes)
-        ~bool:(leaf bool)
-          (* Negative numbers print like [-1], which (as in nix) isn't a literal, so can't
-             be parsed in a list *)
-        ~integer:(leaf (int_inclusive 0 Int.max_value))
-          (* Floats print with 6 significant digits, and without a decimal point if
-             they're whole, so only floats like these round-trip *)
-        ~float:(leaf (map (int_inclusive 0 9999) ~f:(fun n -> Float.of_int n +. 0.5)))
-        ~string:(leaf (string_of (filter char ~f:(fun c -> not (Char.equal c '\000')))))
-        ~path:(leaf path_generator)
-        ~attrs:
-          (node (fun sub ->
-             map
-               (map_t_m (module Ident) Ident.quickcheck_generator sub)
-               ~f:(fun attrs -> { attrs })))
-        ~list:(node (fun sub -> map (list sub) ~f:Iarray.of_list))
-          (* Lambdas and builtins print in ways which can't be parsed *)
-        ~lambda:(fun acc _ -> acc)
-        ~builtin:(fun acc _ -> acc)
-        ~thunk:(node Parallel.Lazy.quickcheck_generator)
-    in
-    recursive_union leaves ~f:(fun sub -> List.map nodes ~f:(fun node -> node sub))
+    recursive_union leaves ~f:nodes
   ;;
 end
 
@@ -223,7 +281,7 @@ let rec to_string =
     | Null -> "null"
     | Bool true -> "true"
     | Bool false -> "false"
-    | Integer i -> Int.to_string i
+    | Integer i -> I64.to_string i
     (* Like nix, which uses C++'s default stream formatting: [%g], with 6 significant
        digits. That prints NaN with its sign, which OCaml's [%g] doesn't. *)
     | Float f when Float.is_nan f -> if Float.ieee_negative f then "-nan" else "nan"
@@ -275,7 +333,9 @@ let rec equal par a b =
   | Null, _ -> false
   | Bool b1, Bool b2 -> [%equal: bool] b1 b2
   | Bool _, _ -> false
-  | Integer i1, Integer i2 -> [%equal: int] i1 i2
+  | Integer i1, Integer i2 -> I64.equal i1 i2
+  (* Like nix, integers and floats are compared by value *)
+  | Integer i, Float f | Float f, Integer i -> Float.equal (float_of_i64 i) f
   | Integer _, _ -> false
   | Float f1, Float f2 -> [%equal: float] f1 f2
   | Float _, _ -> false
@@ -307,7 +367,10 @@ let to_bool_exn par t =
 
 let to_int_exn par t =
   match recursive_force par t with
-  | Integer i -> i
+  | Integer i ->
+    (match I64.to_int i with
+     | Some i -> i
+     | None -> raise_s [%message "Integer out of range" ~_:(I64.to_string i : string)])
   | v -> raise_s [%message "Expected an integer, but got:" ~_:(v : t)]
 ;;
 

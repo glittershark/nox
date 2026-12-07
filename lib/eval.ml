@@ -1,4 +1,5 @@
 open! Core
+open! Ox
 open! Import
 module Env = Env
 
@@ -105,12 +106,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
        Bool (has attrs 0)
      | _ -> Bool false)
   | Not expr -> expr |> eval par ~env |> Value.to_bool_exn par |> not |> Bool
-  | Negate expr ->
-    (* Nix defines [-x] as [0 - x], so [-(0.0)] is [0.0], not [-0.0] *)
-    (match expr |> eval par ~env |> Value.recursive_force par with
-     | Integer i -> Integer (0 - i)
-     | Float f -> Float (0. -. f)
-     | v -> raise_s [%message "Expected a number, but got:" ~_:(v : Value.t)])
+  | Negate expr -> expr |> eval par ~env |> Value.negate par
   | If { cond; then_; else_ } ->
     let cond = eval par ~env cond in
     if Value.to_bool_exn par cond then eval par ~env then_ else eval par ~env else_
@@ -424,7 +420,7 @@ and coerce_to_string par ~env ~(kind : Value.Coercion_kind.t) (v : Value.t) =
         | None -> cannot_coerce "a set"))
   | Bool true when kind.strong -> "1"
   | (Bool false | Null) when kind.strong -> ""
-  | Integer i when kind.strong -> Int.to_string i
+  | Integer i when kind.strong -> I64.to_string i
   (* Like C++'s [std::to_string] *)
   | Float f when kind.strong -> sprintf "%f" f
   | List elts when kind.strong ->

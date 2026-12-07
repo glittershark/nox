@@ -1,4 +1,5 @@
 open! Core
+open! Ox
 open! Import
 
 let mk1 name impl =
@@ -162,7 +163,7 @@ let builtins =
      (* In order, so that the first argument's error takes precedence *)
      let v1 = string_exn par v1 in
      let v2 = string_exn par v2 in
-     Value.Integer (Version.compare v1 v2))
+     Value.Integer (I64.of_int (Version.compare v1 v2)))
   ; (mk2 "concatStringsSep"
      @@ strict2
      @@ fun par ~env #(sep, list) ->
@@ -190,7 +191,7 @@ let builtins =
      in
      if length < 0 then raise_s [%message "cannot create list of size" (length : int)];
      Iarray.init length ~f:(fun i ->
-       Value.thunk (fun par -> Eval.apply par ~env f [: Value.Integer i :]))
+       Value.thunk (fun par -> Eval.apply par ~env f [: Value.Integer (I64.of_int i) :]))
      |> Value.List)
   ; (mk1 "head"
      @@ fun par ~env:_ list ->

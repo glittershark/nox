@@ -50,7 +50,7 @@ let test_eval ?(force = true) ?(print = true) ?compare_against_nix expr =
 ;;
 
 let%expect_test "literal integer" =
-  test_eval (Lit (Integer 1));
+  test_eval (Lit (Integer #1L));
   [%expect {| 1 |}]
 ;;
 
@@ -346,6 +346,69 @@ let%expect_test "float arithmetic" =
       (v1 (Float 1.5))
       (v2 (Bool  true)))
     |}]
+;;
+
+let%expect_test "integers are 64-bit" =
+  test_parse_and_eval "9223372036854775807";
+  [%expect {| 9223372036854775807 |}];
+  (* Past OCaml's 63-bit [int] *)
+  test_parse_and_eval "4611686018427387903 + 1";
+  [%expect {| 4611686018427387904 |}];
+  test_parse_and_eval "(0 - 9223372036854775807) - 1";
+  [%expect {| -9223372036854775808 |}];
+  test_parse_and_eval "3037000499 * 3037000499";
+  [%expect {| 9223372030926249001 |}];
+  test_parse_and_eval "(0 - 9223372036854775807 - 1) / 1";
+  [%expect {| -9223372036854775808 |}];
+  test_parse_and_eval "toString 9223372036854775807";
+  [%expect {| "9223372036854775807" |}];
+  test_parse_and_eval "9223372036854775807 > 4611686018427387904";
+  [%expect {| true |}];
+  require_does_raise (fun () -> test_parse_and_eval "9223372036854775808");
+  [%expect
+    {| ("Line 1, characters 0-19:\n1 | 9223372036854775808\n    ^^^^^^^^^^^^^^^^^^^\nError: Integer literal overflow\n") |}]
+;;
+
+let%expect_test "integer overflow" =
+  require_does_raise (fun () -> test_parse_and_eval "9223372036854775807 + 1");
+  [%expect {| "integer overflow in adding 9223372036854775807 + 1" |}];
+  require_does_raise (fun () -> test_parse_and_eval "(0 - 9223372036854775807) - 2");
+  [%expect {| "integer overflow in subtracting -9223372036854775807 - 2" |}];
+  require_does_raise (fun () -> test_parse_and_eval "9223372036854775807 * 2");
+  [%expect {| "integer overflow in multiplying 9223372036854775807 * 2" |}];
+  require_does_raise (fun () -> test_parse_and_eval "3037000500 * 3037000500");
+  [%expect {| "integer overflow in multiplying 3037000500 * 3037000500" |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval "(0 - 9223372036854775807 - 1) * (0 - 1)");
+  [%expect {| "integer overflow in multiplying -9223372036854775808 * -1" |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval "(0 - 9223372036854775807 - 1) / (0 - 1)");
+  [%expect {| "integer overflow in dividing -9223372036854775808 / -1" |}];
+  require_does_raise (fun () -> test_parse_and_eval "(-(0 - 9223372036854775807 - 1))");
+  [%expect {| "integer overflow in subtracting 0 - -9223372036854775808" |}];
+  (* Overflowing into a float is fine *)
+  test_parse_and_eval "9223372036854775807 + 1.0";
+  [%expect {| 9.22337e+18 |}]
+;;
+
+let%expect_test "integers and floats compare equal by value" =
+  test_parse_and_eval "2.0 == 2";
+  [%expect {| true |}];
+  test_parse_and_eval "2 == 2.0";
+  [%expect {| true |}];
+  test_parse_and_eval "2.5 == 2";
+  [%expect {| false |}];
+  test_parse_and_eval "2 != 2.0";
+  [%expect {| false |}];
+  test_parse_and_eval "0 == -0.0";
+  [%expect {| true |}];
+  test_parse_and_eval "[ 1 2.0 ] == [ 1.0 2 ]";
+  [%expect {| true |}];
+  test_parse_and_eval "{ a = 1; } == { a = 1.0; }";
+  [%expect {| true |}];
+  (* The integer is converted to a float, losing precision, as in nix *)
+  test_parse_and_eval "9007199254740993 == 9007199254740992.0";
+  [%expect {| true |}]
 ;;
 
 let%expect_test "float printing" =
@@ -865,13 +928,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Skipped test" (file eval-fail-infinite-recursion-lambda.skip.nix))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected ok"
-        (path eval-fail-overflowing-mul.nix)
-        (value (Integer 12884901889)))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

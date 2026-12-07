@@ -1,4 +1,5 @@
 open! Core
+open! Ox
 open Expect_test_helpers_core
 
 let env = Nox.Env.create ~directory:(File_path.Absolute.of_string "/eval/directory")
@@ -9,7 +10,7 @@ let eval expr =
 
 let check_evaluates_to expr ~expect =
   match eval expr with
-  | Integer actual -> [%test_result: int] actual ~expect
+  | Integer actual -> [%test_result: int] (I64.to_int_exn actual) ~expect
   | other -> raise_s [%message "expected an integer" (other : Nox.Value.t)]
 ;;
 
@@ -17,7 +18,12 @@ let check_evaluates_to expr ~expect =
    both be derived. *)
 module Arith = struct
   type t =
-    | Int of int
+    (* Small enough that sums can't overflow, in nix's 64-bit integers or OCaml's 63-bit
+       ones, so that they agree *)
+    | Int of
+        (int
+        [@quickcheck.generator
+          Base_quickcheck.Generator.int_inclusive (-1_000_000_000_000) 1_000_000_000_000])
     | Add of t * t
     | Sub of t * t
   [@@deriving sexp_of, quickcheck]
@@ -25,7 +31,7 @@ module Arith = struct
   let rec to_expr (t : t) : Nox.Ast.expr =
     let loc = Nox.Location.none in
     match t with
-    | Int i -> { desc = Lit (Integer i); loc }
+    | Int i -> { desc = Lit (Integer (I64.of_int i)); loc }
     | Add (lhs, rhs) ->
       { desc = Bin_op { lhs = to_expr lhs; op = Plus; rhs = to_expr rhs }; loc }
     | Sub (lhs, rhs) ->
@@ -58,7 +64,7 @@ module Term = struct
   let rec to_expr (t : t) : Nox.Ast.expr =
     let loc = Nox.Location.none in
     match t with
-    | Int i -> { desc = Lit (Integer i); loc }
+    | Int i -> { desc = Lit (Integer (I64.of_int i)); loc }
     | Var name -> { desc = Ident (Nox.Ident.of_string name); loc }
     | Add (lhs, rhs) ->
       { desc = Bin_op { lhs = to_expr lhs; op = Plus; rhs = to_expr rhs }; loc }

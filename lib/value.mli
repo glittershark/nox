@@ -1,6 +1,7 @@
 @@ portable
 
 open! Core
+open! Ox
 open! Import
 
 module Lambda : sig
@@ -23,7 +24,7 @@ end
 type t = Types.value =
   | Null
   | Bool of bool
-  | Integer of int
+  | Integer of i64
   | Float of float
   | String of string (* TODO: context *)
   | Path of File_path.Absolute.t
@@ -46,6 +47,9 @@ val plus : Parallel.t @ local -> t -> t -> t
 val minus : Parallel.t @ local -> t -> t -> t
 val div : Parallel.t @ local -> t -> t -> t
 val mul : Parallel.t @ local -> t -> t -> t
+
+(** Unary minus. Like nix, [-x] is [0 - x]. *)
+val negate : Parallel.t @ local -> t -> t
 
 (** Nix's [<]: compares numbers, strings, and paths, and lists lexicographically *)
 val less_than : Parallel.t @ local -> t -> t -> bool
