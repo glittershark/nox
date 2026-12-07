@@ -157,7 +157,7 @@ and eval_apply par ~env func args =
   apply par ~env (eval par ~env func) args_vs ~first_arg:0
 
 (* Apply [func_v] to the elements of [args_vs] from index [first_arg] onwards *)
-and apply par ~env func_v args_vs ~first_arg =
+and apply ?(first_arg = 0) par ~env func_v args_vs =
   match Value.recursive_force par func_v with
   | Lambda lambda -> apply_lambda par ~env func_v lambda args_vs ~first_arg
   | Builtin builtin -> apply_builtin par ~env func_v builtin args_vs ~first_arg
@@ -431,3 +431,5 @@ let maybe_autocall par value ~args =
      | _ -> value)
   | _ -> value
 ;;
+
+let apply par ~env func args = apply par ~env func args

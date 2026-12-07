@@ -24,3 +24,8 @@ let%expect_test "builtins.head" =
   require_does_raise (fun () -> test_parse_and_eval "builtins.head 1");
   [%expect {| ("Expected a list, but got:" (Integer 1)) |}]
 ;;
+
+let%expect_test "map" =
+  test_parse_and_eval "map (x: x + 1) [ 0 1 2 3 ]";
+  [%expect {| [ 1 2 3 4 ] |}]
+;;

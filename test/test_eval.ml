@@ -1106,14 +1106,14 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-listtoattrs.nix)
-        (err ("Identifier not bound" (ident map))))
+        (err ("Attr not found" (path ((Ident_attr listToAttrs))))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-map.nix)
-        (err ("Identifier not bound" (ident map))))
+        (err ("Identifier not bound" (ident tail))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1230,7 +1230,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-regex-match2.nix)
-        (err ("Attr not found" (path ((Ident_attr map))))))
+        (err ("Attr not found" (path ((Ident_attr match))))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

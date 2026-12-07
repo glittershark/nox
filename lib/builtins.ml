@@ -19,7 +19,7 @@ let mk3 name impl =
 (* Wrap the implementation of a builtin which is strict in all of its arguments, to force
    them in parallel. If more than one argument raises, the exception from the first one is
    raised, as in nix. *)
-let strict2 impl par ~env #((a : Value.t), (b : Value.t)) =
+let strict2 impl par ~(env : Env.t) #((a : Value.t), (b : Value.t)) =
   let #(a, b) =
     Parallel.fork_join2
       par
@@ -57,17 +57,30 @@ let toplevel_builtins =
      @@ fun par ~env arg ->
      let path = Value.to_path_exn par arg in
      import par path)
+  ; (mk2 "map"
+     @@ strict2
+     @@ fun par ~env #(f, l) ->
+     let res =
+       l
+       |> Value.to_list_exn par
+       |> Parallel.Arrays.Iarray.of_iarray
+       |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
+         Eval.apply par ~env f [: elt :])
+       |> Parallel.Arrays.Iarray.to_iarray
+       |> Value.List
+     in
+     res)
   ]
 ;;
 
 let builtins =
-  [ (mk1 "isNull" @@ fun par ~env:_ value -> Bool (Value.is_null par value))
-  ; (mk1 "head"
+  [ (mk1 "head"
      @@ fun par ~env:_ list ->
      let list = Value.to_list_exn par list in
      if Iarray.is_empty list
      then raise_s [%message "'builtins.head' called on an empty list"]
      else Iarray.get list 0)
+  ; (mk1 "isNull" @@ fun par ~env:_ value -> Bool (Value.is_null par value))
   ; (mk2 "sub" @@ strict2 @@ fun par ~env:_ #(a, b) -> Value.minus par a b)
   ; (mk3 "substring"
      @@ fun par ~env:_ #(start, len, s) : Value.t ->
