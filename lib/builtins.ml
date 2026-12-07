@@ -143,6 +143,28 @@ let toplevel_builtins =
      |> Iarray.map ~f:(fun elt ->
        Value.thunk (fun par -> Eval.apply par ~env f [: elt :]))
      |> Value.List)
+  ; (mk2 "removeAttrs"
+     @@ fun par ~env #(set, list) ->
+     let #(attrs, list) =
+       Parallel.fork_join2
+         par
+         (fun par -> Value.to_attrs_exn par set)
+         (fun par ->
+           Value.to_list_exn par list
+           |> Parallel.Arrays.Iarray.of_iarray
+           |> Parallel.Arrays.Iarray.map par ~f:(fun par v ->
+             Eval.coerce_to_string
+               par
+               ~env
+               ~kind:{ strong = false; import_paths = false }
+               v
+             |> Ident.of_string)
+           |> Parallel.Arrays.Iarray.to_iarray)
+     in
+     Attrs
+       { attrs =
+           Iarray.fold list ~init:attrs.attrs ~f:(fun set attr -> Map.remove set attr)
+       })
   ]
 ;;
 
