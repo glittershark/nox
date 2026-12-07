@@ -40,8 +40,6 @@ let strict3 impl par ~env #((a : Value.t), (b : Value.t), (c : Value.t)) =
   impl par ~env #(a, b, c)
 ;;
 
-(* A string argument, without coercion. Not [Value.to_string_exn], which would be easy to
-   confuse with [Value.to_string]. *)
 let string_exn par (v : Value.t) =
   match Value.recursive_force par v with
   | String s -> s
