@@ -40,6 +40,75 @@ let strict3 impl par ~env #((a : Value.t), (b : Value.t), (c : Value.t)) =
   impl par ~env #(a, b, c)
 ;;
 
+(* A string argument, without coercion. Not [Value.to_string_exn], which would be easy to
+   confuse with [Value.to_string]. *)
+let string_exn par (v : Value.t) =
+  match Value.recursive_force par v with
+  | String s -> s
+  | v -> raise_s [%message "Expected a string, but got:" ~_:(v : Value.t)]
+;;
+
+(* Like nix's [compareVersions], from libstore/names.cc *)
+module Version = struct
+  (* The next component of [s] starting at [pos], and the position after it. Components
+     are separated by [.] and [-], and also split between digits and non-digits. *)
+  let next_component s pos =
+    let len = String.length s in
+    let is_sep c = Char.equal c '.' || Char.equal c '-' in
+    let rec skip_while pos ~f =
+      if pos < len && f s.[pos] then skip_while (pos + 1) ~f else pos
+    in
+    let start = skip_while pos ~f:is_sep in
+    let stop =
+      if start >= len
+      then start
+      else if Char.is_digit s.[start]
+      then skip_while start ~f:Char.is_digit
+      else skip_while start ~f:(fun c -> not (Char.is_digit c || is_sep c))
+    in
+    String.sub s ~pos:start ~len:(stop - start), stop
+  ;;
+
+  (* Nix parses numeric components as a C++ [int], so ones which don't fit are compared as
+     strings *)
+  let to_number c =
+    if String.is_empty c || not (String.for_all c ~f:Char.is_digit)
+    then None
+    else (
+      match Int.of_string_opt c with
+      | Some n when n <= Int32.(to_int_exn max_value) -> Some n
+      | _ -> None)
+  ;;
+
+  let component_less c1 c2 =
+    match to_number c1, to_number c2 with
+    | Some n1, Some n2 -> n1 < n2
+    | _, Some _ when String.is_empty c1 -> true
+    | _ when String.equal c1 "pre" && not (String.equal c2 "pre") -> true
+    | _ when String.equal c2 "pre" -> false
+    (* Assume that [2.3a] < [2.3.1] *)
+    | _, Some _ -> true
+    | Some _, _ -> false
+    | None, None -> String.( < ) c1 c2
+  ;;
+
+  let compare v1 v2 =
+    let rec loop p1 p2 =
+      if p1 >= String.length v1 && p2 >= String.length v2
+      then 0
+      else (
+        let c1, p1 = next_component v1 p1 in
+        let c2, p2 = next_component v2 p2 in
+        if component_less c1 c2
+        then -1
+        else if component_less c2 c1
+        then 1
+        else loop p1 p2)
+    in
+    loop 0 0
+  ;;
+end
+
 let import = ref { portable = (fun _ _ -> assert false) }
 
 module Private = struct
@@ -89,14 +158,17 @@ let builtins =
          (elt |> Value.to_list_exn par |> Parallel.Sequence.of_iarray) [@nontail])
      |> Parallel.Sequence.to_iarray par
      |> Value.List)
+  ; (mk2 "compareVersions"
+     @@ strict2
+     @@ fun par ~env:_ #(v1, v2) ->
+     (* In order, so that the first argument's error takes precedence *)
+     let v1 = string_exn par v1 in
+     let v2 = string_exn par v2 in
+     Value.Integer (Version.compare v1 v2))
   ; (mk2 "concatStringsSep"
      @@ strict2
      @@ fun par ~env #(sep, list) ->
-     let sep =
-       match sep with
-       | String s -> s
-       | v -> raise_s [%message "Expected a string, but got:" ~_:(v : Value.t)]
-     in
+     let sep = string_exn par sep in
      list
      |> Value.to_list_exn par
      |> Parallel.Arrays.Iarray.of_iarray

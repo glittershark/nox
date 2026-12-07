@@ -294,3 +294,79 @@ let%expect_test "builtins.nixVersion" =
   require_does_raise (fun () -> test_parse_and_eval "nixVersion");
   [%expect {| ("Identifier not bound" (ident nixVersion)) |}]
 ;;
+
+let%expect_test "builtins.compareVersions" =
+  let test v1 v2 =
+    test_parse_and_eval
+      [%string
+        {|[ (builtins.compareVersions "%{v1}" "%{v2}") (builtins.compareVersions "%{v2}" "%{v1}") ]|}]
+  in
+  test "1.0" "2.3";
+  [%expect {| [ -1 1 ] |}];
+  test "2.1" "2.3";
+  [%expect {| [ -1 1 ] |}];
+  test "2.3" "2.3";
+  [%expect {| [ 0 0 ] |}];
+  test "2.5" "2.3";
+  [%expect {| [ 1 -1 ] |}];
+  test "3.1" "2.3";
+  [%expect {| [ 1 -1 ] |}];
+  test "2.3.1" "2.3";
+  [%expect {| [ 1 -1 ] |}];
+  test "2.10" "2.9";
+  [%expect {| [ 1 -1 ] |}];
+  (* Non-numeric components sort before numeric ones *)
+  test "2.3.1" "2.3a";
+  [%expect {| [ 1 -1 ] |}];
+  (* ...and "pre" sorts before everything *)
+  test "2.3pre1" "2.3";
+  [%expect {| [ -1 1 ] |}];
+  test "2.3pre3" "2.3pre12";
+  [%expect {| [ -1 1 ] |}];
+  test "2.3pre1" "2.3c";
+  [%expect {| [ -1 1 ] |}];
+  test "2.3pre1" "2.3q";
+  [%expect {| [ -1 1 ] |}];
+  test "2.3a" "2.3c";
+  [%expect {| [ -1 1 ] |}];
+  test "1.0-rc1" "1.0";
+  [%expect {| [ 1 -1 ] |}];
+  (* A missing component sorts before a number *)
+  test "1" "1.0";
+  [%expect {| [ -1 1 ] |}];
+  test "" "";
+  [%expect {| [ 0 0 ] |}];
+  test "" "1";
+  [%expect {| [ -1 1 ] |}];
+  test "" "a";
+  [%expect {| [ -1 1 ] |}];
+  (* Separators are interchangeable, and repeated ones are skipped *)
+  test "1.2" "1-2";
+  [%expect {| [ 0 0 ] |}];
+  test "1..2" "1.2";
+  [%expect {| [ 0 0 ] |}];
+  test "1.2" "1.2.";
+  [%expect {| [ 0 0 ] |}];
+  (* Numbers too big for a C++ int are compared as strings *)
+  test "9999999999" "2";
+  [%expect {| [ -1 1 ] |}];
+  test "2147483647" "2147483646";
+  [%expect {| [ 1 -1 ] |}];
+  test "2147483648" "2147483647";
+  [%expect {| [ -1 1 ] |}];
+  test "007" "7";
+  [%expect {| [ 0 0 ] |}];
+  (* Partial application *)
+  test_parse_and_eval {|map (builtins.compareVersions "1.5") [ "1.4" "1.5" "1.6" ]|};
+  [%expect {| [ 1 0 -1 ] |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.compareVersions 1 { }");
+  [%expect {| ("Expected a string, but got:" (Integer 1)) |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.compareVersions "abd" { }|});
+  [%expect {| ("Expected a string, but got:" (Attrs ((attrs ())))) |}];
+  (* Strings aren't coerced *)
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.compareVersions "1" { outPath = "1"; }|});
+  [%expect
+    {| ("Expected a string, but got:" (Attrs ((attrs ((outPath (Thunk <thunk>))))))) |}]
+;;
