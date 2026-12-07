@@ -126,6 +126,190 @@ let%expect_test "identifiers" =
   [%expect {| ((desc (Ident foo'))) |}]
 ;;
 
+let%expect_test "dynamic attrs" =
+  test "foo.${bar}";
+  [%expect
+    {|
+    ((
+      desc (
+        Select
+        (source ((desc (Ident foo))))
+        (path ((String_attr ((Interp ((desc (Ident bar))))))))
+        (default ()))))
+    |}];
+  test {|foo.${"a" + "b"}.c|};
+  [%expect
+    {|
+    ((
+      desc (
+        Select
+        (source ((desc (Ident foo))))
+        (path (
+          (String_attr ((
+            Interp ((
+              desc (
+                Bin_op
+                (lhs ((desc (String_lit (parts ((Lit a)))))))
+                (op Plus)
+                (rhs ((desc (String_lit (parts ((Lit b)))))))))))))
+          (Ident_attr c)))
+        (default ()))))
+    |}];
+  test "foo ? ${bar}";
+  [%expect
+    {|
+    ((
+      desc (
+        Has_attr
+        (scrutinee ((desc (Ident foo))))
+        (attr_path ((String_attr ((Interp ((desc (Ident bar)))))))))))
+    |}];
+  test "{ ${foo} = 1; a.${b}.c = 2; }";
+  [%expect
+    {|
+    ((
+      desc (
+        Attrset (
+          (attrs (
+            (Plain (
+              ((String_attr ((Interp ((desc (Ident foo)))))))
+              ((desc (Lit (Integer 1))))))
+            (Plain (
+              ((Ident_attr a)
+               (String_attr ((Interp ((desc (Ident b))))))
+               (Ident_attr c))
+              ((desc (Lit (Integer 2))))))))
+          (recursive false)))))
+    |}];
+  (* The [}] closing the interpolation doesn't close the attrset *)
+  test "{ ${foo} = { }; }";
+  [%expect
+    {|
+    ((
+      desc (
+        Attrset (
+          (attrs ((
+            Plain (
+              ((String_attr ((Interp ((desc (Ident foo)))))))
+              ((desc (Attrset ((attrs ()) (recursive false)))))))))
+          (recursive false)))))
+    |}];
+  (* [${"a"}] is static, the same as ["a"] *)
+  test {|foo.${"a"}|};
+  [%expect
+    {|
+    ((
+      desc (
+        Select
+        (source ((desc (Ident foo))))
+        (path ((String_attr ((Lit a)))))
+        (default ()))))
+    |}];
+  test {|foo.${""}|};
+  [%expect
+    {|
+    ((
+      desc (
+        Select
+        (source ((desc (Ident foo))))
+        (path ((String_attr ())))
+        (default ()))))
+    |}];
+  (* ...but other strings aren't *)
+  test {|foo.${"${a}"}|};
+  [%expect
+    {|
+    ((
+      desc (
+        Select
+        (source ((desc (Ident foo))))
+        (path ((
+          String_attr ((
+            Interp ((desc (String_lit (parts ((Interp ((desc (Ident a))))))))))))))
+        (default ()))))
+    |}];
+  (* Dynamic attributes aren't allowed outside attribute paths *)
+  test_fails "${foo}";
+  [%expect
+    {| ("Line 1, characters 0-2:\n1 | ${foo}\n    ^^\nError: [parser] unexpected token\n") |}];
+  test_fails "foo.${a}${b}";
+  [%expect
+    {| ("Line 1, characters 8-10:\n1 | foo.${a}${b}\n            ^^\nError: [parser] unexpected token\n") |}]
+;;
+
+let%expect_test "dynamic attrs in inherit and let" =
+  (* Static ones are allowed *)
+  test {|{ inherit ${"a"} "b"; inherit (x) ${"c"}; }|};
+  [%expect
+    {|
+    ((
+      desc (
+        Attrset (
+          (attrs (
+            (Inherit (
+              (String_attr ((Lit a)))
+              (String_attr ((Lit b)))))
+            (Inherit_from
+              (from ((desc (Ident x))))
+              (attrs ((String_attr ((Lit c))))))))
+          (recursive false)))))
+    |}];
+  test {|let ${"a"} = 1; "b" = 2; in a|};
+  [%expect
+    {|
+    ((
+      desc (
+        Let
+        (bindings (
+          (Plain (((String_attr ((Lit a)))) ((desc (Lit (Integer 1))))))
+          (Plain (((String_attr ((Lit b)))) ((desc (Lit (Integer 2))))))))
+        (body ((desc (Ident a)))))))
+    |}];
+  test "let ${(''a'')} = 1; in a";
+  [%expect
+    {|
+    ((
+      desc (
+        Let
+        (bindings ((Plain (((String_attr ((Lit a)))) ((desc (Lit (Integer 1))))))))
+        (body ((desc (Ident a)))))))
+    |}];
+  (* So are dynamic ones below the top level of a [let] binding *)
+  test "let a.${x} = 1; in a";
+  [%expect
+    {|
+    ((
+      desc (
+        Let
+        (bindings ((
+          Plain (
+            ((Ident_attr a) (String_attr ((Interp ((desc (Ident x)))))))
+            ((desc (Lit (Integer 1))))))))
+        (body ((desc (Ident a)))))))
+    |}];
+  test_fails "{ inherit ${foo}; }";
+  [%expect
+    {| ("Line 1, characters 12-15:\n1 | { inherit ${foo}; }\n                ^^^\nError: [parser] unexpected token\n") |}];
+  test_fails {|{ inherit (x) ${foo}; }|};
+  [%expect
+    {| ("Line 1, characters 16-19:\n1 | { inherit (x) ${foo}; }\n                    ^^^\nError: [parser] unexpected token\n") |}];
+  test_fails {|{ inherit "${"a"}"; }|};
+  [%expect
+    {| ("Line 1, characters 11-13:\n1 | { inherit \"${\"a\"}\"; }\n               ^^\nError: [parser] unexpected token\n") |}];
+  test_fails {|let ${"a" + ""} = 1; in a|};
+  [%expect
+    {| ("Line 1, characters 10-11:\n1 | let ${\"a\" + \"\"} = 1; in a\n              ^\nError: [parser] unexpected token\n") |}];
+  test_fails {|let "${"a"}" = 1; in a|};
+  [%expect
+    {| ("Line 1, characters 5-7:\n1 | let \"${\"a\"}\" = 1; in a\n         ^^\nError: [parser] unexpected token\n") |}];
+  test_fails {|let
+  b = 1;
+  ${"${"a"}"} = 1;
+in a|};
+  [%expect
+    {| ("Line 3, characters 5-7:\n3 |   ${\"${\"a\"}\"} = 1;\n         ^^\nError: [parser] unexpected token\n") |}]
+;;
+
 let%expect_test "attr select" =
   test "foo.bar";
   [%expect

@@ -33,6 +33,16 @@ open! Core
 let expr loc (desc : Types.expr_desc) : Types.expr =
   { desc; loc = Location.of_positions loc }
 
+(* [${e}]. As in nix, it's static (the same as [a]) if [e] is a string literal without
+   interpolation, like [${"a"}]. Otherwise it's represented the same way as ["${e}"]. *)
+let dynamic_attr (e : Types.expr) : Types.attr =
+  match e.desc with
+  | String_lit { parts }
+    when Iarray.for_all parts ~f:(function
+           | (Lit _ : Types.string_part) -> true
+           | Interp _ -> false) -> String_attr parts
+  | _ -> String_attr [: Interp e :]
+
 let merge_parts (parts : Types.string_part list) =
   let rec merge (acc : Types.string_part list) (parts : Types.string_part list) =
     match acc, parts with
@@ -160,7 +170,7 @@ expr_function:
     { expr $loc (Assert { cond; body }) }
   | WITH attrs=expr SEMI body=expr_function
     { expr $loc (With { attrs; body }) }
-  | LET bindings=binding+ IN body=expr_function
+  | LET bindings=let_binding+ IN body=expr_function
     { expr $loc (Let { bindings = Iarray.of_list bindings; body }) }
   | e=expr_if { e }
   ;
@@ -275,22 +285,68 @@ ind_string_part:
 binding:
   | a=attr_path EQUAL value=expr SEMI
     { Plain (a, value) }
-  | INHERIT attrs=attr+ SEMI
-    { Inherit (Iarray.of_list attrs) }
-  | INHERIT LPAR from=expr RPAR attrs=attr+ SEMI
+  | i=inherit_ { i }
+  ;
+
+(* As in nix, the first attribute of a [let] binding can't be dynamic *)
+let_binding:
+  | a=static_attr EQUAL value=expr SEMI
+    { (Plain ([: a :], value) : Types.binding) }
+  | a=static_attr DOT p=attr_path EQUAL value=expr SEMI
+    { (Plain (Iarray.append [: a :] p, value) : Types.binding) }
+  | i=inherit_ { i }
+  ;
+
+(* As in nix, inherited attributes can't be dynamic *)
+inherit_:
+  | INHERIT attrs=static_attr+ SEMI
+    { (Inherit (Iarray.of_list attrs) : Types.binding) }
+  | INHERIT LPAR from=expr RPAR attrs=static_attr+ SEMI
     { Inherit_from { from; attrs = Iarray.of_list attrs } }
+  ;
+
+(* An attribute whose name doesn't depend on evaluation. As in nix, that includes
+   [${"a"}], when the interpolated expression is a string literal. *)
+static_attr:
+  | i=ident { (Ident_attr i : Types.attr) }
+  | s=plain_string { (String_attr (Iarray.of_list s) : Types.attr) }
+  | DOLLAR_CURLY s=static_string RCURLY { (String_attr (Iarray.of_list s) : Types.attr) }
+  ;
+
+(* A string literal without interpolation *)
+static_string:
+  | s=plain_string { s }
+  | IND_STRING_START parts=static_ind_string_part* IND_STRING_END
+    { strip_indentation parts }
+  | LPAR s=static_string RPAR { s }
+  ;
+
+plain_string:
+  | STRING_START parts=STRING_PART* STRING_END
+    { merge_parts (List.map parts ~f:(fun s : Types.string_part -> Lit s)) }
+  ;
+
+static_ind_string_part:
+  | s=STRING_PART { Text s }
+  | s=IND_STRING_ESCAPE { Escaped s }
   ;
 
 attr_path:
   p=attr_path_aux { Vec.to_iarray p }
 
+(* An attribute in an attribute path, which unlike in [inherit] can be dynamic *)
+attr_path_elem:
+  | a=attr { a }
+  | DOLLAR_CURLY e=expr RCURLY { dynamic_attr e }
+  ;
+
 attr_path_aux:
-  | p=attr_path_aux DOT a=attr
+  | p=attr_path_aux DOT a=attr_path_elem
     {
       Vec.push_back p a;
       p
     }
-  | a=attr
+  | a=attr_path_elem
     {
       let p = Vec.create () in
       Vec.push_back p a;

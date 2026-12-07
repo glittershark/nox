@@ -618,6 +618,49 @@ let%expect_test "assert" =
   [%expect {| "Assertion failed" |}]
 ;;
 
+let%expect_test "dynamic attrs" =
+  test_parse_and_eval {| let bar = "b"; foo = { b = 1; }; in foo.${bar} |};
+  [%expect {| 1 |}];
+  test_parse_and_eval {| { a.b = 2; }.${"a"}.${"b"} |};
+  [%expect {| 2 |}];
+  test_parse_and_eval {| { ab = 3; }.${"a" + "b"} |};
+  [%expect {| 3 |}];
+  test_parse_and_eval {| let x = "y"; in { y.z = 4; }.${x}.z |};
+  [%expect {| 4 |}];
+  test_parse_and_eval {| { a = 1; }.${"b"} or 5 |};
+  [%expect {| 5 |}];
+  test_parse_and_eval {| [ ({ a = 1; } ? ${"a"}) ({ a = 1; } ? ${"b"}) ] |};
+  [%expect {| [ true false ] |}];
+  test_parse_and_eval {| let k = "x"; in { ${k}.y = 1; a.${k} = 2; } |};
+  [%expect {| { a = { x = 2; }; x = { y = 1; }; } |}];
+  test_parse_and_eval {| let k = "x"; in rec { ${k} = 1; y = 2; } |};
+  [%expect {| { x = 1; y = 2; } |}];
+  test_parse_and_eval {| { ${"a b"} = 1; } |};
+  [%expect {| { "a b" = 1; } |}];
+  test_parse_and_eval {| (x: x.${"a"}) { a = 6; } |};
+  [%expect {| 6 |}];
+  require_does_raise (fun () -> test_parse_and_eval {| { a = 1; }.${"b"} |});
+  [%expect {| ("Attr not found" (path ((String_attr ((Lit b)))))) |}];
+  require_does_raise (fun () -> test_parse_and_eval {| { ${1} = 1; } |});
+  [%expect {| "Cannot coerce an integer to a string" |}]
+;;
+
+let%expect_test "static dynamic attrs in inherit and let" =
+  test_parse_and_eval {| let ${"a"} = 1; in a |};
+  [%expect {| 1 |}];
+  test_parse_and_eval {| let a = 1; in { inherit ${"a"}; } |};
+  [%expect {| { a = 1; } |}];
+  test_parse_and_eval {| { inherit ({ b = 2; }) ${"b"}; } |};
+  [%expect {| { b = 2; } |}];
+  test_parse_and_eval {| rec { ${"c"} = d; d = 1; b = c; } |};
+  [%expect {| { b = 1; c = 1; d = 1; } |}];
+  test_parse_and_eval
+    {| let ${("a")} = 1; ${''b''} = 2; in { inherit ${(''a'')} ${"b"}; } |};
+  [%expect {| { a = 1; b = 2; } |}];
+  test_parse_and_eval {| let ${"a"}.${"b"} = 1; in a |};
+  [%expect {| { b = 1; } |}]
+;;
+
 let%expect_test "has_attr" =
   test_parse_and_eval "{} ? x";
   [%expect {| false |}];
@@ -915,13 +958,6 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected ok"
-        (path eval-fail-dynamic-attrs-let-3.nix)
-        (value (Integer 1)))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
       ("Skipped test" (file eval-fail-infinite-recursion-builtin.skip.nix))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
@@ -1157,22 +1193,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-dotslash-abs-fatal.nix)
         (err ("Attr not found" (path ((Ident_attr isPath))))))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-dynamic-attrs-3.nix)
-        (err (
-          "File \"eval-okay-dynamic-attrs-3.nix\", line LINE, characters C1-C2:\n3 |   ${\"a\"} = 1;\n      ^\nError: [lexer] unexpected character: '$\n")))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-dynamic-attrs-bare.nix)
-        (err (
-          "File \"eval-okay-dynamic-attrs-bare.nix\", line LINE, characters C1-C2:\n7 |   hasAttrs = { a.b = null; } ? ${aString}.b;\n                                   ^\nError: [lexer] unexpected character: '$\n")))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1417,8 +1437,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-null-dynamic-attrs.nix)
-        (err (
-          "File \"eval-okay-null-dynamic-attrs.nix\", line LINE, characters C1-C2:\n1 | { ${null} = true; } == { }\n      ^\nError: [lexer] unexpected character: '$\n")))
+        (err  "Cannot coerce null to a string"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1700,8 +1719,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-zipAttrsWith.nix)
-        (err (
-          "File \"eval-okay-zipAttrsWith.nix\", line LINE, characters C1-C2:\n7 |   map (n: { ${builtins.substring n 1 str} = n; }) (range 0 31)\n                ^\nError: [lexer] unexpected character: '$\n")))
+        (err ("Attr not found" (path ((Ident_attr zipAttrsWith))))))
       |}]
   ;;
 end

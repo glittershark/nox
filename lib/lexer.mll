@@ -108,6 +108,8 @@ rule token st = parse
   | ')' { RPAR }
   | '{' { push st Brace; LCURLY }
   | '}' { pop st; RCURLY }
+  (* A dynamic attribute, like [x.${y}] *)
+  | "${" { push st Interp; DOLLAR_CURLY }
   | '[' { LSQUARE }
   | ']' { RSQUARE }
   | ';' { SEMI }
