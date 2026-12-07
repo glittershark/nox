@@ -294,6 +294,37 @@ let%expect_test "comparison precedence" =
   [%expect {| true |}]
 ;;
 
+let%expect_test "float literals" =
+  test_parse_and_eval ".5";
+  [%expect {| 0.5 |}];
+  test_parse_and_eval "1.e20 == 100000000000000000000.0";
+  [%expect {| true |}];
+  test_parse_and_eval ".5e2 == 50.0";
+  [%expect {| true |}];
+  test_parse_and_eval "1.5E-3 == 0.0015";
+  [%expect {| true |}];
+  test_parse_and_eval "let e2 = 3; in [ (1.5e2 == 150.0) e2 ]";
+  [%expect {| [ true 3 ] |}];
+  test_parse_and_eval "1-1";
+  [%expect {| 0 |}];
+  require_does_raise (fun () -> test_parse_and_eval "01.5");
+  [%expect {| "Expected function" |}]
+;;
+
+let%expect_test "unary negation of floats" =
+  test_parse_and_eval "(-1.5)";
+  [%expect {| -1.5 |}];
+  test_parse_and_eval "let x = 1.5; in [ (-x) (--x) ]";
+  [%expect {| [ -1.5 1.5 ] |}];
+  test_parse_and_eval "(-1.5 < -1)";
+  [%expect {| true |}];
+  (* [-x] is [0 - x], so this is positive zero *)
+  test_parse_and_eval "toString (-(0.0))";
+  [%expect {| "0.000000" |}];
+  require_does_raise (fun () -> test_parse_and_eval {|(-"a")|});
+  [%expect {| ("Expected a number, but got:" (String a)) |}]
+;;
+
 let%expect_test "unary negation" =
   test_parse_and_eval "(-4)";
   [%expect {| -4 |}];

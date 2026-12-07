@@ -81,12 +81,12 @@ let ident =
   ident_start_char ident_char*
   | '\'' ((ident_start_char | [ '0'-'9' '-']) ident_char*)?
 
+(* As in nix's lexer. There are no negative literals: [-] is always an operator. *)
 let decimal_literal =
-  '-'? ['0'-'9'] ['0'-'9']*
+  ['0'-'9']+
 let float_literal =
-  '-'? ['0'-'9'] ['0'-'9']*
-  ('.' ['0'-'9']* )
-  (['e' 'E'] ['+' '-']? ['0'-'9'] ['0'-'9' '_']* )?
+  (['1'-'9'] ['0'-'9']* '.' ['0'-'9']* | '0'? '.' ['0'-'9']+)
+  (['e' 'E'] ['+' '-']? ['0'-'9']+)?
 
 let int_literal =
   decimal_literal

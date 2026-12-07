@@ -105,7 +105,12 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
        Bool (has attrs 0)
      | _ -> Bool false)
   | Not expr -> expr |> eval par ~env |> Value.to_bool_exn par |> not |> Bool
-  | Negate expr -> expr |> eval par ~env |> Value.to_int_exn par |> Int.neg |> Integer
+  | Negate expr ->
+    (* Nix defines [-x] as [0 - x], so [-(0.0)] is [0.0], not [-0.0] *)
+    (match expr |> eval par ~env |> Value.recursive_force par with
+     | Integer i -> Integer (0 - i)
+     | Float f -> Float (0. -. f)
+     | v -> raise_s [%message "Expected a number, but got:" ~_:(v : Value.t)])
   | If { cond; then_; else_ } ->
     let cond = eval par ~env cond in
     if Value.to_bool_exn par cond then eval par ~env then_ else eval par ~env else_

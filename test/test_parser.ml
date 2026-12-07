@@ -18,13 +18,90 @@ let%expect_test "floats" =
   test "1.234";
   [%expect {| ((desc (Lit (Float 1.234)))) |}];
   test "-5.678";
-  [%expect {| ((desc (Lit (Float -5.678)))) |}];
+  [%expect {| ((desc (Negate ((desc (Lit (Float 5.678))))))) |}];
   test "-5.678E4";
-  [%expect {| ((desc (Lit (Float -56780)))) |}];
+  [%expect {| ((desc (Negate ((desc (Lit (Float 56780))))))) |}];
   test "-5.678E+4";
-  [%expect {| ((desc (Lit (Float -56780)))) |}];
+  [%expect {| ((desc (Negate ((desc (Lit (Float 56780))))))) |}];
   test "-5.678E-4";
-  [%expect {| ((desc (Lit (Float -0.0005678)))) |}]
+  [%expect {| ((desc (Negate ((desc (Lit (Float 0.0005678))))))) |}];
+  test ".5";
+  [%expect {| ((desc (Lit (Float 0.5)))) |}];
+  test "0.5";
+  [%expect {| ((desc (Lit (Float 0.5)))) |}];
+  test "1.";
+  [%expect {| ((desc (Lit (Float 1)))) |}];
+  test "1.e5";
+  [%expect {| ((desc (Lit (Float 100000)))) |}];
+  test ".5e2";
+  [%expect {| ((desc (Lit (Float 50)))) |}];
+  test "1.5e+3";
+  [%expect {| ((desc (Lit (Float 1500)))) |}]
+;;
+
+(* Inputs which look like numbers, but which nix's lexer splits into several tokens *)
+let%expect_test "not-quite floats" =
+  (* An exponent needs a decimal point *)
+  test "1e20";
+  [%expect
+    {|
+    ((
+      desc (Apply (func ((desc (Lit (Integer 1))))) (args (((desc (Ident e20))))))))
+    |}];
+  (* Only one leading zero *)
+  test "01.5";
+  [%expect
+    {|
+    ((
+      desc (
+        Apply
+        (func ((desc (Lit (Integer 1)))))
+        (args (((desc (Lit (Float 0.5)))))))))
+    |}];
+  (* An exponent needs digits, and no underscores *)
+  test "1.5e";
+  [%expect
+    {| ((desc (Apply (func ((desc (Lit (Float 1.5))))) (args (((desc (Ident e)))))))) |}];
+  test "1.5e1_0";
+  [%expect
+    {| ((desc (Apply (func ((desc (Lit (Float 15))))) (args (((desc (Ident _0)))))))) |}];
+  test "1.5.5";
+  [%expect
+    {|
+    ((
+      desc (
+        Apply
+        (func ((desc (Lit (Float 1.5)))))
+        (args (((desc (Lit (Float 0.5)))))))))
+    |}];
+  (* There are no negative literals, so this is subtraction *)
+  test "1-1.5";
+  [%expect
+    {|
+    ((
+      desc (
+        Bin_op
+        (lhs ((desc (Lit (Integer 1)))))
+        (op Minus)
+        (rhs ((desc (Lit (Float 1.5))))))))
+    |}];
+  test "1-1";
+  [%expect
+    {|
+    ((
+      desc (
+        Bin_op
+        (lhs ((desc (Lit (Integer 1)))))
+        (op Minus)
+        (rhs ((desc (Lit (Integer 1))))))))
+    |}];
+  (* ...and negation isn't allowed in list elements *)
+  test_fails "[ -1 ]";
+  [%expect
+    {| ("Line 1, characters 2-3:\n1 | [ -1 ]\n      ^\nError: [parser] unexpected token\n") |}];
+  test_fails "[ -1.5 ]";
+  [%expect
+    {| ("Line 1, characters 2-3:\n1 | [ -1.5 ]\n      ^\nError: [parser] unexpected token\n") |}]
 ;;
 
 let%expect_test "strings" =

@@ -182,8 +182,10 @@ module Round_trippable = struct
         ~init:([], [])
         ~null:(fun (leaves, nodes) variant -> return variant.constructor :: leaves, nodes)
         ~bool:(leaf bool)
-        ~integer:(leaf int)
-        ~float:(leaf Float.gen_normal)
+          (* Negative numbers print like [-1], which (as in nix) isn't a literal, so can't
+             be parsed in a list *)
+        ~integer:(leaf (int_inclusive 0 Int.max_value))
+        ~float:(leaf (map Float.gen_normal ~f:Float.abs))
         ~string:(leaf (string_of (filter char ~f:(fun c -> not (Char.equal c '\000')))))
         ~path:(leaf path_generator)
         ~attrs:
