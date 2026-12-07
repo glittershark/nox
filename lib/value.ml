@@ -77,31 +77,33 @@ let rec deep_force par : t -> t = function
   | t -> t
 ;;
 
+(* Arithmetic on two numbers: integers if both are integers, otherwise floats *)
+let arith par v1 v2 ~op ~int ~float : t =
+  match #(recursive_force par v1, recursive_force par v2) with
+  | #(Integer i1, Integer i2) -> Integer (int i1 i2)
+  | #(Integer i1, Float f2) -> Float (float (Float.of_int i1) f2)
+  | #(Float f1, Integer i2) -> Float (float f1 (Float.of_int i2))
+  | #(Float f1, Float f2) -> Float (float f1 f2)
+  | #(v1, v2) ->
+    raise_s [%message "Cannot do arithmetic on" (op : string) (v1 : t) (v2 : t)]
+;;
+
 let plus par v1 v2 =
   match #(recursive_force par v1, recursive_force par v2) with
-  | #(Integer i1, Integer i2) -> Integer (i1 + i2)
   | #(String s1, String s2) -> String (s1 ^ s2)
-  | _ -> failwith "Cannot + those things I think?"
+  | #(v1, v2) -> arith par v1 v2 ~op:"+" ~int:( + ) ~float:Float.( + )
 ;;
 
-(* TODO: float math *)
-
-let minus par v1 v2 =
-  match #(recursive_force par v1, recursive_force par v2) with
-  | #(Integer i1, Integer i2) -> Integer (i1 - i2)
-  | _ -> failwith "Cannot - those things I think?"
-;;
+let minus par v1 v2 = arith par v1 v2 ~op:"-" ~int:( - ) ~float:Float.( - )
+let mul par v1 v2 = arith par v1 v2 ~op:"*" ~int:( * ) ~float:Float.( * )
 
 let div par v1 v2 =
-  match #(recursive_force par v1, recursive_force par v2) with
-  | #(Integer i1, Integer i2) -> Integer (i1 / i2)
-  | _ -> failwith "Cannot / those things I think?"
-;;
-
-let mul par v1 v2 =
-  match #(recursive_force par v1, recursive_force par v2) with
-  | #(Integer i1, Integer i2) -> Integer (i1 * i2)
-  | _ -> failwith "Cannot * those things I think?"
+  (* Like nix, dividing by zero is an error even for floats *)
+  (match recursive_force par v2 with
+   | Integer 0 -> raise_s [%message "division by zero"]
+   | Float f when Float.equal f 0. -> raise_s [%message "division by zero"]
+   | _ -> ());
+  arith par v1 v2 ~op:"/" ~int:( / ) ~float:Float.( / )
 ;;
 
 (* Like nix's [CompareValues]: numbers, strings and paths compare in the obvious way, and
@@ -185,7 +187,9 @@ module Round_trippable = struct
           (* Negative numbers print like [-1], which (as in nix) isn't a literal, so can't
              be parsed in a list *)
         ~integer:(leaf (int_inclusive 0 Int.max_value))
-        ~float:(leaf (map Float.gen_normal ~f:Float.abs))
+          (* Floats print with 6 significant digits, and without a decimal point if
+             they're whole, so only floats like these round-trip *)
+        ~float:(leaf (map (int_inclusive 0 9999) ~f:(fun n -> Float.of_int n +. 0.5)))
         ~string:(leaf (string_of (filter char ~f:(fun c -> not (Char.equal c '\000')))))
         ~path:(leaf path_generator)
         ~attrs:
@@ -220,7 +224,10 @@ let rec to_string =
     | Bool true -> "true"
     | Bool false -> "false"
     | Integer i -> Int.to_string i
-    | Float f -> Float.to_string f
+    (* Like nix, which uses C++'s default stream formatting: [%g], with 6 significant
+       digits. That prints NaN with its sign, which OCaml's [%g] doesn't. *)
+    | Float f when Float.is_nan f -> if Float.ieee_negative f then "-nan" else "nan"
+    | Float f -> sprintf "%g" f
     | String s ->
       let escaped = escape_string s in
       [%string {|"%{escaped}"|}]

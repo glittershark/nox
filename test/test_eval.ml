@@ -294,6 +294,88 @@ let%expect_test "comparison precedence" =
   [%expect {| true |}]
 ;;
 
+let%expect_test "float arithmetic" =
+  test_parse_and_eval "1.5 + 2.25";
+  [%expect {| 3.75 |}];
+  test_parse_and_eval "1 + 1.5";
+  [%expect {| 2.5 |}];
+  test_parse_and_eval "1.5 + 1";
+  [%expect {| 2.5 |}];
+  test_parse_and_eval "1.5 - 2";
+  [%expect {| -0.5 |}];
+  test_parse_and_eval "2 - 0.5";
+  [%expect {| 1.5 |}];
+  test_parse_and_eval "2.0 * 3";
+  [%expect {| 6 |}];
+  test_parse_and_eval "3 * 0.5";
+  [%expect {| 1.5 |}];
+  test_parse_and_eval "1 / 2.0";
+  [%expect {| 0.5 |}];
+  test_parse_and_eval "7.0 / 2";
+  [%expect {| 3.5 |}];
+  (* Integer division still truncates *)
+  test_parse_and_eval "7 / 2";
+  [%expect {| 3 |}];
+  test_parse_and_eval "1.e308 * 10";
+  [%expect {| inf |}];
+  test_parse_and_eval "0 - 1.e308 * 10";
+  [%expect {| -inf |}];
+  test_parse_and_eval "1.e308 * 10 - 1.e308 * 10";
+  [%expect {| -nan |}];
+  require_does_raise (fun () -> test_parse_and_eval "1 / 0");
+  [%expect {| "division by zero" |}];
+  require_does_raise (fun () -> test_parse_and_eval "1.5 / 0");
+  [%expect {| "division by zero" |}];
+  require_does_raise (fun () -> test_parse_and_eval "1 / 0.0");
+  [%expect {| "division by zero" |}];
+  require_does_raise (fun () -> test_parse_and_eval "1 / (-0.0)");
+  [%expect {| "division by zero" |}];
+  require_does_raise (fun () -> test_parse_and_eval {|1.5 + "a"|});
+  [%expect
+    {|
+    ("Cannot do arithmetic on"
+      (op +)
+      (v1 (Float  1.5))
+      (v2 (String a)))
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "1.5 * true");
+  [%expect
+    {|
+    ("Cannot do arithmetic on"
+      (op *)
+      (v1 (Float 1.5))
+      (v2 (Bool  true)))
+    |}]
+;;
+
+let%expect_test "float printing" =
+  (* Like C++'s default stream formatting: [%g], with 6 significant digits *)
+  test_parse_and_eval "150.0";
+  [%expect {| 150 |}];
+  test_parse_and_eval "0.1";
+  [%expect {| 0.1 |}];
+  test_parse_and_eval "1.0 / 3";
+  [%expect {| 0.333333 |}];
+  test_parse_and_eval "123456.0";
+  [%expect {| 123456 |}];
+  test_parse_and_eval "1234567.0";
+  [%expect {| 1.23457e+06 |}];
+  test_parse_and_eval "999999.5";
+  [%expect {| 1e+06 |}];
+  test_parse_and_eval "1.e20";
+  [%expect {| 1e+20 |}];
+  test_parse_and_eval "0.0001";
+  [%expect {| 0.0001 |}];
+  test_parse_and_eval "0.00001";
+  [%expect {| 1e-05 |}];
+  test_parse_and_eval "0.000123456789";
+  [%expect {| 0.000123457 |}];
+  test_parse_and_eval "[ 0.0 (-0.0) (-1.5) ]";
+  [%expect {| [ 0 0 -1.5 ] |}];
+  test_parse_and_eval "{ a = 2.5; b = [ 1.0 ]; }";
+  [%expect {| { a = 2.5; b = [ 1 ]; } |}]
+;;
+
 let%expect_test "float literals" =
   test_parse_and_eval ".5";
   [%expect {| 0.5 |}];
@@ -1076,7 +1158,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-float.nix)
-        (err (Failure "Cannot + those things I think?")))
+        (err ("Attr not found" (path ((Ident_attr add))))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1428,7 +1510,11 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-string.nix)
-        (err (Failure "Cannot + those things I think?")))
+        (err (
+          "Cannot do arithmetic on"
+          (op +)
+          (v1 (Path b))
+          (v2 (Path d)))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
