@@ -75,7 +75,7 @@ let%expect_test "literal integer, parsed" =
 
 let%expect_test "set with nested attrs" =
   test_parse_and_eval ~force:false ~print:false "{x.y = 4;}";
-  [%expect {| (Attrs ((attrs ((x (Attrs ((attrs ((y (Integer 4))))))))))) |}]
+  [%expect {| (Attrs ((attrs ((x (Thunk (Attrs ((attrs ((y (Integer 4)))))))))))) |}]
 ;;
 
 let%expect_test "recursive attrsets" =
@@ -670,6 +670,46 @@ let%expect_test "dynamic attrs named null are skipped" =
      ["${e}"] from [${e}] apart *)
   test_parse_and_eval ~compare_against_nix:false {| { "${null}" = 1; } |};
   [%expect {| { } |}]
+;;
+
+let%expect_test "dynamic attrs in recursive scope" =
+  test_parse_and_eval {| rec { x = "y"; ${x} = 1; } |};
+  test_parse_and_eval {| rec { x = "y"; "${x}" = 1; } |};
+  test_parse_and_eval {| rec { x = "y"; a."${x}" = 1; } |};
+  test_parse_and_eval {| let x = "y"; a.${x} = 1; in a |};
+  test_parse_and_eval {| let a.${x} = 1; x = "y"; in a |};
+  test_parse_and_eval {| rec { a.${x} = 1; x = "y"; } |};
+  test_parse_and_eval {| rec { b = "c"; x = b; ${x} = 1; } |};
+  test_parse_and_eval {| rec { a.b = "y"; ${a.b} = 1; } |};
+  test_parse_and_eval {| rec { x = "y"; ${x}.${x} = x; } |};
+  test_parse_and_eval {| rec { x = "y"; a."${x}" = 1; a.z = x; } |};
+  test_parse_and_eval {| with { x = "w"; }; rec { x = "y"; ${x} = 1; } |};
+  test_parse_and_eval {| let x = "o"; in { x = "y"; ${x} = 1; } |};
+  (* Null names are skipped in the recursive scope too *)
+  test_parse_and_eval {| rec { x = null; ${x} = 1; a.${x} = 2; b = 3; } |};
+  (* Nested attrsets are lazy, so their names aren't evaluated unless needed *)
+  test_parse_and_eval {| rec { a.${throw "x"} = 1; b = 2; }.b |};
+  [%expect
+    {|
+    { x = "y"; y = 1; }
+    { x = "y"; y = 1; }
+    { a = { y = 1; }; x = "y"; }
+    { y = 1; }
+    { y = 1; }
+    { a = { y = 1; }; x = "y"; }
+    { b = "c"; c = 1; x = "c"; }
+    { a = { b = "y"; }; y = 1; }
+    { x = "y"; y = { y = "y"; }; }
+    { a = { y = 1; z = "y"; }; x = "y"; }
+    { x = "y"; y = 1; }
+    { o = 1; x = "y"; }
+    { a = { }; b = 3; x = null; }
+    2
+    |}];
+  (* Dynamic attributes aren't in scope by name *)
+  require_does_raise (fun () ->
+    test_parse_and_eval {| rec { x = "y"; ${x} = 1; z = y; } |});
+  [%expect {| ("Identifier not bound" (ident y)) |}]
 ;;
 
 let%expect_test "static dynamic attrs in inherit and let" =

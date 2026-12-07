@@ -99,9 +99,11 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
            match Map.find_or_null attrs attr with
            | Null -> false
            | This _ when i = Iarray.length attr_path - 1 -> true
-           | This (Value.Attrs { attrs }) -> has attrs (i + 1)
-           (* Not an attrset, but more attrs in the path *)
-           | _ -> false)
+           | This v ->
+             (match Value.recursive_force par v with
+              | Attrs { attrs } -> has attrs (i + 1)
+              (* Not an attrset, but more attrs in the path *)
+              | _ -> false))
        in
        Bool (has attrs 0)
      | _ -> Bool false)
@@ -264,7 +266,9 @@ and apply_builtin par ~env func_v (builtin : Builtin.t) args_vs ~first_arg =
   else partially_apply ~env func_v ~arity args_vs ~first_arg
 
 and eval_attrset par ~env ~recursive bindings =
-  let res_set_once = Set_once.Atomic.create () in
+  (* The attributes with static names. In a recursive attrset, these are in scope in the
+     bindings, and dynamic names are evaluated in that scope, like nix does. *)
+  let static_set_once = Set_once.Atomic.create () in
   (* The names in scope in the bindings, of a recursive attrset. Bindings with dynamic
      names, like ["${x}" = ...], aren't in scope. *)
   let scope =
@@ -287,12 +291,11 @@ and eval_attrset par ~env ~recursive bindings =
     then
       (* Bound like [let], not [with], so that they take precedence over any [with] *)
       Portable_lazy.from_fun (fun () ->
-        let { Value.Attrs.attrs } = Set_once.Atomic.get_exn res_set_once in
-        Env.merge env (Map.filter_keys attrs ~f:(Set.mem scope)))
+        Env.merge env (Set_once.Atomic.get_exn static_set_once))
     else Portable_lazy.from_val env
   in
-  (* Like [delay ~env:binding_env], but [binding_env] can't be forced until the attrset
-     has been built *)
+  (* Like [delay ~env:binding_env], but [binding_env] can't be forced until the static
+     attributes have been collected *)
   let delay_binding par (expr : Ast.expr) =
     if not recursive
     then delay par ~env expr
@@ -306,65 +309,79 @@ and eval_attrset par ~env ~recursive bindings =
   let already_defined key =
     raise_s [%message "Attribute already defined" ~_:(key : Ident.t)]
   in
-  let res =
-    { Value.Attrs.attrs =
-        (* TODO: parallel fold with recursive merge *)
-        Iarray.fold
-          bindings
-          ~init:(Ident.Map.empty : Value.t Ident.Map.t)
-          ~f:(fun res binding ->
-            match binding with
-            | Plain (attrpath, expr) ->
-              let rec assign m n =
-                match n with
-                | 0 -> m
-                | n ->
-                  (match
-                     Iarray.get attrpath (Iarray.length attrpath - n)
-                     |> eval_binding_name par ~env
-                   with
-                   | Null -> m
-                   | This key ->
-                     (match n with
-                      | 1 -> Map.set m ~key ~data:(delay_binding par expr)
-                      | n ->
-                        Map.update m key ~f:(fun next ->
-                          let next =
-                            match Option.map ~f:(Value.recursive_force par) next with
-                            | None -> Ident.Map.empty
-                            | Some (Value.Attrs { attrs }) -> attrs
-                            | _ -> already_defined key
-                          in
-                          Value.Attrs { attrs = assign next (n - 1) })
-                        [@nontail]))
-              in
-              assign res (Iarray.length attrpath) [@nontail]
-            | Inherit attrs ->
-              Iarray.fold attrs ~init:res ~f:(fun res attr ->
-                let ident = eval_attr par ~env attr in
-                (* Not [Env.find_exn], which would force any [with] *)
-                let data = delay par ~env { desc = Ident ident; loc = Location.none } in
-                match Map.add res ~key:ident ~data with
-                | `Ok m -> m
-                | `Duplicate -> already_defined ident)
-              [@nontail]
-            | Inherit_from { from; attrs } ->
-              let from = delay_binding par from in
-              Iarray.fold attrs ~init:res ~f:(fun res attr ->
-                let ident = eval_attr par ~env attr in
-                let data =
-                  Value.thunk (fun par ->
-                    let from = Value.to_attrs_exn par from in
-                    Map.find_exn from.attrs ident)
-                in
-                match Map.add res ~key:ident ~data with
-                | `Ok m -> m
-                | `Duplicate -> already_defined ident)
-              [@nontail])
-    }
+  (* Assign [expr] to the attribute [key] of [m], or to the path [rest] under it. As in
+     nix, where [a.b = e] means [a = { b = e; }], nested attrsets are lazy, and the names
+     in [rest] are evaluated in [binding_env]. *)
+  let rec assign par m ~key (rest : Ast.attr list) expr =
+    match rest with
+    | [] -> Map.set m ~key ~data:(delay_binding par expr)
+    | attr :: rest ->
+      let prev = Map.find m key in
+      Map.set
+        m
+        ~key
+        ~data:
+          (Value.thunk (fun par ->
+             let next =
+               match Option.map ~f:(Value.recursive_force par) prev with
+               | None -> Ident.Map.empty
+               | Some (Value.Attrs { attrs }) -> attrs
+               | _ -> already_defined key
+             in
+             match eval_binding_name par ~env:(Portable_lazy.force binding_env) attr with
+             | Null -> Value.Attrs { attrs = next }
+             | This key -> Value.Attrs { attrs = assign par next ~key rest expr }))
   in
-  Set_once.Atomic.set_exn res_set_once res;
-  res
+  (* Static names first, so that they're in scope when evaluating dynamic names *)
+  let static_attrs =
+    (* TODO: parallel fold with recursive merge *)
+    Iarray.fold
+      bindings
+      ~init:(Ident.Map.empty : Value.t Ident.Map.t)
+      ~f:(fun res binding ->
+        match binding with
+        | Plain (attrpath, expr) ->
+          (match static_attr_name (Iarray.get attrpath 0) with
+           | This key -> assign par res ~key (List.tl_exn (Iarray.to_list attrpath)) expr
+           | Null -> res)
+        | Inherit attrs ->
+          Iarray.fold attrs ~init:res ~f:(fun res attr ->
+            let ident = eval_attr par ~env attr in
+            (* Not [Env.find_exn], which would force any [with] *)
+            let data = delay par ~env { desc = Ident ident; loc = Location.none } in
+            match Map.add res ~key:ident ~data with
+            | `Ok m -> m
+            | `Duplicate -> already_defined ident)
+          [@nontail]
+        | Inherit_from { from; attrs } ->
+          let from = delay_binding par from in
+          Iarray.fold attrs ~init:res ~f:(fun res attr ->
+            let ident = eval_attr par ~env attr in
+            let data =
+              Value.thunk (fun par ->
+                let from = Value.to_attrs_exn par from in
+                Map.find_exn from.attrs ident)
+            in
+            match Map.add res ~key:ident ~data with
+            | `Ok m -> m
+            | `Duplicate -> already_defined ident)
+          [@nontail])
+  in
+  Set_once.Atomic.set_exn static_set_once static_attrs;
+  { Value.Attrs.attrs =
+      Iarray.fold bindings ~init:static_attrs ~f:(fun res binding ->
+        match binding with
+        | Plain (attrpath, expr) ->
+          let attr = Iarray.get attrpath 0 in
+          (match static_attr_name attr with
+           | This _ -> res
+           | Null ->
+             (match eval_binding_name par ~env:(Portable_lazy.force binding_env) attr with
+              | Null -> res
+              | This key ->
+                assign par res ~key (List.tl_exn (Iarray.to_list attrpath)) expr))
+        | Inherit _ | Inherit_from _ -> res)
+  }
 
 (* The name of [attr], if it doesn't depend on evaluation *)
 and static_attr_name (attr : Ast.attr) : Ident.t or_null =
