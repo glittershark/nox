@@ -645,6 +645,33 @@ let%expect_test "dynamic attrs" =
   [%expect {| "Cannot coerce an integer to a string" |}]
 ;;
 
+let%expect_test "dynamic attrs named null are skipped" =
+  test_parse_and_eval {| { ${null} = true; } |};
+  [%expect {| { } |}];
+  test_parse_and_eval {| { ${null} = 1; ${null} = 2; } |};
+  [%expect {| { } |}];
+  test_parse_and_eval {| { a.${null} = 1; } |};
+  [%expect {| { a = { }; } |}];
+  test_parse_and_eval {| { ${null}.a = 1; } |};
+  [%expect {| { } |}];
+  test_parse_and_eval {| { ${null} = throw "x"; a.${null} = 2; a.b = 3; } |};
+  [%expect {| { a = { b = 3; }; } |}];
+  test_parse_and_eval {| rec { ${null} = 1; b = 2; } |};
+  [%expect {| { b = 2; } |}];
+  test_parse_and_eval
+    {| let k = null; in { ${k} = 1; ${if true then "x" else null} = 2; } |};
+  [%expect {| { x = 2; } |}];
+  (* Selecting with a null name is still an error *)
+  require_does_raise (fun () -> test_parse_and_eval {| { a = 1; }.${null} |});
+  [%expect {| "Cannot coerce null to a string" |}];
+  require_does_raise (fun () -> test_parse_and_eval {| { a = 1; } ? ${null} |});
+  [%expect {| "Cannot coerce null to a string" |}];
+  (* Nix raises here, as ["${null}"] can't coerce null to a string, but we can't tell
+     ["${e}"] from [${e}] apart *)
+  test_parse_and_eval ~compare_against_nix:false {| { "${null}" = 1; } |};
+  [%expect {| { } |}]
+;;
+
 let%expect_test "static dynamic attrs in inherit and let" =
   test_parse_and_eval {| let ${"a"} = 1; in a |};
   [%expect {| 1 |}];
@@ -1431,13 +1458,6 @@ module%test Lang_tests = struct
          "{ set1 = { a = 1; b = 2; }; set2 = { a = 1; b = 2; }; set3 = { a = 1; b = 2; }; set4 = { a = 1; b = 2; }; }")
         (actual
          "{ set1 = { b = 2; }; set2 = { a = 1; }; set3 = { a = 1; b = 2; }; set4 = { a = 1; b = 2; }; }"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-null-dynamic-attrs.nix)
-        (err  "Cannot coerce null to a string"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

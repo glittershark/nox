@@ -319,21 +319,24 @@ and eval_attrset par ~env ~recursive bindings =
                 match n with
                 | 0 -> m
                 | n ->
-                  let key =
-                    Iarray.get attrpath (Iarray.length attrpath - n) |> eval_attr par ~env
-                  in
-                  (match n with
-                   | 1 -> Map.set m ~key ~data:(delay_binding par expr)
-                   | n ->
-                     Map.update m key ~f:(fun next ->
-                       let next =
-                         match Option.map ~f:(Value.recursive_force par) next with
-                         | None -> Ident.Map.empty
-                         | Some (Value.Attrs { attrs }) -> attrs
-                         | _ -> already_defined key
-                       in
-                       Value.Attrs { attrs = assign next (n - 1) })
-                     [@nontail])
+                  (match
+                     Iarray.get attrpath (Iarray.length attrpath - n)
+                     |> eval_binding_name par ~env
+                   with
+                   | Null -> m
+                   | This key ->
+                     (match n with
+                      | 1 -> Map.set m ~key ~data:(delay_binding par expr)
+                      | n ->
+                        Map.update m key ~f:(fun next ->
+                          let next =
+                            match Option.map ~f:(Value.recursive_force par) next with
+                            | None -> Ident.Map.empty
+                            | Some (Value.Attrs { attrs }) -> attrs
+                            | _ -> already_defined key
+                          in
+                          Value.Attrs { attrs = assign next (n - 1) })
+                        [@nontail]))
               in
               assign res (Iarray.length attrpath) [@nontail]
             | Inherit attrs ->
@@ -379,6 +382,26 @@ and static_attr_name (attr : Ast.attr) : Ident.t or_null =
               | Lit s -> acc ^ s
               | Interp _ -> assert false)))
     else Null
+
+(* The name bound by a binding in an attrset, or [Null] if the binding should be skipped.
+   Like nix, a dynamic name like [${e}] that evaluates to [null] skips the binding.
+
+   [${e}] is represented the same way as ["${e}"], so this also skips ["${e}"] bindings
+   where [e] is [null], which nix rejects as it can't coerce [null] to a string. *)
+and eval_binding_name par ~env (attr : Ast.attr) : Ident.t or_null =
+  match attr with
+  | String_attr [: Interp expr :] ->
+    (match Value.recursive_force par (eval par ~env expr) with
+     | Null -> Null
+     | v ->
+       This
+         (Ident.of_string
+            (coerce_to_string
+               par
+               ~env
+               ~kind:Value.Coercion_kind.for_string_interpolation
+               v)))
+  | attr -> This (eval_attr par ~env attr)
 
 and eval_attr par ~env (attr : Ast.attr) =
   match attr with
