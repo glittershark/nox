@@ -249,16 +249,8 @@ module Coercion_kind = struct
   [@@deriving sexp_of]
 
   let for_string_interpolation = { strong = false; import_paths = true }
+  let for_to_string = { strong = true; import_paths = false }
 end
-
-let rec coerce_to_string par ~kind t =
-  match t, kind with
-  | Thunk t, _ -> coerce_to_string par ~kind (Parallel.Lazy.force par t)
-  | String s, _ -> s
-  | Path _, { Coercion_kind.import_paths = true; _ } -> failwith "TODO: import path"
-  | Path p, { import_paths = false; _ } -> File_path.Absolute.to_string p
-  | _ -> failwith "TODO: other coercions"
-;;
 
 let is_null par t =
   match recursive_force par t with

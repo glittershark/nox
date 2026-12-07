@@ -397,8 +397,57 @@ and eval_string_parts par ~env parts =
       | Interp expr ->
         expr
         |> eval ~env par
-        |> Value.coerce_to_string par ~kind:Value.Coercion_kind.for_string_interpolation)
+        |> coerce_to_string par ~env ~kind:Value.Coercion_kind.for_string_interpolation)
     ~combine:(fun par s1 s2 -> s1 ^ s2)
+
+(* Like nix's [EvalState::coerceToString] *)
+and coerce_to_string par ~env ~(kind : Value.Coercion_kind.t) (v : Value.t) =
+  let cannot_coerce what =
+    raise_s [%message [%string "Cannot coerce %{what} to a string"]]
+  in
+  match Value.recursive_force par v with
+  | String s -> s
+  | Path _ when kind.import_paths -> failwith "TODO: import path"
+  | Path p -> File_path.Absolute.to_string p
+  | Attrs { attrs } as self ->
+    (match Map.find attrs (Ident.of_string "__toString") with
+     | Some to_string ->
+       apply par ~env to_string [: self :] |> coerce_to_string par ~env ~kind
+     | None ->
+       (match Map.find attrs (Ident.of_string "outPath") with
+        | Some out_path -> coerce_to_string par ~env ~kind out_path
+        | None -> cannot_coerce "a set"))
+  | Bool true when kind.strong -> "1"
+  | (Bool false | Null) when kind.strong -> ""
+  | Integer i when kind.strong -> Int.to_string i
+  (* Like C++'s [std::to_string] *)
+  | Float f when kind.strong -> sprintf "%f" f
+  | List elts when kind.strong ->
+    let strings =
+      elts
+      |> Parallel.Arrays.Iarray.of_iarray
+      |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
+        coerce_to_string par ~env ~kind elt)
+      |> Parallel.Arrays.Iarray.to_iarray
+    in
+    let buf = Buffer.create 16 in
+    Iarray.iteri strings ~f:(fun i s ->
+      Buffer.add_string buf s;
+      (* Elements are separated by spaces, except after empty lists (as in nix) *)
+      let is_empty_list =
+        match Value.recursive_force par (Iarray.get elts i) with
+        | List l -> Iarray.is_empty l
+        | _ -> false
+      in
+      if i < Iarray.length strings - 1 && not is_empty_list then Buffer.add_char buf ' ');
+    Buffer.contents buf
+  | Null -> cannot_coerce "null"
+  | Bool _ -> cannot_coerce "a Boolean"
+  | Integer _ -> cannot_coerce "an integer"
+  | Float _ -> cannot_coerce "a float"
+  | List _ -> cannot_coerce "a list"
+  | Lambda _ | Builtin _ -> cannot_coerce "a function"
+  | Thunk _ -> assert false
 
 and thunk ~env expr = Value.thunk (fun par -> eval par ~env expr)
 

@@ -823,13 +823,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-attrs3.nix)
-        (err ("Identifier not bound" (ident toString))))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-attrs5.nix)
         (err ("Expected an attribute set, but got:" (Integer 123))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
@@ -1059,7 +1052,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-floor-ceil.nix)
-        (err ("Identifier not bound" (ident toString))))
+        (err ("Attr not found" (path ((Ident_attr floor))))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1404,7 +1397,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-string.nix)
-        (err ("Identifier not bound" (ident toString))))
+        (err (Failure "Cannot + those things I think?")))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1448,14 +1441,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-toString-peel.nix)
-        (err (Failure "TODO: other coercions")))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-toString-returning-path.nix)
-        (err ("Identifier not bound" (ident toString))))
+        (err (Failure "TODO: import path")))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

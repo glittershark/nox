@@ -51,11 +51,15 @@ let import par path = !(Obj.magic_uncontended import).portable par path
 
 let toplevel_builtins =
   [ (mk1 "abort"
-     @@ fun par ~env:_ msg ->
+     @@ fun par ~env msg ->
      msg
      |> Value.recursive_force par
-     |> Value.coerce_to_string par ~kind:{ strong = false; import_paths = false }
+     |> Eval.coerce_to_string par ~env ~kind:{ strong = false; import_paths = false }
      |> failwith)
+  ; (mk1 "toString"
+     @@ fun par ~env v ->
+     Value.String
+       (Eval.coerce_to_string par ~env ~kind:Value.Coercion_kind.for_to_string v))
   ; Ident.of_string "true", Value.Bool true
   ; Ident.of_string "false", Bool false
   ; Ident.of_string "null", Null
@@ -87,7 +91,7 @@ let builtins =
      |> Value.List)
   ; (mk2 "concatStringsSep"
      @@ strict2
-     @@ fun par ~env:_ #(sep, list) ->
+     @@ fun par ~env #(sep, list) ->
      let sep =
        match sep with
        | String s -> s
@@ -97,7 +101,11 @@ let builtins =
      |> Value.to_list_exn par
      |> Parallel.Arrays.Iarray.of_iarray
      |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
-       Value.coerce_to_string par ~kind:Value.Coercion_kind.for_string_interpolation elt)
+       Eval.coerce_to_string
+         par
+         ~env
+         ~kind:Value.Coercion_kind.for_string_interpolation
+         elt)
      |> Parallel.Arrays.Iarray.to_iarray
      |> Iarray.to_list
      |> String.concat ~sep
@@ -148,7 +156,7 @@ let builtins =
        })
   ; (mk2 "sub" @@ strict2 @@ fun par ~env:_ #(a, b) -> Value.minus par a b)
   ; (mk3 "substring"
-     @@ fun par ~env:_ #(start, len, s) : Value.t ->
+     @@ fun par ~env #(start, len, s) : Value.t ->
      let #(start, len, s) =
        Parallel.fork_join3
          par
@@ -158,7 +166,11 @@ let builtins =
            start)
          (fun par -> Value.to_int_exn par len)
          (fun par ->
-           Value.coerce_to_string par ~kind:Value.Coercion_kind.for_string_interpolation s)
+           Eval.coerce_to_string
+             par
+             ~env
+             ~kind:Value.Coercion_kind.for_string_interpolation
+             s)
      in
      if start >= String.length s
      then String ""

@@ -187,3 +187,101 @@ let%expect_test "builtins.concatStringsSep" =
     test_parse_and_eval {|builtins.concatStringsSep "foo" [ "a" (assert false; "b") ]|});
   [%expect {| "Assertion failed" |}]
 ;;
+
+let%expect_test "toString" =
+  test_parse_and_eval {|toString "foo"|};
+  [%expect {| "foo" |}];
+  test_parse_and_eval {|builtins.toString "foo"|};
+  [%expect {| "foo" |}];
+  test_parse_and_eval "toString 42";
+  [%expect {| "42" |}];
+  test_parse_and_eval "toString (-42)";
+  [%expect {| "-42" |}];
+  test_parse_and_eval "toString 1.5";
+  [%expect {| "1.500000" |}];
+  test_parse_and_eval "toString 0.1";
+  [%expect {| "0.100000" |}];
+  test_parse_and_eval "toString 123456.789";
+  [%expect {| "123456.789000" |}];
+  test_parse_and_eval "toString true";
+  [%expect {| "1" |}];
+  test_parse_and_eval "toString false";
+  [%expect {| "" |}];
+  test_parse_and_eval "toString null";
+  [%expect {| "" |}];
+  test_parse_and_eval "toString /foo/bar";
+  [%expect {| "/foo/bar" |}]
+;;
+
+let%expect_test "toString of lists" =
+  test_parse_and_eval "toString [ ]";
+  [%expect {| "" |}];
+  test_parse_and_eval {|toString [ 1 "a" true false null 1.5 ]|};
+  [%expect {| "1 a 1   1.500000" |}];
+  test_parse_and_eval "toString [ [ 1 2 ] [ 3 ] ]";
+  [%expect {| "1 2 3" |}];
+  (* No space is added after an empty list *)
+  test_parse_and_eval "toString [ 1 [ ] 2 [ ] ]";
+  [%expect {| "1 2 " |}];
+  test_parse_and_eval "toString [ [ ] [ ] [ ] ]";
+  [%expect {| "" |}];
+  (* ...but is added after other elements that are empty strings *)
+  test_parse_and_eval {|toString [ "" null false "" ]|};
+  [%expect {| "   " |}];
+  test_parse_and_eval "toString (builtins.genList (x: x) 10)";
+  [%expect {| "0 1 2 3 4 5 6 7 8 9" |}];
+  require_does_raise (fun () -> test_parse_and_eval "toString [ 1 { } ]");
+  [%expect {| "Cannot coerce a set to a string" |}]
+;;
+
+let%expect_test "toString of attrsets" =
+  test_parse_and_eval {|toString { __toString = self: "hello"; }|};
+  [%expect {| "hello" |}];
+  (* [__toString] is passed the attrset itself *)
+  test_parse_and_eval {|toString { x = "a"; __toString = self: self.x + "b"; }|};
+  [%expect {| "ab" |}];
+  (* The result of [__toString] is coerced too *)
+  test_parse_and_eval "toString { __toString = self: 42; }";
+  [%expect {| "42" |}];
+  test_parse_and_eval "toString { __toString = self: { __toString = self: [ 1 2 ]; }; }";
+  [%expect {| "1 2" |}];
+  test_parse_and_eval {|toString { outPath = "/some/path"; }|};
+  [%expect {| "/some/path" |}];
+  test_parse_and_eval "toString { outPath = { outPath = 4; }; }";
+  [%expect {| "4" |}];
+  (* [__toString] takes precedence over [outPath] *)
+  test_parse_and_eval {|toString { outPath = "a"; __toString = self: "b"; }|};
+  [%expect {| "b" |}];
+  test_parse_and_eval ~compare_against_nix:false "toString { __toString = self: ./foo; }";
+  [%expect {| "/eval/directory/foo" |}];
+  require_does_raise (fun () -> test_parse_and_eval "toString { a = 1; }");
+  [%expect {| "Cannot coerce a set to a string" |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|toString { __toString = "not a function"; }|});
+  [%expect {| "Expected function" |}]
+;;
+
+let%expect_test "toString errors" =
+  require_does_raise (fun () -> test_parse_and_eval "toString (x: x)");
+  [%expect {| "Cannot coerce a function to a string" |}];
+  require_does_raise (fun () -> test_parse_and_eval "toString builtins.head");
+  [%expect {| "Cannot coerce a function to a string" |}];
+  require_does_raise (fun () -> test_parse_and_eval "toString (assert false; 1)");
+  [%expect {| "Assertion failed" |}]
+;;
+
+let%expect_test "string interpolation uses weak coercion" =
+  test_parse_and_eval {|"${{ __toString = self: "x"; }}"|};
+  [%expect {| "x" |}];
+  test_parse_and_eval {|"${{ outPath = "x"; }}"|};
+  [%expect {| "x" |}];
+  require_does_raise (fun () -> test_parse_and_eval {|"${1}"|});
+  [%expect {| "Cannot coerce an integer to a string" |}];
+  require_does_raise (fun () -> test_parse_and_eval {|"${[ "a" ]}"|});
+  [%expect {| "Cannot coerce a list to a string" |}];
+  require_does_raise (fun () -> test_parse_and_eval {|"${{ __toString = self: null; }}"|});
+  [%expect {| "Cannot coerce null to a string" |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.concatStringsSep "," [ "a" 1 ]|});
+  [%expect {| "Cannot coerce an integer to a string" |}]
+;;

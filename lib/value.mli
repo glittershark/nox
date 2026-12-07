@@ -81,10 +81,10 @@ module Coercion_kind : sig
   [@@deriving sexp_of]
 
   val for_string_interpolation : t
-end
 
-(** Coerce a value to a string *)
-val coerce_to_string : Parallel.t @ local -> kind:Coercion_kind.t -> t -> string
+  (** The coercion done by [builtins.toString] *)
+  val for_to_string : t
+end
 
 val is_null : Parallel.t @ local -> t -> bool
 
