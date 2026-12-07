@@ -505,6 +505,15 @@ let%expect_test "values that are cheap to evaluate aren't thunked" =
     |}]
 ;;
 
+let%expect_test "true, false, and null are identifiers, not tokens" =
+  test_parse_and_eval "let true = 4; in true";
+  [%expect {| 4 |}];
+  test_parse_and_eval "let null = 8; in null";
+  [%expect {| 8 |}];
+  test_parse_and_eval "let false = 12; in false";
+  [%expect {| 12 |}]
+;;
+
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
     let dir = Unix.opendir "lang" in
