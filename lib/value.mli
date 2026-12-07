@@ -44,6 +44,8 @@ end
 
 val plus : Parallel.t @ local -> t -> t -> t
 val minus : Parallel.t @ local -> t -> t -> t
+val div : Parallel.t @ local -> t -> t -> t
+val mul : Parallel.t @ local -> t -> t -> t
 
 (** Force one layer of thunks *)
 val force : Parallel.t @ local -> t -> t

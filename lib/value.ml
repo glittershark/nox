@@ -78,16 +78,30 @@ let rec deep_force par : t -> t = function
 ;;
 
 let plus par v1 v2 =
-  match #(deep_force par v1, deep_force par v2) with
+  match #(recursive_force par v1, recursive_force par v2) with
   | #(Integer i1, Integer i2) -> Integer (i1 + i2)
   | #(String s1, String s2) -> String (s1 ^ s2)
   | _ -> failwith "Cannot + those things I think?"
 ;;
 
+(* TODO: float math *)
+
 let minus par v1 v2 =
-  match #(deep_force par v1, deep_force par v2) with
+  match #(recursive_force par v1, recursive_force par v2) with
   | #(Integer i1, Integer i2) -> Integer (i1 - i2)
   | _ -> failwith "Cannot - those things I think?"
+;;
+
+let div par v1 v2 =
+  match #(recursive_force par v1, recursive_force par v2) with
+  | #(Integer i1, Integer i2) -> Integer (i1 / i2)
+  | _ -> failwith "Cannot / those things I think?"
+;;
+
+let mul par v1 v2 =
+  match #(recursive_force par v1, recursive_force par v2) with
+  | #(Integer i1, Integer i2) -> Integer (i1 * i2)
+  | _ -> failwith "Cannot * those things I think?"
 ;;
 
 let thunk f : t = Thunk (Parallel.Lazy.from_fun (fun par : t -> f par))

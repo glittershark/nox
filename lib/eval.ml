@@ -68,8 +68,10 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
      | Neq -> Bool (not (Value.equal par lhs_v rhs_v))
      | Plus -> Value.plus par lhs_v rhs_v
      | Minus -> Value.minus par lhs_v rhs_v
-     | And | Or -> assert false
-     | _ -> failwith "TODO")
+     | And | Or | Imply -> assert false
+     | Div -> Value.div par lhs_v rhs_v
+     | Mul -> Value.mul par lhs_v rhs_v
+     | Less | Greater | Less_equal | Greater_equal | Update | Concat -> failwith "TODO")
   | Has_attr { scrutinee; attr_path } ->
     let #(scrutinee, attr_path) =
       Parallel.fork_join2

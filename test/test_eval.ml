@@ -176,6 +176,20 @@ let%expect_test "!" =
   [%expect {| true |}]
 ;;
 
+let%expect_test "*" =
+  test_parse_and_eval "2 * 2";
+  [%expect {| 4 |}];
+  test_parse_and_eval "2 * 8";
+  [%expect {| 16 |}]
+;;
+
+let%expect_test "/" =
+  test_parse_and_eval "2 / 2";
+  [%expect {| 1 |}];
+  test_parse_and_eval "8 / 3";
+  [%expect {| 2 |}]
+;;
+
 let%expect_test "unary negation" =
   test_parse_and_eval "(-4)";
   [%expect {| -4 |}];
