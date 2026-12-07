@@ -50,14 +50,22 @@ module Eval = struct
 
     let load = function
       | Expr expr -> return expr
-      | Path path -> Filesystem_async.read_file path
+      | Path path ->
+        let%bind path =
+          if%map Filesystem_async.is_directory_exn path
+          then File_path.append_part path (File_path.Part.of_string "default.nix")
+          else path
+        in
+        Filesystem_async.read_file path
     ;;
 
     let directory = function
       | Expr _ -> Filesystem_async.getcwd ()
       | Path path ->
-        let%map path = Filesystem_async.realpath_relative_to_cwd path in
-        File_path.Absolute.dirname_exn path
+        let%bind path = Filesystem_async.realpath_relative_to_cwd path in
+        if%map Filesystem_async.is_directory_exn (File_path.of_absolute path)
+        then path
+        else File_path.Absolute.dirname_exn path
     ;;
   end
 

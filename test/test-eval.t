@@ -59,3 +59,11 @@ on the other hand, for -file, paths are relative to the directory containing the
   > EOF
   $ nox eval -file dir/test-dotdot.nix
   $TESTCASE_ROOT/file
+
+If -file is given a directory, it evaluates the `default.nix` file in that directory:
+
+  $ cat > dir/default.nix <<EOF
+  > 7
+  > EOF
+  $ nox eval -f dir
+  7
