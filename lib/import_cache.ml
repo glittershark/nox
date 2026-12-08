@@ -8,14 +8,14 @@ let import_cache
 ;;
 
 let do_import par path =
-  let env =
-    Env.create ~directory:(File_path.Absolute.dirname_defaulting_to_root path)
-    |> Builtins.add_to_env
-  in
   let path =
     if Filesystem_core.is_directory_exn (File_path.of_absolute path)
     then File_path.Absolute.append_part path (File_path.Part.of_string "default.nix")
     else path
+  in
+  let env =
+    Env.create ~directory:(File_path.Absolute.dirname_defaulting_to_root path)
+    |> Builtins.add_to_env
   in
   Parser.parse_file path |> Eval.eval par ~env
 ;;
