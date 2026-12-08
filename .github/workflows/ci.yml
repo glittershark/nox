@@ -52,6 +52,9 @@ jobs:
         with:
           path: _opam
           key: opam-deps-${{ runner.os }}-${{ hashFiles('nox.opam') }}
+          # When nox.opam changes, start from the most recent switch so only the
+          # new or changed dependencies need building.
+          restore-keys: opam-deps-${{ runner.os }}-
 
       - name: Install dependencies
         if: steps.deps-cache.outputs.cache-hit != 'true'
