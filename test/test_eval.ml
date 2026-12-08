@@ -406,7 +406,7 @@ let%expect_test "integers and floats compare equal by value" =
   [%expect {| true |}];
   test_parse_and_eval "{ a = 1; } == { a = 1.0; }";
   [%expect {| true |}];
-  (* The integer is converted to a float, losing precision, as in nix *)
+  (* The integer is converted to a float, losing precision *)
   test_parse_and_eval "9007199254740993 == 9007199254740992.0";
   [%expect {| true |}]
 ;;

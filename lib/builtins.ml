@@ -19,7 +19,7 @@ let mk3 name impl =
 
 (* Wrap the implementation of a builtin which is strict in all of its arguments, to force
    them in parallel. If more than one argument raises, the exception from the first one is
-   raised, as in nix. *)
+   raised. *)
 let strict2 impl par ~(env : Env.t) #((a : Value.t), (b : Value.t)) =
   let #(a, b) =
     Parallel.fork_join2
@@ -47,7 +47,7 @@ let string_exn par (v : Value.t) =
   | v -> raise_s [%message "Expected a string, but got:" ~_:(v : Value.t)]
 ;;
 
-(* Like nix's [compareVersions], from libstore/names.cc *)
+(* A port of [compareVersions] from nix's libstore/names.cc *)
 module Version = struct
   (* The next component of [s] starting at [pos], and the position after it. Components
      are separated by [.] and [-], and also split between digits and non-digits. *)

@@ -81,7 +81,7 @@ let ident =
   ident_start_char ident_char*
   | '\'' ((ident_start_char | [ '0'-'9' '-']) ident_char*)?
 
-(* As in nix's lexer. There are no negative literals: [-] is always an operator. *)
+(* There are no negative literals: [-] is always an operator. *)
 let decimal_literal =
   ['0'-'9']+
 let float_literal =
@@ -204,7 +204,7 @@ and string_token st = parse
   | '\\'? '\000' { null_byte () }
   (* Escaped backslash, quote, dollar sign, or any other character *)
   | '\\' (_ as c) { STRING_PART (String.of_char c) }
-  (* In nix, "$${" is the literal text "$${" *)
+  (* "$${" is the literal text "$${" *)
   | "$$" { STRING_PART "$$" }
   | '$' { STRING_PART "$" }
   | newline as nl { Lexing.new_line lexbuf; STRING_PART nl }

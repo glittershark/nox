@@ -85,7 +85,7 @@ let overflow ~verb ~op i1 i2 : unit =
         "integer overflow in %{verb} %{I64.to_string i1} %{op} %{I64.to_string i2}"]]
 ;;
 
-(* Integer arithmetic which, like nix's, raises on overflow instead of wrapping *)
+(* Integer arithmetic which raises on overflow instead of wrapping *)
 module Checked = struct
   open I64.O
 
@@ -145,7 +145,7 @@ let minus par v1 v2 = arith par v1 v2 ~op:"-" ~int:Checked.sub ~float:Float.( - 
 let mul par v1 v2 = arith par v1 v2 ~op:"*" ~int:Checked.mul ~float:Float.( * )
 
 let div par v1 v2 =
-  (* Like nix, dividing by zero is an error even for floats *)
+  (* Dividing by zero is an error even for floats *)
   (match recursive_force par v2 with
    | Integer i when I64.equal i #0L -> raise_s [%message "division by zero"]
    | Float f when Float.equal f 0. -> raise_s [%message "division by zero"]
@@ -161,8 +161,8 @@ let negate par v : t =
   | v -> raise_s [%message "Expected a number, but got:" ~_:(v : t)]
 ;;
 
-(* Like nix's [CompareValues]: numbers, strings and paths compare in the obvious way, and
-   lists compare lexicographically. *)
+(* Nix's [CompareValues]: numbers, strings and paths compare in the obvious way, and lists
+   compare lexicographically. *)
 let rec less_than (par : Parallel.t @ local) v1 v2 =
   match #(recursive_force par v1, recursive_force par v2) with
   | #(Integer i1, Integer i2) -> I64.( < ) i1 i2
@@ -241,8 +241,8 @@ module Round_trippable = struct
     let leaves =
       [ return Null
       ; map bool ~f:(fun b -> Bool b)
-      ; (* Negative numbers print like [-1], which (as in nix) isn't a literal, so can't
-           be parsed in a list *)
+      ; (* Negative numbers print like [-1], which isn't a literal, so can't be parsed in
+           a list *)
         map (Int64.gen_incl 0L Int64.max_value) ~f:(fun i -> Integer (I64.unbox i))
       ; (* Floats print with 6 significant digits, and without a decimal point if they're
            whole, so only floats like these round-trip *)
@@ -282,8 +282,8 @@ let rec to_string =
     | Bool true -> "true"
     | Bool false -> "false"
     | Integer i -> I64.to_string i
-    (* Like nix, which uses C++'s default stream formatting: [%g], with 6 significant
-       digits. That prints NaN with its sign, which OCaml's [%g] doesn't. *)
+    (* Nix uses C++'s default stream formatting: [%g], with 6 significant digits. That
+       prints NaN with its sign, which OCaml's [%g] doesn't. *)
     | Float f when Float.is_nan f -> if Float.ieee_negative f then "-nan" else "nan"
     | Float f -> sprintf "%g" f
     | String s ->
@@ -334,7 +334,7 @@ let rec equal par a b =
   | Bool b1, Bool b2 -> [%equal: bool] b1 b2
   | Bool _, _ -> false
   | Integer i1, Integer i2 -> I64.equal i1 i2
-  (* Like nix, integers and floats are compared by value *)
+  (* Integers and floats are compared by value *)
   | Integer i, Float f | Float f, Integer i -> Float.equal (float_of_i64 i) f
   | Integer _, _ -> false
   | Float f1, Float f2 -> [%equal: float] f1 f2

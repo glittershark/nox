@@ -48,7 +48,7 @@ val minus : Parallel.t @ local -> t -> t -> t
 val div : Parallel.t @ local -> t -> t -> t
 val mul : Parallel.t @ local -> t -> t -> t
 
-(** Unary minus. Like nix, [-x] is [0 - x]. *)
+(** Unary minus. [-x] is [0 - x]. *)
 val negate : Parallel.t @ local -> t -> t
 
 (** Nix's [<]: compares numbers, strings, and paths, and lists lexicographically *)

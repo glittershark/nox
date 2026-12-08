@@ -72,7 +72,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
      | And | Or | Imply -> assert false
      | Div -> Value.div par lhs_v rhs_v
      | Mul -> Value.mul par lhs_v rhs_v
-     (* Defined in terms of [<] like nix does, which matters for NaN *)
+     (* Defined in terms of [<], which matters for NaN *)
      | Less -> Bool (Value.less_than par lhs_v rhs_v)
      | Greater -> Bool (Value.less_than par rhs_v lhs_v)
      | Less_equal -> Bool (not (Value.less_than par rhs_v lhs_v))
@@ -267,7 +267,7 @@ and apply_builtin par ~env func_v (builtin : Builtin.t) args_vs ~first_arg =
 
 and eval_attrset par ~env ~recursive bindings =
   (* The attributes with static names. In a recursive attrset, these are in scope in the
-     bindings, and dynamic names are evaluated in that scope, like nix does. *)
+     bindings, and dynamic names are evaluated in that scope. *)
   let static_set_once = Set_once.Atomic.create () in
   (* The names in scope in the bindings, of a recursive attrset. Bindings with dynamic
      names, like ["${x}" = ...], aren't in scope. *)
@@ -313,9 +313,9 @@ and eval_attrset par ~env ~recursive bindings =
     raise_s [%message "Dynamic attribute already defined" ~_:(key : Ident.t)]
   in
   (* Add the bindings [path = expr] in [entries] with static names to [m]. Bindings with
-     the same name are grouped, so [a.b = 1; a.c = 2;] defines one [a], like nix's parser
-     does. As in nix, where [a.b = e] means [a = { b = e; }], nested attrsets are lazy,
-     with any dynamic names in them evaluated in [binding_env]. *)
+     the same name are grouped, so [a.b = 1; a.c = 2;] defines one [a]. [a.b = e] means
+     [a = { b = e; }], so nested attrsets are lazy, with any dynamic names in them
+     evaluated in [binding_env]. *)
   let rec add_static par m (entries : (Ast.attr list * Ast.expr) list) =
     let groups =
       List.filter_map entries ~f:(fun (path, expr) ->
@@ -351,7 +351,7 @@ and eval_attrset par ~env ~recursive bindings =
       Map.set m ~key ~data)
     [@nontail]
   (* Add the bindings in [entries] with dynamic names to [m], evaluating their names in
-     [name_env]. Like nix, these are never merged with other bindings. *)
+     [name_env]. These are never merged with other bindings. *)
   and add_dynamic par ~name_env m (entries : (Ast.attr list * Ast.expr) list) =
     List.fold entries ~init:m ~f:(fun m (path, expr) ->
       match path with
@@ -443,7 +443,7 @@ and static_attr_name (attr : Ast.attr) : Ident.t or_null =
     else Null
 
 (* The name bound by a binding in an attrset, or [Null] if the binding should be skipped.
-   Like nix, a dynamic name like [${e}] that evaluates to [null] skips the binding.
+   A dynamic name like [${e}] that evaluates to [null] skips the binding.
 
    [${e}] is represented the same way as ["${e}"], so this also skips ["${e}"] bindings
    where [e] is [null], which nix rejects as it can't coerce [null] to a string. *)
@@ -483,7 +483,7 @@ and eval_string_parts par ~env parts =
         |> coerce_to_string par ~env ~kind:Value.Coercion_kind.for_string_interpolation)
     ~combine:(fun par s1 s2 -> s1 ^ s2)
 
-(* Like nix's [EvalState::coerceToString] *)
+(* Nix's [EvalState::coerceToString] *)
 and coerce_to_string par ~env ~(kind : Value.Coercion_kind.t) (v : Value.t) =
   let cannot_coerce what =
     raise_s [%message [%string "Cannot coerce %{what} to a string"]]
@@ -516,7 +516,7 @@ and coerce_to_string par ~env ~(kind : Value.Coercion_kind.t) (v : Value.t) =
     let buf = Buffer.create 16 in
     Iarray.iteri strings ~f:(fun i s ->
       Buffer.add_string buf s;
-      (* Elements are separated by spaces, except after empty lists (as in nix) *)
+      (* Elements are separated by spaces, except after empty lists *)
       let is_empty_list =
         match Value.recursive_force par (Iarray.get elts i) with
         | List l -> Iarray.is_empty l

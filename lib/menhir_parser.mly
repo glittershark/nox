@@ -33,7 +33,7 @@ open! Core
 let expr loc (desc : Types.expr_desc) : Types.expr =
   { desc; loc = Location.of_positions loc }
 
-(* [${e}]. As in nix, it's static (the same as [a]) if [e] is a string literal without
+(* [${e}]. It's static (the same as [a]) if [e] is a string literal without
    interpolation, like [${"a"}]. Otherwise it's represented the same way as ["${e}"]. *)
 let dynamic_attr (e : Types.expr) : Types.attr =
   match e.desc with
@@ -59,8 +59,7 @@ type ind_string_part =
   | Escaped of string
   | Ind_interp of Types.expr
 
-(* Strip the common indentation from the lines of an indented string, as nix
-   does. [parts] must be chunked the way the nix lexer would chunk them, and not
+(* Strip the common indentation from the lines of an indented string. [parts] must be chunked the way the nix lexer would chunk them, and not
    yet merged: whether a blank last line is dropped depends on it. *)
 let strip_indentation (parts : ind_string_part list) : Types.string_part list =
   (* The minimum indentation of any line. Only spaces count as indentation, and
@@ -239,7 +238,7 @@ expr_simple:
     { expr $loc (String_lit { parts = Iarray.of_list (strip_indentation parts) }) }
   | p=PATH parts=string_part* PATH_END
     { expr $loc (Path_lit { parts = Iarray.of_list (merge_parts (Lit p :: parts)) }) }
-  (* As in nix, <foo/bar> desugars to [__findFile __nixPath "foo/bar"]. Every node of
+  (* <foo/bar> desugars to [__findFile __nixPath "foo/bar"]. Every node of
      the desugaring gets the location of the search path. *)
   | p=SEARCH_PATH
     { expr $loc
@@ -288,7 +287,7 @@ binding:
   | i=inherit_ { i }
   ;
 
-(* As in nix, the first attribute of a [let] binding can't be dynamic *)
+(* The first attribute of a [let] binding can't be dynamic *)
 let_binding:
   | a=static_attr EQUAL value=expr SEMI
     { (Plain ([: a :], value) : Types.binding) }
@@ -297,7 +296,7 @@ let_binding:
   | i=inherit_ { i }
   ;
 
-(* As in nix, inherited attributes can't be dynamic *)
+(* Inherited attributes can't be dynamic *)
 inherit_:
   | INHERIT attrs=static_attr+ SEMI
     { (Inherit (Iarray.of_list attrs) : Types.binding) }
@@ -305,7 +304,7 @@ inherit_:
     { Inherit_from { from; attrs = Iarray.of_list attrs } }
   ;
 
-(* An attribute whose name doesn't depend on evaluation. As in nix, that includes
+(* An attribute whose name doesn't depend on evaluation. That includes
    [${"a"}], when the interpolated expression is a string literal. *)
 static_attr:
   | i=ident { (Ident_attr i : Types.attr) }
