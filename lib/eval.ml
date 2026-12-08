@@ -91,7 +91,22 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
      | Greater -> Bool (Value.less_than par ~loc rhs_v lhs_v)
      | Less_equal -> Bool (not (Value.less_than par ~loc rhs_v lhs_v))
      | Greater_equal -> Bool (not (Value.less_than par ~loc lhs_v rhs_v))
-     | Update -> Diagnostic.raise ~loc "TODO: the '//' operator isn't implemented"
+     | Update ->
+       let #(lhs, rhs) =
+         Parallel.fork_join2
+           par
+           (fun par -> Value.to_attrs_exn par ~loc:lhs.loc lhs_v)
+           (fun par -> Value.to_attrs_exn par ~loc:rhs.loc rhs_v)
+       in
+       Attrs
+         { attrs =
+             Map.merge_by_case
+               ~first:Keep
+               ~second:Keep
+               ~both:Keep_second
+               lhs.attrs
+               rhs.attrs
+         }
      | Concat -> Diagnostic.raise ~loc "TODO: the '++' operator isn't implemented")
   | Has_attr { scrutinee; attr_path } ->
     let #(scrutinee, attr_path) =

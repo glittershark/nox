@@ -359,6 +359,25 @@ let%expect_test ">=" =
     |}]
 ;;
 
+let%expect_test "//" =
+  test_parse_and_eval "{} // {x = 4;}";
+  [%expect {| { x = 4; } |}];
+  test_parse_and_eval "{y = 5;} // {x = 4;}";
+  [%expect {| { x = 4; y = 5; } |}];
+  test_parse_and_eval "{x = 5;} // {x = 4;}";
+  [%expect {| { x = 4; } |}];
+  require_does_raise (fun () -> test_parse_and_eval {| {x = 7;} // "foo"|});
+  [%expect
+    {|
+    error: expected a set but found a string
+        ┌─ «string»:1:14
+      1 │   {x = 7;} // "foo"
+        │               ^^^^^
+        = value: "foo"
+    (Nox.Diagnostic.Error "1:14: expected a set but found a string")
+    |}]
+;;
+
 let%expect_test "comparison precedence" =
   test_parse_and_eval "1 + 1 < 3 && 4 >= 2 * 2";
   [%expect {| true |}];
@@ -1629,14 +1648,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-attrs.nix)
-        (err
-         "eval-okay-attrs.nix:LINE:COL: error: TODO: the '//' operator isn't implemented"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-attrs2.nix)
         (err "eval-okay-attrs2.nix:LINE:COL: error: attribute 'hasAttr' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
@@ -1708,7 +1719,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-callable-attrs.nix)
         (err
-         "eval-okay-callable-attrs.nix:LINE:COL: error: TODO: the '//' operator isn't implemented"))
+         "eval-okay-callable-attrs.nix:LINE:COL: error: attempt to call something which is not a function but a set\n = value: { __functor = <lambda>; foo = true; }"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1785,7 +1796,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-delayed-with-inherit.nix)
         (err
-         "eval-okay-delayed-with-inherit.nix:LINE:COL: error: TODO: the '//' operator isn't implemented"))
+         "eval-okay-delayed-with-inherit.nix:LINE:COL: error: undefined variable 'derivation'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1793,7 +1804,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-delayed-with.nix)
         (err
-         "eval-okay-delayed-with.nix:LINE:COL: error: TODO: the '//' operator isn't implemented"))
+         "eval-okay-delayed-with.nix:LINE:COL: error: undefined variable 'derivation'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1941,7 +1952,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-functionargs.nix)
         (err
-         "eval-okay-functionargs.nix:LINE:COL: error: TODO: the '//' operator isn't implemented"))
+         "eval-okay-functionargs.nix:LINE:COL: error: attribute 'intersectAttrs' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
