@@ -86,7 +86,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
      | And | Or | Imply -> assert false
      | Div -> Value.div par ~loc lhs_v rhs_v
      | Mul -> Value.mul par ~loc lhs_v rhs_v
-     (* Defined in terms of [<] like nix does, which matters for NaN *)
+     (* Defined in terms of [<], which matters for NaN *)
      | Less -> Bool (Value.less_than par ~loc lhs_v rhs_v)
      | Greater -> Bool (Value.less_than par ~loc rhs_v lhs_v)
      | Less_equal -> Bool (not (Value.less_than par ~loc rhs_v lhs_v))
@@ -567,7 +567,7 @@ and eval_string_parts par ~env parts =
              ~kind:Value.Coercion_kind.for_string_interpolation)
     ~combine:(fun par s1 s2 -> s1 ^ s2)
 
-(* Like nix's [EvalState::coerceToString] *)
+(* Nix's [EvalState::coerceToString] *)
 and coerce_to_string par ~env ~loc ~(kind : Value.Coercion_kind.t) (v : Value.t) =
   let v = Value.recursive_force par v in
   let cannot_coerce what =

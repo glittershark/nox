@@ -19,7 +19,7 @@ let mk3 name impl =
 
 (* Wrap the implementation of a builtin which is strict in all of its arguments, to force
    them in parallel. If more than one argument raises, the exception from the first one is
-   raised, as in nix. *)
+   raised. *)
 let strict2 impl par ~(env : Env.t) ~(loc : Location.t) #((a : Value.t), (b : Value.t)) =
   let #(a, b) =
     Parallel.fork_join2

@@ -97,8 +97,8 @@ let scalar_to_string : t -> string or_null = function
   | Bool true -> This "true"
   | Bool false -> This "false"
   | Integer i -> This (I64.to_string i)
-  (* Like nix, which uses C++'s default stream formatting: [%g], with 6 significant
-     digits. That prints NaN with its sign, which OCaml's [%g] doesn't. *)
+  (* Nix uses C++'s default stream formatting: [%g], with 6 significant digits. That
+     prints NaN with its sign, which OCaml's [%g] doesn't. *)
   | Float f when Float.is_nan f -> This (if Float.ieee_negative f then "-nan" else "nan")
   | Float f -> This (sprintf "%g" f)
   | String s ->
@@ -238,7 +238,7 @@ let minus par ~loc v1 v2 =
 let mul par ~loc v1 v2 = arith par ~loc v1 v2 ~op:"*" ~int:Checked.mul ~float:Float.( * )
 
 let div par ~loc v1 v2 =
-  (* Like nix, dividing by zero is an error even for floats *)
+  (* Dividing by zero is an error even for floats *)
   (match recursive_force par v2 with
    | Integer i when I64.equal i #0L -> Diagnostic.raise ~loc "division by zero"
    | Float f when Float.equal f 0. -> Diagnostic.raise ~loc "division by zero"
@@ -254,8 +254,8 @@ let negate par ~loc v : t =
   | v -> type_error ~loc ~expected:"a number" v
 ;;
 
-(* Like nix's [CompareValues]: numbers, strings and paths compare in the obvious way, and
-   lists compare lexicographically. *)
+(* Nix's [CompareValues]: numbers, strings and paths compare in the obvious way, and lists
+   compare lexicographically. *)
 let rec less_than (par : Parallel.t @ local) ~loc v1 v2 =
   match #(recursive_force par v1, recursive_force par v2) with
   | #(Integer i1, Integer i2) -> I64.( < ) i1 i2

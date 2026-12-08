@@ -25,7 +25,7 @@ type t =
       the error happened. [Location.none] if there's no such place. *)
   ; labels : Label.t list (** Other relevant locations *)
   ; notes : string list
-  (** Context, like nix's "while evaluating ..." traces, innermost first *)
+  (** Context such as "while calling the 'head' builtin", innermost first *)
   }
 [@@deriving sexp_of]
 
