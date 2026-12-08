@@ -151,11 +151,14 @@ let type_name : t -> string = function
   | Thunk _ -> "a thunk"
 ;;
 
+let describe_for_note v = "value: " ^ describe v
+
 let type_error ?labels ~loc ~expected v =
   Diagnostic.raise
     ?labels
     ~loc
-    [%string "expected %{expected} but found %{type_name v}: %{describe v}"]
+    ~notes:[ describe_for_note v ]
+    [%string "expected %{expected} but found %{type_name v}"]
 ;;
 
 let overflow ~loc ~verb ~op i1 i2 : unit =
@@ -283,15 +286,15 @@ let rec less_than (par : Parallel.t @ local) ~loc v1 v2 =
   | #(v1, v2) ->
     let v1_type = type_name v1 in
     let v2_type = type_name v2 in
-    let values = [%string "%{describe v1} and %{describe v2}"] in
     Diagnostic.raise
       ~loc
+      ~notes:[ [%string "values: %{describe v1} and %{describe v2}"] ]
       (if String.equal v1_type v2_type
        then
          [%string
            "cannot compare %{v1_type} with %{v2_type}; values of that type are \
-            incomparable (values are %{values})"]
-       else [%string "cannot compare %{v1_type} with %{v2_type}; values are %{values}"])
+            incomparable"]
+       else [%string "cannot compare %{v1_type} with %{v2_type}"])
 ;;
 
 let thunk f : t = Thunk (Parallel.Lazy.from_fun (fun par : t -> f par))

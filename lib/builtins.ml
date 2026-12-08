@@ -50,10 +50,7 @@ let strict3
 let string_exn par ~loc (v : Value.t) =
   match Value.recursive_force par v with
   | String s -> s
-  | v ->
-    Diagnostic.raise
-      ~loc
-      [%string "expected a string but found %{Value.type_name v}: %{Value.describe v}"]
+  | v -> Value.type_error ~loc ~expected:"a string" v
 ;;
 
 (* A port of [compareVersions] from nix's libstore/names.cc *)
@@ -138,9 +135,11 @@ let toplevel_builtins =
             ~loc
             ~kind:{ strong = false; import_paths = false }
      in
+     (* The message can be several lines, so it goes in a note *)
      Diagnostic.raise
        ~loc
-       [%string "evaluation aborted with the following error message: '%{msg}'"])
+       ~notes:[ msg ]
+       "evaluation aborted with the following error message")
   ; (mk1 "toString"
      @@ fun par ~env ~loc v ->
      Value.String
@@ -153,12 +152,15 @@ let toplevel_builtins =
      let path = Value.to_path_exn par ~loc arg in
      match import par path with
      | value -> value
+     (* TODO: Other errors from reading the file, such as [Unix_error]s, aren't located
+        here, and are reported without a location *)
      | exception Sys_error message ->
        let path = File_path.Absolute.to_string path in
        let reason =
          String.chop_prefix message ~prefix:(path ^ ": ") |> Option.value ~default:message
        in
-       Diagnostic.raise ~loc [%string "cannot import '%{path}': %{reason}"])
+       Diagnostic.raise ~loc [%string "cannot import %{Diagnostic.quote path}: %{reason}"]
+    )
   ; (mk2 "map"
      @@ strict2
      @@ fun par ~env ~loc #(f, l) ->

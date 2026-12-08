@@ -22,15 +22,7 @@ let parse_string ?file source =
   | Menhir_parser_portable.Error ->
     (match Lexing.lexeme lexbuf with
      | "" -> error "syntax error, unexpected end of file"
-     | token ->
-       (* Messages are a single line *)
-       let token =
-         String.concat_map token ~f:(function
-           | '\n' -> "\\n"
-           | '\r' -> "\\r"
-           | c -> String.of_char c)
-       in
-       error [%string "syntax error, unexpected '%{token}'"])
+     | token -> error ("syntax error, unexpected " ^ Diagnostic.quote token))
 ;;
 
 let parse_file file =

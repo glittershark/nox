@@ -16,7 +16,10 @@ end
    clash with identifiers written in nix source.
 
    [loc] is the location of the partial application, which is where errors from the
-   eventual full application are reported. *)
+   eventual full application are reported.
+
+   TODO: Errors from the full application should point at the call that completes it,
+   rather than at the partial application, which is all we know about here. *)
 let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
   let nargs_in_apply = Iarray.length args_vs - first_arg in
   let extra_args =
@@ -48,7 +51,9 @@ let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
 ;;
 
 let attribute_missing ~loc (ident : Ident.t) =
-  Diagnostic.raise ~loc [%string "attribute '%{(ident :> string)}' missing"]
+  Diagnostic.raise
+    ~loc
+    [%string "attribute %{Diagnostic.quote (ident :> string)} missing"]
 ;;
 
 let rec eval par ~(env : Env.t) (expr : Ast.expr) =
@@ -189,9 +194,9 @@ and apply ?(first_arg = 0) par ~env ~loc func_v args_vs =
   | v ->
     Diagnostic.raise
       ~loc
+      ~notes:[ Value.describe_for_note v ]
       [%string
-        "attempt to call something which is not a function but %{Value.type_name v}: \
-         %{Value.describe v}"]
+        "attempt to call something which is not a function but %{Value.type_name v}"]
 
 and apply_lambda
   par
@@ -238,8 +243,8 @@ and apply_lambda
                 Diagnostic.raise
                   ~loc
                   ~labels:defined_here
-                  [%string
-                    "function called with unexpected argument '%{(name :> string)}'"]);
+                  ("function called with unexpected argument "
+                   ^ Diagnostic.quote (name :> string)));
           for f_idx = 0 to Iarray.length formals - 1 do
             let%tydi { name; default } = Iarray.unsafe_get formals f_idx in
             let value =
@@ -251,8 +256,8 @@ and apply_lambda
                    Diagnostic.raise
                      ~loc
                      ~labels:defined_here
-                     [%string
-                       "function called without required argument '%{(name :> string)}'"]
+                     ("function called without required argument "
+                      ^ Diagnostic.quote (name :> string))
                  | This default ->
                    Value.thunk (fun par ->
                      eval par ~env:(Set_once.Atomic.get_exn formals_env) default))
@@ -297,6 +302,9 @@ and apply_builtin par ~env ~loc func_v (builtin : Builtin.t) args_vs ~first_arg 
       with
       | res -> res
       | exception Diagnostic.Error diagnostic ->
+        (* TODO: This is the only context we add to errors. Nix's traces also say things
+           like "while evaluating the attribute 'x'" and "from call site", for lambdas and
+           attributes as well as builtins. *)
         let name = Builtin.name builtin in
         raise
           (Diagnostic.Error
@@ -356,12 +364,12 @@ and eval_attrset par ~env ~loc ~recursive bindings =
     Diagnostic.raise
       ?labels
       ~loc
-      [%string "attribute '%{(key :> string)}' already defined"]
+      [%string "attribute %{Diagnostic.quote (key :> string)} already defined"]
   in
   let dynamic_already_defined ~loc (key : Ident.t) =
     Diagnostic.raise
       ~loc
-      [%string "dynamic attribute '%{(key :> string)}' already defined"]
+      [%string "dynamic attribute %{Diagnostic.quote (key :> string)} already defined"]
   in
   (* Add the bindings [path = expr] in [entries] with static names to [m]. Bindings with
      the same name are grouped, so [a.b = 1; a.c = 2;] defines one [a]. [a.b = e] means
@@ -565,7 +573,8 @@ and coerce_to_string par ~env ~loc ~(kind : Value.Coercion_kind.t) (v : Value.t)
   let cannot_coerce what =
     Diagnostic.raise
       ~loc
-      [%string "cannot coerce %{what} to a string: %{Value.describe v}"]
+      ~notes:[ Value.describe_for_note v ]
+      [%string "cannot coerce %{what} to a string"]
   in
   match v with
   | String s -> s

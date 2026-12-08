@@ -120,7 +120,14 @@ module Eval = struct
          (* Errors are returned as [Diagnostic.t]s, which (unlike [exn]) are portable *)
          let to_diagnostic = function
            | Diagnostic.Error diagnostic -> diagnostic
-           | exn -> Diagnostic.create ~loc:Location.none (Exn.to_string exn)
+           (* TODO: Exceptions that aren't diagnostics, like internal errors and I/O
+              errors, have no location. We could at least say what was being evaluated
+              when they were raised. *)
+           | exn ->
+             Diagnostic.create
+               ~loc:Location.none
+               ~notes:[ Exn.to_string exn ]
+               "evaluation failed with an unexpected exception"
          in
          with_parallel ~f:(fun conc ->
            match Parser.parse_string ?file:(Or_null.to_option file) input with

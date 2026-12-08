@@ -122,13 +122,14 @@ Errors that span several lines are shown across them:
   > 2
   > EOF
   $ nox eval -file multiline.nix
-  error: attempt to call something which is not a function but an integer: 1
+  error: attempt to call something which is not a function but an integer
       ┌─ $TESTCASE_ROOT/multiline.nix:1:1
     1 │ ╭  (x: x)
     2 │ │  1
     3 │ │  2
       │ ╰──^ 
     4 │    
+      = value: 1
   [1]
 
 Errors from a function called by autocall point at the file's expression:

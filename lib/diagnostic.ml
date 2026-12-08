@@ -43,4 +43,15 @@ let raise ?labels ?notes ~loc message =
   Stdlib.raise (Error (create ?labels ?notes ~loc message))
 ;;
 
+let quote s =
+  let escaped =
+    String.concat_map s ~f:(function
+      | '\n' -> "\\n"
+      | '\r' -> "\\r"
+      | '\t' -> "\\t"
+      | c -> String.of_char c)
+  in
+  [%string "'%{escaped}'"]
+;;
+
 let add_note t note = { t with notes = t.notes @ [ note ] }

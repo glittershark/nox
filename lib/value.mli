@@ -79,6 +79,10 @@ val describe : t -> string
     for error messages *)
 val type_name : t -> string
 
+(** A note for an error message about [t], saying what it is, like ["value: { a = 1; }"].
+    Error messages themselves are short, without the value. *)
+val describe_for_note : t -> string
+
 (** Raise an error saying that [t] isn't what was [expected], like ["a list"] *)
 val type_error
   :  ?labels:Diagnostic.Label.t list

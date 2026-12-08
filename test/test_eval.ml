@@ -242,32 +242,34 @@ let%expect_test "<" =
   require_does_raise (fun () -> test_parse_and_eval {| 1 < "a" |});
   [%expect
     {|
-    error: cannot compare an integer with a string; values are 1 and "a"
+    error: cannot compare an integer with a string
         ┌─ «string»:1:2
       1 │   1 < "a"
         │   ^^^^^^^
-    (Nox.Diagnostic.Error
-     "1:2: cannot compare an integer with a string; values are 1 and \"a\"")
+        = values: 1 and "a"
+    (Nox.Diagnostic.Error "1:2: cannot compare an integer with a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "true < false");
   [%expect
     {|
-    error: cannot compare a Boolean with a Boolean; values of that type are incomparable (values are true and false)
+    error: cannot compare a Boolean with a Boolean; values of that type are incomparable
         ┌─ «string»:1:1
       1 │  true < false
         │  ^^^^^^^^^^^^
+        = values: true and false
     (Nox.Diagnostic.Error
-     "1:1: cannot compare a Boolean with a Boolean; values of that type are incomparable (values are true and false)")
+     "1:1: cannot compare a Boolean with a Boolean; values of that type are incomparable")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "{} < {}");
   [%expect
     {|
-    error: cannot compare a set with a set; values of that type are incomparable (values are { } and { })
+    error: cannot compare a set with a set; values of that type are incomparable
         ┌─ «string»:1:1
       1 │  {} < {}
         │  ^^^^^^^
+        = values: { } and { }
     (Nox.Diagnostic.Error
-     "1:1: cannot compare a set with a set; values of that type are incomparable (values are { } and { })")
+     "1:1: cannot compare a set with a set; values of that type are incomparable")
     |}]
 ;;
 
@@ -287,12 +289,13 @@ let%expect_test ">" =
   require_does_raise (fun () -> test_parse_and_eval "null > null");
   [%expect
     {|
-    error: cannot compare null with null; values of that type are incomparable (values are null and null)
+    error: cannot compare null with null; values of that type are incomparable
         ┌─ «string»:1:1
       1 │  null > null
         │  ^^^^^^^^^^^
+        = values: null and null
     (Nox.Diagnostic.Error
-     "1:1: cannot compare null with null; values of that type are incomparable (values are null and null)")
+     "1:1: cannot compare null with null; values of that type are incomparable")
     |}]
 ;;
 
@@ -314,12 +317,12 @@ let%expect_test "<=" =
   require_does_raise (fun () -> test_parse_and_eval {| 1 <= "a" |});
   [%expect
     {|
-    error: cannot compare a string with an integer; values are "a" and 1
+    error: cannot compare a string with an integer
         ┌─ «string»:1:2
       1 │   1 <= "a"
         │   ^^^^^^^^
-    (Nox.Diagnostic.Error
-     "1:2: cannot compare a string with an integer; values are \"a\" and 1")
+        = values: "a" and 1
+    (Nox.Diagnostic.Error "1:2: cannot compare a string with an integer")
     |}]
 ;;
 
@@ -341,12 +344,12 @@ let%expect_test ">=" =
   require_does_raise (fun () -> test_parse_and_eval {| [1] >= ["a"] |});
   [%expect
     {|
-    error: cannot compare an integer with a string; values are 1 and "a"
+    error: cannot compare an integer with a string
         ┌─ «string»:1:2
       1 │   [1] >= ["a"]
         │   ^^^^^^^^^^^^
-    (Nox.Diagnostic.Error
-     "1:2: cannot compare an integer with a string; values are 1 and \"a\"")
+        = values: 1 and "a"
+    (Nox.Diagnostic.Error "1:2: cannot compare an integer with a string")
     |}]
 ;;
 
@@ -610,12 +613,13 @@ let%expect_test "float literals" =
   require_does_raise (fun () -> test_parse_and_eval "01.5");
   [%expect
     {|
-    error: attempt to call something which is not a function but an integer: 1
+    error: attempt to call something which is not a function but an integer
         ┌─ «string»:1:1
       1 │  01.5
         │  ^^^^
+        = value: 1
     (Nox.Diagnostic.Error
-     "1:1: attempt to call something which is not a function but an integer: 1")
+     "1:1: attempt to call something which is not a function but an integer")
     |}]
 ;;
 
@@ -632,11 +636,12 @@ let%expect_test "unary negation of floats" =
   require_does_raise (fun () -> test_parse_and_eval {|(-"a")|});
   [%expect
     {|
-    error: expected a number but found a string: "a"
+    error: expected a number but found a string
         ┌─ «string»:1:2
       1 │  (-"a")
         │   ^^^^
-    (Nox.Diagnostic.Error "1:2: expected a number but found a string: \"a\"")
+        = value: "a"
+    (Nox.Diagnostic.Error "1:2: expected a number but found a string")
     |}]
 ;;
 
@@ -837,11 +842,12 @@ let%expect_test "dynamic attrs" =
   require_does_raise (fun () -> test_parse_and_eval {| { ${1} = 1; } |});
   [%expect
     {|
-    error: cannot coerce an integer to a string: 1
+    error: cannot coerce an integer to a string
         ┌─ «string»:1:6
       1 │   { ${1} = 1; }
         │       ^
-    (Nox.Diagnostic.Error "1:6: cannot coerce an integer to a string: 1")
+        = value: 1
+    (Nox.Diagnostic.Error "1:6: cannot coerce an integer to a string")
     |}]
 ;;
 
@@ -865,20 +871,22 @@ let%expect_test "dynamic attrs named null are skipped" =
   require_does_raise (fun () -> test_parse_and_eval {| { a = 1; }.${null} |});
   [%expect
     {|
-    error: cannot coerce null to a string: null
+    error: cannot coerce null to a string
         ┌─ «string»:1:15
       1 │   { a = 1; }.${null}
         │                ^^^^
-    (Nox.Diagnostic.Error "1:15: cannot coerce null to a string: null")
+        = value: null
+    (Nox.Diagnostic.Error "1:15: cannot coerce null to a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {| { a = 1; } ? ${null} |});
   [%expect
     {|
-    error: cannot coerce null to a string: null
+    error: cannot coerce null to a string
         ┌─ «string»:1:17
       1 │   { a = 1; } ? ${null}
         │                  ^^^^
-    (Nox.Diagnostic.Error "1:17: cannot coerce null to a string: null")
+        = value: null
+    (Nox.Diagnostic.Error "1:17: cannot coerce null to a string")
     |}];
   (* Nix raises here, as ["${null}"] can't coerce null to a string, but we can't tell
      ["${e}"] from [${e}] apart *)
@@ -1170,12 +1178,13 @@ let%expect_test "builtin arities" =
   require_does_raise (fun () -> test_parse_and_eval "builtins.sub 10 3 2");
   [%expect
     {|
-    error: attempt to call something which is not a function but an integer: 7
+    error: attempt to call something which is not a function but an integer
         ┌─ «string»:1:1
       1 │  builtins.sub 10 3 2
         │  ^^^^^^^^^^^^^^^^^^^
+        = value: 7
     (Nox.Diagnostic.Error
-     "1:1: attempt to call something which is not a function but an integer: 7")
+     "1:1: attempt to call something which is not a function but an integer")
     |}]
 ;;
 
@@ -1347,20 +1356,25 @@ let%expect_test "error locations" =
   test "{ a = 1; a.b = 2; }.a";
   test "let x = { }; in { inherit (x) y; }.y";
   test "{ inherit nope; }.nope";
+  test {|{ }."a\nb"|};
+  (* User text, which can be several lines, is in a note *)
+  test {|abort "line one\nline two"|};
   [%expect
     {|
-    error: expected a set but found an integer: 1
+    error: expected a set but found an integer
         ┌─ «string»:1:24
       1 │  let a = { b = 1; }; in a.b.c
         │                         ^^^
-    (Nox.Diagnostic.Error "1:24: expected a set but found an integer: 1")
-    error: expected a set but found an integer: 1
+        = value: 1
+    (Nox.Diagnostic.Error "1:24: expected a set but found an integer")
+    error: expected a set but found an integer
         ┌─ «string»:1:1
       1 │  ({ x }: x) 1
         │  ^^^^^^^^^^^^
         │  ││
         │  │the function is defined here
-    (Nox.Diagnostic.Error "1:1: expected a set but found an integer: 1")
+        = value: 1
+    (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
     error: attribute 'a' already defined
         ┌─ «string»:1:10
       1 │  { a = 1; a.b = 2; }.a
@@ -1378,6 +1392,54 @@ let%expect_test "error locations" =
       1 │  { inherit nope; }.nope
         │            ^^^^
     (Nox.Diagnostic.Error "1:11: undefined variable 'nope'")
+    error: attribute 'a\nb' missing
+        ┌─ «string»:1:5
+      1 │  { }."a\nb"
+        │      ^^^^^^
+    (Nox.Diagnostic.Error "1:5: attribute 'a\\nb' missing")
+    error: evaluation aborted with the following error message
+        ┌─ «string»:1:1
+      1 │  abort "line one\nline two"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = line one
+          line two
+        = while calling the 'abort' builtin
+    (Nox.Diagnostic.Error
+     "1:1: evaluation aborted with the following error message")
+    |}]
+;;
+
+let%expect_test "error messages are one line" =
+  let test expr = require_does_raise (fun () -> test_parse_and_eval expr) in
+  (* Values are described in notes *)
+  test "[ 1 2 ] 3";
+  (* Names are quoted, with newlines escaped *)
+  test {|{ }."a\nb"|};
+  (* User text, which can be several lines, is in a note *)
+  test {|abort "line one\nline two"|};
+  [%expect
+    {|
+    error: attempt to call something which is not a function but a list
+        ┌─ «string»:1:1
+      1 │  [ 1 2 ] 3
+        │  ^^^^^^^^^
+        = value: [ 1 2 ]
+    (Nox.Diagnostic.Error
+     "1:1: attempt to call something which is not a function but a list")
+    error: attribute 'a\nb' missing
+        ┌─ «string»:1:5
+      1 │  { }."a\nb"
+        │      ^^^^^^
+    (Nox.Diagnostic.Error "1:5: attribute 'a\\nb' missing")
+    error: evaluation aborted with the following error message
+        ┌─ «string»:1:1
+      1 │  abort "line one\nline two"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = line one
+          line two
+        = while calling the 'abort' builtin
+    (Nox.Diagnostic.Error
+     "1:1: evaluation aborted with the following error message")
     |}]
 ;;
 
@@ -1572,7 +1634,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-attrs5.nix)
         (err
-         "eval-okay-attrs5.nix:LINE:COL: error: expected a set but found an integer: 123"))
+         "eval-okay-attrs5.nix:LINE:COL: error: expected a set but found an integer\n = value: 123"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

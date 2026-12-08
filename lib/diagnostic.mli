@@ -38,6 +38,10 @@ val create : ?labels:Label.t list -> ?notes:string list -> loc:Location.t -> str
 (** [raise ~loc message] raises [Error] *)
 val raise : ?labels:Label.t list -> ?notes:string list -> loc:Location.t -> string -> 'a
 
+(** [s] in single quotes, with newlines and tabs escaped, for names in messages, which are
+    a single line *)
+val quote : string -> string
+
 (** Add a note to the end of [t]'s notes, for context outside of what's already there *)
 val add_note : t -> string -> t
 

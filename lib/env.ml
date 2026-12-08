@@ -26,6 +26,9 @@ let find par t ~loc ~ident =
   | This res -> This res
   | Null ->
     List.find_map_or_null t.withs ~f:(fun attrs ->
+      (* TODO: A [with] of something that isn't an attrset should be reported at the
+         [with] expression, not at the identifier that made us force it. [withs] would
+         need to record where each one came from. *)
       let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
       Map.find_or_null attrs ident)
     [@nontail]
@@ -33,6 +36,9 @@ let find par t ~loc ~ident =
 
 let find_exn par t ~loc ~ident =
   match find par t ~loc ~ident with
-  | Null -> Diagnostic.raise ~loc [%string "undefined variable '%{(ident :> string)}'"]
+  | Null ->
+    Diagnostic.raise
+      ~loc
+      [%string "undefined variable %{Diagnostic.quote (ident :> string)}"]
   | This v -> v
 ;;

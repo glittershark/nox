@@ -40,12 +40,13 @@ let%expect_test "builtins.head" =
   require_does_raise (fun () -> test_parse_and_eval "builtins.head 1");
   [%expect
     {|
-    error: expected a list but found an integer: 1
+    error: expected a list but found an integer
         ┌─ «string»:1:1
       1 │  builtins.head 1
         │  ^^^^^^^^^^^^^^^
+        = value: 1
         = while calling the 'head' builtin
-    (Nox.Diagnostic.Error "1:1: expected a list but found an integer: 1")
+    (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}]
 ;;
 
@@ -65,23 +66,25 @@ let%expect_test "map" =
   require_does_raise (fun () -> test_parse_and_eval "map (x: x) 1");
   [%expect
     {|
-    error: expected a list but found an integer: 1
+    error: expected a list but found an integer
         ┌─ «string»:1:1
       1 │  map (x: x) 1
         │  ^^^^^^^^^^^^
+        = value: 1
         = while calling the 'map' builtin
-    (Nox.Diagnostic.Error "1:1: expected a list but found an integer: 1")
+    (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval ~compare_against_nix:false "map 1 [ 1 ]");
   [%expect
     {|
-    error: attempt to call something which is not a function but an integer: 1
+    error: attempt to call something which is not a function but an integer
         ┌─ «string»:1:1
       1 │  map 1 [ 1 ]
         │  ^^^^^^^^^^^
+        = value: 1
     (Nox.Diagnostic.Error
-     "1:1: attempt to call something which is not a function but an integer: 1")
+     "1:1: attempt to call something which is not a function but an integer")
     |}]
 ;;
 
@@ -110,22 +113,24 @@ let%expect_test "builtins.concatLists" =
   require_does_raise (fun () -> test_parse_and_eval "builtins.concatLists 1");
   [%expect
     {|
-    error: expected a list but found an integer: 1
+    error: expected a list but found an integer
         ┌─ «string»:1:1
       1 │  builtins.concatLists 1
         │  ^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
         = while calling the 'concatLists' builtin
-    (Nox.Diagnostic.Error "1:1: expected a list but found an integer: 1")
+    (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.concatLists [ [ 1 ] 2 ]");
   [%expect
     {|
-    error: expected a list but found an integer: 2
+    error: expected a list but found an integer
         ┌─ «string»:1:1
       1 │  builtins.concatLists [ [ 1 ] 2 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 2
         = while calling the 'concatLists' builtin
-    (Nox.Diagnostic.Error "1:1: expected a list but found an integer: 2")
+    (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}]
 ;;
 
@@ -150,22 +155,24 @@ let%expect_test "builtins.partition" =
   require_does_raise (fun () -> test_parse_and_eval "builtins.partition (x: true) 1");
   [%expect
     {|
-    error: expected a list but found an integer: 1
+    error: expected a list but found an integer
         ┌─ «string»:1:1
       1 │  builtins.partition (x: true) 1
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
         = while calling the 'partition' builtin
-    (Nox.Diagnostic.Error "1:1: expected a list but found an integer: 1")
+    (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.partition (x: 1) [ 1 ]");
   [%expect
     {|
-    error: expected a Boolean but found an integer: 1
+    error: expected a Boolean but found an integer
         ┌─ «string»:1:1
       1 │  builtins.partition (x: 1) [ 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
         = while calling the 'partition' builtin
-    (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer: 1")
+    (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer")
     |}]
 ;;
 
@@ -207,12 +214,13 @@ let%expect_test "builtins.genList" =
   require_does_raise (fun () -> test_parse_and_eval {|builtins.genList (x: x) "a"|});
   [%expect
     {|
-    error: expected an integer but found a string: "a"
+    error: expected an integer but found a string
         ┌─ «string»:1:1
       1 │  builtins.genList (x: x) "a"
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: "a"
         = while calling the 'genList' builtin
-    (Nox.Diagnostic.Error "1:1: expected an integer but found a string: \"a\"")
+    (Nox.Diagnostic.Error "1:1: expected an integer but found a string")
     |}];
   (* The function is checked even if the list is empty *)
   require_does_raise (fun () -> test_parse_and_eval "builtins.genList 1 0");
@@ -230,12 +238,13 @@ let%expect_test "builtins.genList" =
     test_parse_and_eval {|builtins.genList (builtins.head [ ]) "a"|});
   [%expect
     {|
-    error: expected an integer but found a string: "a"
+    error: expected an integer but found a string
         ┌─ «string»:1:1
       1 │  builtins.genList (builtins.head [ ]) "a"
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: "a"
         = while calling the 'genList' builtin
-    (Nox.Diagnostic.Error "1:1: expected an integer but found a string: \"a\"")
+    (Nox.Diagnostic.Error "1:1: expected an integer but found a string")
     |}]
 ;;
 
@@ -284,23 +293,25 @@ let%expect_test "builtins.concatStringsSep" =
   require_does_raise (fun () -> test_parse_and_eval {|builtins.concatStringsSep 1 { }|});
   [%expect
     {|
-    error: expected a string but found an integer: 1
+    error: expected a string but found an integer
         ┌─ «string»:1:1
       1 │  builtins.concatStringsSep 1 { }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
         = while calling the 'concatStringsSep' builtin
-    (Nox.Diagnostic.Error "1:1: expected a string but found an integer: 1")
+    (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {|builtins.concatStringsSep "foo" { }|});
   [%expect
     {|
-    error: expected a list but found a set: { }
+    error: expected a list but found a set
         ┌─ «string»:1:1
       1 │  builtins.concatStringsSep "foo" { }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: { }
         = while calling the 'concatStringsSep' builtin
-    (Nox.Diagnostic.Error "1:1: expected a list but found a set: { }")
+    (Nox.Diagnostic.Error "1:1: expected a list but found a set")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {|builtins.concatStringsSep "foo" [ "a" (assert false; "b") ]|});
@@ -360,12 +371,13 @@ let%expect_test "toString of lists" =
   require_does_raise (fun () -> test_parse_and_eval "toString [ 1 { } ]");
   [%expect
     {|
-    error: cannot coerce a set to a string: { }
+    error: cannot coerce a set to a string
         ┌─ «string»:1:1
       1 │  toString [ 1 { } ]
         │  ^^^^^^^^^^^^^^^^^^
+        = value: { }
         = while calling the 'toString' builtin
-    (Nox.Diagnostic.Error "1:1: cannot coerce a set to a string: { }")
+    (Nox.Diagnostic.Error "1:1: cannot coerce a set to a string")
     |}]
 ;;
 
@@ -392,24 +404,26 @@ let%expect_test "toString of attrsets" =
   require_does_raise (fun () -> test_parse_and_eval "toString { a = 1; }");
   [%expect
     {|
-    error: cannot coerce a set to a string: { a = 1; }
+    error: cannot coerce a set to a string
         ┌─ «string»:1:1
       1 │  toString { a = 1; }
         │  ^^^^^^^^^^^^^^^^^^^
+        = value: { a = 1; }
         = while calling the 'toString' builtin
-    (Nox.Diagnostic.Error "1:1: cannot coerce a set to a string: { a = 1; }")
+    (Nox.Diagnostic.Error "1:1: cannot coerce a set to a string")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {|toString { __toString = "not a function"; }|});
   [%expect
     {|
-    error: attempt to call something which is not a function but a string: "not a function"
+    error: attempt to call something which is not a function but a string
         ┌─ «string»:1:1
       1 │  toString { __toString = "not a function"; }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: "not a function"
         = while calling the 'toString' builtin
     (Nox.Diagnostic.Error
-     "1:1: attempt to call something which is not a function but a string: \"not a function\"")
+     "1:1: attempt to call something which is not a function but a string")
     |}]
 ;;
 
@@ -417,23 +431,24 @@ let%expect_test "toString errors" =
   require_does_raise (fun () -> test_parse_and_eval "toString (x: x)");
   [%expect
     {|
-    error: cannot coerce a function to a string: <lambda>
+    error: cannot coerce a function to a string
         ┌─ «string»:1:1
       1 │  toString (x: x)
         │  ^^^^^^^^^^^^^^^
+        = value: <lambda>
         = while calling the 'toString' builtin
-    (Nox.Diagnostic.Error "1:1: cannot coerce a function to a string: <lambda>")
+    (Nox.Diagnostic.Error "1:1: cannot coerce a function to a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "toString builtins.head");
   [%expect
     {|
-    error: cannot coerce a function to a string: «primop head»
+    error: cannot coerce a function to a string
         ┌─ «string»:1:1
       1 │  toString builtins.head
         │  ^^^^^^^^^^^^^^^^^^^^^^
+        = value: «primop head»
         = while calling the 'toString' builtin
-    (Nox.Diagnostic.Error
-     "1:1: cannot coerce a function to a string: \194\171primop head\194\187")
+    (Nox.Diagnostic.Error "1:1: cannot coerce a function to a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "toString (assert false; 1)");
   [%expect
@@ -455,41 +470,44 @@ let%expect_test "string interpolation uses weak coercion" =
   require_does_raise (fun () -> test_parse_and_eval {|"${1}"|});
   [%expect
     {|
-    error: cannot coerce an integer to a string: 1
+    error: cannot coerce an integer to a string
         ┌─ «string»:1:4
       1 │  "${1}"
         │     ^
-    (Nox.Diagnostic.Error "1:4: cannot coerce an integer to a string: 1")
+        = value: 1
+    (Nox.Diagnostic.Error "1:4: cannot coerce an integer to a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|"${[ "a" ]}"|});
   [%expect
     {|
-    error: cannot coerce a list to a string: [ «thunk» ]
+    error: cannot coerce a list to a string
         ┌─ «string»:1:4
       1 │  "${[ "a" ]}"
         │     ^^^^^^^
-    (Nox.Diagnostic.Error
-     "1:4: cannot coerce a list to a string: [ \194\171thunk\194\187 ]")
+        = value: [ «thunk» ]
+    (Nox.Diagnostic.Error "1:4: cannot coerce a list to a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|"${{ __toString = self: null; }}"|});
   [%expect
     {|
-    error: cannot coerce null to a string: null
+    error: cannot coerce null to a string
         ┌─ «string»:1:4
       1 │  "${{ __toString = self: null; }}"
         │     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    (Nox.Diagnostic.Error "1:4: cannot coerce null to a string: null")
+        = value: null
+    (Nox.Diagnostic.Error "1:4: cannot coerce null to a string")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {|builtins.concatStringsSep "," [ "a" 1 ]|});
   [%expect
     {|
-    error: cannot coerce an integer to a string: 1
+    error: cannot coerce an integer to a string
         ┌─ «string»:1:1
       1 │  builtins.concatStringsSep "," [ "a" 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
         = while calling the 'concatStringsSep' builtin
-    (Nox.Diagnostic.Error "1:1: cannot coerce an integer to a string: 1")
+    (Nox.Diagnostic.Error "1:1: cannot coerce an integer to a string")
     |}]
 ;;
 
@@ -576,35 +594,37 @@ let%expect_test "builtins.compareVersions" =
   require_does_raise (fun () -> test_parse_and_eval "builtins.compareVersions 1 { }");
   [%expect
     {|
-    error: expected a string but found an integer: 1
+    error: expected a string but found an integer
         ┌─ «string»:1:1
       1 │  builtins.compareVersions 1 { }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
         = while calling the 'compareVersions' builtin
-    (Nox.Diagnostic.Error "1:1: expected a string but found an integer: 1")
+    (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {|builtins.compareVersions "abd" { }|});
   [%expect
     {|
-    error: expected a string but found a set: { }
+    error: expected a string but found a set
         ┌─ «string»:1:1
       1 │  builtins.compareVersions "abd" { }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: { }
         = while calling the 'compareVersions' builtin
-    (Nox.Diagnostic.Error "1:1: expected a string but found a set: { }")
+    (Nox.Diagnostic.Error "1:1: expected a string but found a set")
     |}];
   (* Strings aren't coerced *)
   require_does_raise (fun () ->
     test_parse_and_eval {|builtins.compareVersions "1" { outPath = "1"; }|});
   [%expect
     {|
-    error: expected a string but found a set: { outPath = «thunk»; }
+    error: expected a string but found a set
         ┌─ «string»:1:1
       1 │  builtins.compareVersions "1" { outPath = "1"; }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: { outPath = «thunk»; }
         = while calling the 'compareVersions' builtin
-    (Nox.Diagnostic.Error
-     "1:1: expected a string but found a set: { outPath = \194\171thunk\194\187; }")
+    (Nox.Diagnostic.Error "1:1: expected a string but found a set")
     |}]
 ;;
