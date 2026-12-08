@@ -11,7 +11,13 @@ let par = Parallel.sequential
 
 let nix_eval expr =
   let process =
-    Unix.create_process ~prog:"nix-instantiate" ~args:[ "--eval"; "--strict"; "-E"; expr ]
+    (* Newer nix colours its errors whenever CLICOLOR_FORCE is set (as it is in CI), even
+       when NO_COLOR is also set. *)
+    Unix.create_process_env
+      ~prog:"nix-instantiate"
+      ~args:[ "--eval"; "--strict"; "-E"; expr ]
+      ~env:(`Override [ "CLICOLOR_FORCE", None ])
+      ()
   in
   Unix.close process.stdin;
   let read fd =
@@ -1445,16 +1451,20 @@ let%expect_test "error messages are one line" =
 
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
-    let dir = Unix.opendir "lang" in
+    (* Sorted, since readdir order depends on the filesystem *)
+    let files =
+      ref (Stdlib.Sys.readdir "lang" |> Array.to_list |> List.sort ~compare:String.compare)
+    in
     let cwd = Unix.getcwd () in
     let env =
       Nox.Env.create ~directory:(File_path.Absolute.of_string (cwd ^/ "lang"))
       |> Nox.Env.with_builtins
     in
     while
-      match Unix.readdir_opt dir with
-      | None -> false
-      | Some file when String.is_suffix file ~suffix:".nix" ->
+      match !files with
+      | [] -> false
+      | file :: rest when String.is_suffix file ~suffix:".nix" ->
+        files := rest;
         let path = "lang" ^/ file in
         let expectation =
           if String.is_substring path ~substring:"skip"
@@ -1529,7 +1539,9 @@ module%test Lang_tests = struct
                 [%message "Unexpected ok" (path : Filename.t) (value : Nox.Value.t)]);
            true
          | `None -> false)
-      | _ -> true
+      | _ :: rest ->
+        files := rest;
+        true
     do
       ()
     done;
