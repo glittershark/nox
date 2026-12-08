@@ -13,7 +13,10 @@ end
    [first_arg] onwards, of which there are fewer than [arity]. The result is a lambda
    which takes the missing arguments as plain parameters, and passes them on to [func_v]
    along with the ones we already have. The parameter names contain a space, so they can't
-   clash with identifiers written in nix source. *)
+   clash with identifiers written in nix source.
+
+   [loc] is the location of the partial application, which is where errors from the
+   eventual full application are reported. *)
 let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
   let nargs_in_apply = Iarray.length args_vs - first_arg in
   let extra_args =
@@ -40,6 +43,7 @@ let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
         ; loc
         }
     ; env
+    ; loc
     }
 ;;
 
@@ -120,7 +124,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     if eval par ~env cond |> Value.to_bool_exn par ~loc:cond.loc
     then eval par ~env then_
     else eval par ~env else_
-  | Lam { args; body } -> Lambda { args; body; env }
+  | Lam { args; body; args_loc } -> Lambda { args; body; env; loc = args_loc }
   | Apply { func; args } -> eval_apply par ~env ~loc:expr.loc func args
   | Let { bindings; body } ->
     let { Value.Attrs.attrs = bindings } =
@@ -133,22 +137,24 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     List (Iarray.map lst ~f:(fun expr -> delay par ~env expr))
   | Attrset { attrs; recursive } ->
     eval_attrset par ~env ~loc:expr.loc ~recursive attrs |> Attrs
-  | Select { source; path; default } ->
-    let source = eval par ~env source in
+  | Select { source = source_expr; path; default } ->
+    let source = eval par ~env source_expr in
     Iarray.fold_until
       path
-      ~init:source
-      ~f:(fun res attr ->
-        let attr = eval_attr par ~env attr in
-        let attrs = Value.to_attrs_exn par ~loc:expr.loc res in
-        match Map.find attrs.attrs attr with
+      (* The value selected so far, and the location of the expression for it, like [a.b]
+         in [a.b.c] *)
+      ~init:(source, source_expr.loc)
+      ~f:(fun (res, res_loc) (attr : Ast.attr) ->
+        let name = eval_attr par ~env attr in
+        let attrs = Value.to_attrs_exn par ~loc:res_loc res in
+        match Map.find attrs.attrs name with
         | None ->
           Stop
             (match default with
-             | Null -> attribute_missing ~loc:expr.loc attr
+             | Null -> attribute_missing ~loc:attr.loc name
              | This default -> eval par ~env default)
-        | Some value -> Continue value)
-      ~finish:Fn.id [@nontail]
+        | Some value -> Continue (value, Location.span res_loc attr.loc))
+      ~finish:fst [@nontail]
   | Path_lit { parts } ->
     let raw = eval_string_parts par ~env parts in
     let path = File_path.of_string raw in
@@ -192,10 +198,17 @@ and apply_lambda
   ~env
   ~loc
   func_v
-  { Value.Lambda.args = arg_names; body; env = lambda_env }
+  { Value.Lambda.args = arg_names; body; env = lambda_env; loc = lambda_loc }
   args_vs
   ~first_arg
   =
+  (* For errors about the arguments, which are reported at the call site. Unless the call
+     site is the function itself, as when autocalling a file's function. *)
+  let defined_here : Diagnostic.Label.t list =
+    if lambda_loc.start.pos_cnum = loc.start.pos_cnum
+    then []
+    else [ { loc = lambda_loc; message = "the function is defined here" } ]
+  in
   let nargs_in_lambda = Iarray.length arg_names in
   let nargs_in_apply = Iarray.length args_vs - first_arg in
   if nargs_in_apply >= nargs_in_lambda
@@ -208,7 +221,11 @@ and apply_lambda
         match Iarray.unsafe_get arg_names i with
         | Plain ident -> env' <- Env.set env' ~ident ~value
         | Formals { formals; ellipsis; as_ } ->
-          let%tydi { attrs } = Value.to_attrs_exn par ~loc value in
+          let%tydi { attrs } =
+            match Value.recursive_force par value with
+            | Attrs attrs -> attrs
+            | v -> Value.type_error ~loc ~labels:defined_here ~expected:"a set" v
+          in
           (* Defaults can refer to any of the formals, and to [as_], so they're evaluated
              in the environment with all of those bound *)
           let formals_env = Set_once.Atomic.create () in
@@ -220,6 +237,7 @@ and apply_lambda
               then
                 Diagnostic.raise
                   ~loc
+                  ~labels:defined_here
                   [%string
                     "function called with unexpected argument '%{(name :> string)}'"]);
           for f_idx = 0 to Iarray.length formals - 1 do
@@ -232,6 +250,7 @@ and apply_lambda
                  | Null ->
                    Diagnostic.raise
                      ~loc
+                     ~labels:defined_here
                      [%string
                        "function called without required argument '%{(name :> string)}'"]
                  | This default ->
@@ -333,8 +352,11 @@ and eval_attrset par ~env ~loc ~recursive bindings =
       | Ident ident when not (Set.mem scope ident) -> delay par ~env expr
       | _ -> Value.thunk (fun par -> eval par ~env:(Portable_lazy.force binding_env) expr))
   in
-  let already_defined ~loc (key : Ident.t) =
-    Diagnostic.raise ~loc [%string "attribute '%{(key :> string)}' already defined"]
+  let already_defined ?labels ~loc (key : Ident.t) =
+    Diagnostic.raise
+      ?labels
+      ~loc
+      [%string "attribute '%{(key :> string)}' already defined"]
   in
   let dynamic_already_defined ~loc (key : Ident.t) =
     Diagnostic.raise
@@ -353,23 +375,33 @@ and eval_attrset par ~env ~loc ~recursive bindings =
         | attr :: rest ->
           (match static_attr_name attr with
            | Null -> None
-           | This key -> Some (key, (rest, expr))))
+           | This key -> Some (key, (attr, (rest, expr)))))
       |> Ident.Map.of_alist_multi
     in
     Map.fold groups ~init:m ~f:(fun ~key ~data:group m ->
       let value =
-        List.fold group ~init:None ~f:(fun value (rest, expr) ->
+        List.fold group ~init:None ~f:(fun value (_, (rest, expr)) ->
           match rest with
           | [] -> Some (delay_binding par expr)
           | _ :: _ -> value)
       in
-      let nested = List.filter group ~f:(fun (rest, _) -> not (List.is_empty rest)) in
-      (* Where to report [key] being both a nested attrset and something else *)
+      let nested, plain =
+        List.partition_tf group ~f:(fun (_, (rest, _)) -> not (List.is_empty rest))
+      in
+      (* Where to report [key] being both a nested attrset and something else: at the
+         first nested one's name, and the last plain one's, whose value is used *)
       let nested_loc =
         match nested with
-        | (_, (expr : Ast.expr)) :: _ -> expr.loc
+        | ((attr : Ast.attr), _) :: _ -> attr.loc
         | [] -> loc
       in
+      let plain_labels : Diagnostic.Label.t list =
+        match List.last plain with
+        | Some ((attr : Ast.attr), _) ->
+          [ { loc = attr.loc; message = "also defined here" } ]
+        | None -> []
+      in
+      let nested = List.map nested ~f:snd in
       let data =
         match value, nested with
         | Some value, [] -> value
@@ -379,7 +411,7 @@ and eval_attrset par ~env ~loc ~recursive bindings =
               match Option.map ~f:(Value.recursive_force par) value with
               | None -> Ident.Map.empty
               | Some (Value.Attrs { attrs }) -> attrs
-              | _ -> already_defined ~loc:nested_loc key
+              | _ -> already_defined ~labels:plain_labels ~loc:nested_loc key
             in
             Value.Attrs { attrs = nested_attrs par ~init nested })
       in
@@ -408,7 +440,7 @@ and eval_attrset par ~env ~loc ~recursive bindings =
               in
               (match Map.add m ~key ~data with
                | `Ok m -> m
-               | `Duplicate -> dynamic_already_defined ~loc:expr.loc key))))
+               | `Duplicate -> dynamic_already_defined ~loc:attr.loc key))))
     [@nontail]
   (* The attrs of a nested attrset, which nix evaluates like a non-recursive attrset in
      [binding_env]: static names first, then dynamic ones *)
@@ -433,29 +465,30 @@ and eval_attrset par ~env ~loc ~recursive bindings =
         | Plain _ -> res
         | Inherit attrs ->
           (* Names in [inherit] are always static; nix rejects dynamic ones *)
-          Iarray.fold attrs ~init:res ~f:(fun res attr ->
+          Iarray.fold attrs ~init:res ~f:(fun res (attr : Ast.attr) ->
             let ident = eval_attr par ~env attr in
             (* Not [Env.find_exn], which would force any [with] *)
-            let data = delay par ~env { desc = Ident ident; loc } in
+            let data = delay par ~env { desc = Ident ident; loc = attr.loc } in
             match Map.add res ~key:ident ~data with
             | `Ok m -> m
-            | `Duplicate -> already_defined ~loc ident)
+            | `Duplicate -> already_defined ~loc:attr.loc ident)
           [@nontail]
         | Inherit_from { from; attrs } ->
           let from_loc = from.loc in
           let from = delay_binding par from in
-          Iarray.fold attrs ~init:res ~f:(fun res attr ->
+          Iarray.fold attrs ~init:res ~f:(fun res (attr : Ast.attr) ->
             let ident = eval_attr par ~env attr in
+            let attr_loc = attr.loc in
             let data =
               Value.thunk (fun par ->
                 let from = Value.to_attrs_exn par ~loc:from_loc from in
                 match Map.find_or_null from.attrs ident with
                 | This value -> value
-                | Null -> attribute_missing ~loc:from_loc ident)
+                | Null -> attribute_missing ~loc:attr_loc ident)
             in
             match Map.add res ~key:ident ~data with
             | `Ok m -> m
-            | `Duplicate -> already_defined ~loc ident)
+            | `Duplicate -> already_defined ~loc:attr_loc ident)
           [@nontail])
   in
   Set_once.Atomic.set_exn static_set_once static_attrs;
@@ -465,7 +498,7 @@ and eval_attrset par ~env ~loc ~recursive bindings =
 
 (* The name of [attr], if it doesn't depend on evaluation *)
 and static_attr_name (attr : Ast.attr) : Ident.t or_null =
-  match attr with
+  match attr.name with
   | Ident_attr i -> This i
   | String_attr parts ->
     if Iarray.for_all parts ~f:(function
@@ -486,7 +519,7 @@ and static_attr_name (attr : Ast.attr) : Ident.t or_null =
    [${e}] is represented the same way as ["${e}"], so this also skips ["${e}"] bindings
    where [e] is [null], which nix rejects as it can't coerce [null] to a string. *)
 and eval_binding_name par ~env (attr : Ast.attr) : Ident.t or_null =
-  match attr with
+  match attr.name with
   | String_attr [: Interp expr :] ->
     (match Value.recursive_force par (eval par ~env expr) with
      | Null -> Null
@@ -499,10 +532,10 @@ and eval_binding_name par ~env (attr : Ast.attr) : Ident.t or_null =
                ~loc:expr.loc
                ~kind:Value.Coercion_kind.for_string_interpolation
                v)))
-  | attr -> This (eval_attr par ~env attr)
+  | _ -> This (eval_attr par ~env attr)
 
 and eval_attr par ~env (attr : Ast.attr) =
-  match attr with
+  match attr.name with
   | Ident_attr i -> i
   | String_attr parts -> Ident.of_string (eval_string_parts par ~env parts)
 

@@ -15,6 +15,9 @@ include Stringable.To_stringable with type t := t
 (** The location of something that doesn't come from source code *)
 val none : t
 
+(** From the start of [t1] to the end of [t2], which must be in the same file *)
+val span : t -> t -> t
+
 (** Whether [t] doesn't point to any source code, like [none] *)
 val is_none : t -> bool
 

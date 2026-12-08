@@ -5,9 +5,9 @@ Evaluation errors point at the expression that failed:
 
   $ nox eval -expr 'let x = { a = 1; }; in x.b'
   error: attribute 'b' missing
-      ┌─ «string»:1:24
+      ┌─ «string»:1:26
     1 │  let x = { a = 1; }; in x.b
-      │                         ^^^ 
+      │                           ^ 
   [1]
 
   $ nox eval -expr '1 + "a"'
@@ -73,6 +73,9 @@ Errors in files show the file's path:
   $ nox eval -file file.nix
   error: function called with unexpected argument 'y'
       ┌─ $TESTCASE_ROOT/file.nix:4:1
+    2 │    f = { x }: x * 2;
+      │        ------ the function is defined here
+    3 │  in
     4 │  f { y = 1; }
       │  ^^^^^^^^^^^^ 
   [1]
@@ -97,9 +100,9 @@ Errors in imported files point at the imported file:
   > EOF
   $ nox eval -expr 'import ./imported.nix'
   error: attribute 'b' missing
-      ┌─ $TESTCASE_ROOT/imported.nix:1:1
+      ┌─ $TESTCASE_ROOT/imported.nix:1:12
     1 │  { a = 1; }.b
-      │  ^^^^^^^^^^^^ 
+      │             ^ 
       = while calling the 'import' builtin
   [1]
 

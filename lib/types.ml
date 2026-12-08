@@ -24,6 +24,7 @@ and lambda =
   { args : argument iarray
   ; body : expr
   ; env : (env[@sexp.opaque])
+  ; loc : Location.t
   }
 [@@deriving sexp_of]
 
@@ -95,6 +96,7 @@ and expr_desc =
   | Lam of
       { args : argument iarray
       ; body : expr
+      ; args_loc : Location.t
       }
   | List of expr iarray
   | Attrset of attrset_expr
@@ -149,6 +151,11 @@ and bin_op =
   | Concat
 
 and attr =
+  { name : attr_name
+  ; loc : Location.t
+  }
+
+and attr_name =
   | Ident_attr of Ident.t
   | String_attr of string_part iarray
 

@@ -38,6 +38,9 @@ and expr_desc = Types.expr_desc =
   | Lam of
       { args : argument iarray
       ; body : expr
+      ; args_loc : Location.t [@sexp_drop_if Fn.const true]
+      (** The parameters, up to and including the colon: where the function is defined,
+          for errors *)
       }
   | List of expr iarray
   | Attrset of attrset_expr
@@ -97,6 +100,13 @@ and bin_op = Types.bin_op =
 [@@deriving sexp_of]
 
 and attr = Types.attr =
+  { name : attr_name
+  ; loc : Location.t [@sexp_drop_if Fn.const true]
+  (** The location of the name, for errors *)
+  }
+[@@deriving sexp_of]
+
+and attr_name = Types.attr_name =
   | Ident_attr of Ident.t
   | String_attr of string_part iarray
 [@@deriving sexp_of]
@@ -123,10 +133,17 @@ and formals = Types.formals =
 
 let[@inline] rec uncurry_lambda (expr : expr) : expr =
   match expr.desc with
-  | Lam { args; body } ->
+  | Lam { args; body; args_loc } ->
     (match (uncurry_lambda body).desc with
-     | Lam { args = body_args; body } ->
-       { expr with desc = Lam { args = Iarray.concat [: args; body_args :]; body } }
+     | Lam { args = body_args; body; args_loc = body_args_loc } ->
+       { expr with
+         desc =
+           Lam
+             { args = Iarray.concat [: args; body_args :]
+             ; body
+             ; args_loc = { args_loc with end_ = body_args_loc.end_ }
+             }
+       }
      | _ -> expr)
   | _ -> expr
 ;;

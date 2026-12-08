@@ -6,6 +6,7 @@ type lambda = Types.lambda =
   { args : Ast.argument iarray
   ; body : (Ast.expr[@sexp.opaque])
   ; env : Types.env
+  ; loc : Location.t [@sexp_drop_if Fn.const true]
   }
 [@@deriving sexp_of]
 
@@ -46,6 +47,7 @@ module Lambda = struct
     { args : Ast.argument iarray
     ; body : (Ast.expr[@sexp.opaque])
     ; env : Types.env
+    ; loc : Location.t [@sexp_drop_if Fn.const true]
     }
   [@@deriving sexp_of]
 
@@ -149,8 +151,9 @@ let type_name : t -> string = function
   | Thunk _ -> "a thunk"
 ;;
 
-let type_error ~loc ~expected v =
+let type_error ?labels ~loc ~expected v =
   Diagnostic.raise
+    ?labels
     ~loc
     [%string "expected %{expected} but found %{type_name v}: %{describe v}"]
 ;;

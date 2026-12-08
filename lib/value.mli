@@ -9,6 +9,7 @@ module Lambda : sig
     { args : Ast.argument iarray
     ; body : Ast.expr
     ; env : Types.env
+    ; loc : Location.t (** Where the function is defined: its parameters, for errors *)
     }
   [@@deriving sexp_of]
 end
@@ -77,6 +78,14 @@ val describe : t -> string
 (** Nix's name for the type of a value, with an article, like ["an integer"] or ["a set"],
     for error messages *)
 val type_name : t -> string
+
+(** Raise an error saying that [t] isn't what was [expected], like ["a list"] *)
+val type_error
+  :  ?labels:Diagnostic.Label.t list
+  -> loc:Location.t
+  -> expected:string
+  -> t
+  -> 'a
 
 val equal : Parallel.t @ local -> t -> t -> bool
 

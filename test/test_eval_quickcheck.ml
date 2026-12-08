@@ -75,7 +75,8 @@ module Term = struct
           Let
             { bindings =
                 [: Plain
-                     ([: Nox.Ast.Ident_attr (Nox.Ident.of_string name) :], to_expr bound)
+                     ( [: { name = Ident_attr (Nox.Ident.of_string name); loc } :]
+                     , to_expr bound )
                 :]
             ; body = to_expr body
             }

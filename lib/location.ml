@@ -32,6 +32,7 @@ let to_string { file; start; end_ } =
 ;;
 
 let sexp_of_t t = Sexp.Atom (to_string t)
+let span t1 t2 = { t1 with end_ = t2.end_ }
 let is_none t = t.start.pos_cnum < 0 || t.end_.pos_cnum < t.start.pos_cnum
 
 let start_line_and_column { start; _ } =

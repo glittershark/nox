@@ -35,13 +35,20 @@ let expr loc (desc : Types.expr_desc) : Types.expr =
 
 (* [${e}]. It's static (the same as [a]) if [e] is a string literal without
    interpolation, like [${"a"}]. Otherwise it's represented the same way as ["${e}"]. *)
-let dynamic_attr (e : Types.expr) : Types.attr =
+let attr loc (name : Types.attr_name) : Types.attr =
+  { name; loc = Location.of_positions loc }
+
+let lam loc ~args_loc args body =
+  expr loc (Lam { args; body; args_loc = Location.of_positions args_loc })
+  |> Ast.uncurry_lambda
+
+let dynamic_attr loc (e : Types.expr) : Types.attr =
   match e.desc with
   | String_lit { parts }
     when Iarray.for_all parts ~f:(function
            | (Lit _ : Types.string_part) -> true
-           | Interp _ -> false) -> String_attr parts
-  | _ -> String_attr [: Interp e :]
+           | Interp _ -> false) -> attr loc (String_attr parts)
+  | _ -> attr loc (String_attr [: Interp e :])
 
 let merge_parts (parts : Types.string_part list) =
   let rec merge (acc : Types.string_part list) (parts : Types.string_part list) =
@@ -153,17 +160,23 @@ expr_eof:
 expr: e=expr_function { e } ;
 
 expr_function:
-  | a=ident COLN body=expr_function
-    { expr $loc (Lam { args = [: Plain a :]; body }) |> Ast.uncurry_lambda }
-  | f=formal_set COLN body=expr_function
-    { expr $loc (Lam { args = [: Formals f :]; body }) |> Ast.uncurry_lambda }
-  | as_=ident AT f=formal_set COLN body=expr_function
-    { expr $loc (Lam { args = [: Formals { f with as_ = This as_} :]; body })
-      |> Ast.uncurry_lambda
+  | a=ident c=COLN body=expr_function
+    { lam $loc ~args_loc:($startpos, $endpos(c)) [: Plain a :] body }
+  | f=formal_set c=COLN body=expr_function
+    { lam $loc ~args_loc:($startpos, $endpos(c)) [: Formals f :] body }
+  | as_=ident AT f=formal_set c=COLN body=expr_function
+    { lam
+        $loc
+        ~args_loc:($startpos, $endpos(c))
+        [: Formals { f with as_ = This as_} :]
+        body
     }
-  | f=formal_set AT as_=ident COLN body=expr_function
-    { expr $loc (Lam { args = [: Formals { f with as_ = This as_} :]; body })
-      |> Ast.uncurry_lambda
+  | f=formal_set AT as_=ident c=COLN body=expr_function
+    { lam
+        $loc
+        ~args_loc:($startpos, $endpos(c))
+        [: Formals { f with as_ = This as_} :]
+        body
     }
   | ASSERT cond=expr SEMI body=expr_function
     { expr $loc (Assert { cond; body }) }
@@ -262,8 +275,8 @@ expr_simple:
   ;
 
 attr:
-  | i=ident { Ident_attr i }
-  | parts=string_lit { String_attr (Iarray.of_list parts) }
+  | i=ident { attr $loc (Ident_attr i) }
+  | parts=string_lit { attr $loc (String_attr (Iarray.of_list parts)) }
   ;
 
 string_lit:
@@ -307,9 +320,9 @@ inherit_:
 (* An attribute whose name doesn't depend on evaluation. That includes
    [${"a"}], when the interpolated expression is a string literal. *)
 static_attr:
-  | i=ident { (Ident_attr i : Types.attr) }
-  | s=plain_string { (String_attr (Iarray.of_list s) : Types.attr) }
-  | DOLLAR_CURLY s=static_string RCURLY { (String_attr (Iarray.of_list s) : Types.attr) }
+  | i=ident { attr $loc (Ident_attr i) }
+  | s=plain_string { attr $loc (String_attr (Iarray.of_list s)) }
+  | DOLLAR_CURLY s=static_string RCURLY { attr $loc (String_attr (Iarray.of_list s)) }
   ;
 
 (* A string literal without interpolation *)
@@ -336,7 +349,7 @@ attr_path:
 (* An attribute in an attribute path, which unlike in [inherit] can be dynamic *)
 attr_path_elem:
   | a=attr { a }
-  | DOLLAR_CURLY e=expr RCURLY { dynamic_attr e }
+  | DOLLAR_CURLY e=expr RCURLY { dynamic_attr $loc e }
   ;
 
 attr_path_aux:

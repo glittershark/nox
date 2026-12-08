@@ -196,6 +196,7 @@ let%expect_test "lambdas are never equal, not even to themselves" =
       { args = [: Plain (Nox.Ident.of_string "x") :]
       ; body = { desc = Ident (Nox.Ident.of_string "x"); loc = Nox.Location.none }
       ; env = Nox.Env.create ~directory:(File_path.Absolute.of_string "/")
+      ; loc = Nox.Location.none
       }
   in
   require (not (Value.equal lambda lambda));

@@ -150,7 +150,7 @@ let%expect_test "dynamic attrs" =
       desc (
         Select
         (source ((desc (Ident foo))))
-        (path ((String_attr ((Interp ((desc (Ident bar))))))))
+        (path (((name (String_attr ((Interp ((desc (Ident bar))))))))))
         (default ()))))
     |}];
   test {|foo.${"a" + "b"}.c|};
@@ -161,14 +161,16 @@ let%expect_test "dynamic attrs" =
         Select
         (source ((desc (Ident foo))))
         (path (
-          (String_attr ((
-            Interp ((
-              desc (
-                Bin_op
-                (lhs ((desc (String_lit (parts ((Lit a)))))))
-                (op Plus)
-                (rhs ((desc (String_lit (parts ((Lit b)))))))))))))
-          (Ident_attr c)))
+          ((
+            name (
+              String_attr ((
+                Interp ((
+                  desc (
+                    Bin_op
+                    (lhs ((desc (String_lit (parts ((Lit a)))))))
+                    (op Plus)
+                    (rhs ((desc (String_lit (parts ((Lit b)))))))))))))))
+          ((name (Ident_attr c)))))
         (default ()))))
     |}];
   test "foo ? ${bar}";
@@ -178,7 +180,7 @@ let%expect_test "dynamic attrs" =
       desc (
         Has_attr
         (scrutinee ((desc (Ident foo))))
-        (attr_path ((String_attr ((Interp ((desc (Ident bar)))))))))))
+        (attr_path (((name (String_attr ((Interp ((desc (Ident bar)))))))))))))
     |}];
   test "{ ${foo} = 1; a.${b}.c = 2; }";
   [%expect
@@ -188,12 +190,12 @@ let%expect_test "dynamic attrs" =
         Attrset (
           (attrs (
             (Plain (
-              ((String_attr ((Interp ((desc (Ident foo)))))))
+              (((name (String_attr ((Interp ((desc (Ident foo)))))))))
               ((desc (Lit (Integer 1))))))
             (Plain (
-              ((Ident_attr a)
-               (String_attr ((Interp ((desc (Ident b))))))
-               (Ident_attr c))
+              (((name (Ident_attr a)))
+               ((name (String_attr ((Interp ((desc (Ident b))))))))
+               ((name (Ident_attr c))))
               ((desc (Lit (Integer 2))))))))
           (recursive false)))))
     |}];
@@ -206,7 +208,7 @@ let%expect_test "dynamic attrs" =
         Attrset (
           (attrs ((
             Plain (
-              ((String_attr ((Interp ((desc (Ident foo)))))))
+              (((name (String_attr ((Interp ((desc (Ident foo)))))))))
               ((desc (Attrset ((attrs ()) (recursive false)))))))))
           (recursive false)))))
     |}];
@@ -218,7 +220,7 @@ let%expect_test "dynamic attrs" =
       desc (
         Select
         (source ((desc (Ident foo))))
-        (path ((String_attr ((Lit a)))))
+        (path (((name (String_attr ((Lit a)))))))
         (default ()))))
     |}];
   test {|foo.${""}|};
@@ -228,7 +230,7 @@ let%expect_test "dynamic attrs" =
       desc (
         Select
         (source ((desc (Ident foo))))
-        (path ((String_attr ())))
+        (path (((name (String_attr ())))))
         (default ()))))
     |}];
   (* ...but other strings aren't *)
@@ -239,9 +241,10 @@ let%expect_test "dynamic attrs" =
       desc (
         Select
         (source ((desc (Ident foo))))
-        (path ((
-          String_attr ((
-            Interp ((desc (String_lit (parts ((Interp ((desc (Ident a))))))))))))))
+        (path (((
+          name (
+            String_attr ((
+              Interp ((desc (String_lit (parts ((Interp ((desc (Ident a))))))))))))))))
         (default ()))))
     |}];
   (* Dynamic attributes aren't allowed outside attribute paths *)
@@ -275,11 +278,10 @@ let%expect_test "dynamic attrs in inherit and let" =
         Attrset (
           (attrs (
             (Inherit (
-              (String_attr ((Lit a)))
-              (String_attr ((Lit b)))))
+              ((name (String_attr ((Lit a))))) ((name (String_attr ((Lit b)))))))
             (Inherit_from
               (from ((desc (Ident x))))
-              (attrs ((String_attr ((Lit c))))))))
+              (attrs (((name (String_attr ((Lit c))))))))))
           (recursive false)))))
     |}];
   test {|let ${"a"} = 1; "b" = 2; in a|};
@@ -289,8 +291,8 @@ let%expect_test "dynamic attrs in inherit and let" =
       desc (
         Let
         (bindings (
-          (Plain (((String_attr ((Lit a)))) ((desc (Lit (Integer 1))))))
-          (Plain (((String_attr ((Lit b)))) ((desc (Lit (Integer 2))))))))
+          (Plain ((((name (String_attr ((Lit a)))))) ((desc (Lit (Integer 1))))))
+          (Plain ((((name (String_attr ((Lit b)))))) ((desc (Lit (Integer 2))))))))
         (body ((desc (Ident a)))))))
     |}];
   test "let ${(''a'')} = 1; in a";
@@ -299,7 +301,8 @@ let%expect_test "dynamic attrs in inherit and let" =
     ((
       desc (
         Let
-        (bindings ((Plain (((String_attr ((Lit a)))) ((desc (Lit (Integer 1))))))))
+        (bindings ((
+          Plain ((((name (String_attr ((Lit a)))))) ((desc (Lit (Integer 1))))))))
         (body ((desc (Ident a)))))))
     |}];
   (* So are dynamic ones below the top level of a [let] binding *)
@@ -311,7 +314,8 @@ let%expect_test "dynamic attrs in inherit and let" =
         Let
         (bindings ((
           Plain (
-            ((Ident_attr a) (String_attr ((Interp ((desc (Ident x)))))))
+            (((name (Ident_attr a)))
+             ((name (String_attr ((Interp ((desc (Ident x)))))))))
             ((desc (Lit (Integer 1))))))))
         (body ((desc (Ident a)))))))
     |}];
@@ -382,7 +386,7 @@ let%expect_test "attr select" =
       desc (
         Select
         (source ((desc (Ident foo))))
-        (path ((Ident_attr bar)))
+        (path (((name (Ident_attr bar)))))
         (default ()))))
     |}];
   test "foo.bar.baz";
@@ -393,8 +397,8 @@ let%expect_test "attr select" =
         Select
         (source ((desc (Ident foo))))
         (path (
-          (Ident_attr bar)
-          (Ident_attr baz)))
+          ((name (Ident_attr bar)))
+          ((name (Ident_attr baz)))))
         (default ()))))
     |}];
   test "foo.bar or 4";
@@ -404,7 +408,7 @@ let%expect_test "attr select" =
       desc (
         Select
         (source ((desc (Ident foo))))
-        (path ((Ident_attr bar)))
+        (path (((name (Ident_attr bar)))))
         (default (((desc (Lit (Integer 4)))))))))
     |}]
 ;;
@@ -441,7 +445,7 @@ let%expect_test "attrsets" =
     ((
       desc (
         Attrset (
-          (attrs ((Plain (((String_attr ())) ((desc (Lit (Integer 1))))))))
+          (attrs ((Plain ((((name (String_attr ())))) ((desc (Lit (Integer 1))))))))
           (recursive false)))))
     |}];
   test {|rec { foo = 1; bar = foo + 2; }|};
@@ -451,9 +455,9 @@ let%expect_test "attrsets" =
       desc (
         Attrset (
           (attrs (
-            (Plain (((Ident_attr foo)) ((desc (Lit (Integer 1))))))
+            (Plain ((((name (Ident_attr foo)))) ((desc (Lit (Integer 1))))))
             (Plain (
-              ((Ident_attr bar))
+              (((name (Ident_attr bar))))
               ((
                 desc (
                   Bin_op
@@ -469,8 +473,8 @@ let%expect_test "attrsets" =
       desc (
         Attrset (
           (attrs (
-            (Inherit ((Ident_attr x)))
-            (Plain (((Ident_attr y)) ((desc (Ident z)))))))
+            (Inherit (((name (Ident_attr x)))))
+            (Plain ((((name (Ident_attr y)))) ((desc (Ident z)))))))
           (recursive false)))))
     |}];
   test {|{inherit x y z; p = q; }|};
@@ -481,10 +485,10 @@ let%expect_test "attrsets" =
         Attrset (
           (attrs (
             (Inherit (
-              (Ident_attr x)
-              (Ident_attr y)
-              (Ident_attr z)))
-            (Plain (((Ident_attr p)) ((desc (Ident q)))))))
+              ((name (Ident_attr x)))
+              ((name (Ident_attr y)))
+              ((name (Ident_attr z)))))
+            (Plain ((((name (Ident_attr p)))) ((desc (Ident q)))))))
           (recursive false)))))
     |}];
   test {|{inherit (x) y z; p = q; }|};
@@ -497,9 +501,9 @@ let%expect_test "attrsets" =
             (Inherit_from
               (from ((desc (Ident x))))
               (attrs (
-                (Ident_attr y)
-                (Ident_attr z))))
-            (Plain (((Ident_attr p)) ((desc (Ident q)))))))
+                ((name (Ident_attr y)))
+                ((name (Ident_attr z))))))
+            (Plain ((((name (Ident_attr p)))) ((desc (Ident q)))))))
           (recursive false)))))
     |}]
 ;;
@@ -517,9 +521,9 @@ let%expect_test "function application" =
             Select
             (source ((desc (Ident config))))
             (path (
-              (Ident_attr services)
-              (Ident_attr sshd)
-              (Ident_attr port)))
+              ((name (Ident_attr services)))
+              ((name (Ident_attr sshd)))
+              ((name (Ident_attr port)))))
             (default ())))))))))
     |}]
 ;;
@@ -537,7 +541,7 @@ let%expect_test "string interpolation" =
               desc (
                 Select
                 (source ((desc (Ident bar))))
-                (path ((Ident_attr baz)))
+                (path (((name (Ident_attr baz)))))
                 (default ()))))))))))
     |}];
   test {|"a${x}b${y}c"|};
@@ -568,7 +572,7 @@ let%expect_test "string interpolation" =
                     Attrset (
                       (attrs ((
                         Plain (
-                          ((Ident_attr a))
+                          (((name (Ident_attr a))))
                           ((
                             desc (
                               String_lit (
@@ -576,7 +580,7 @@ let%expect_test "string interpolation" =
                                   (Lit in)
                                   (Interp ((desc (String_lit (parts ((Lit ner))))))))))))))))
                       (recursive false))))))
-                (path ((Ident_attr a)))
+                (path (((name (Ident_attr a)))))
                 (default ())))))
             (Lit " done"))))))
     |}];
@@ -602,9 +606,9 @@ let%expect_test "string interpolation" =
                     Select
                     (source ((desc (Ident config))))
                     (path (
-                      (Ident_attr services)
-                      (Ident_attr sshd)
-                      (Ident_attr port)))
+                      ((name (Ident_attr services)))
+                      ((name (Ident_attr sshd)))
+                      ((name (Ident_attr port)))))
                     (default ()))))))))))
             (Lit " ")
             (Interp ((
@@ -616,16 +620,16 @@ let%expect_test "string interpolation" =
                     Select
                     (source ((desc (Ident config))))
                     (path (
-                      (Ident_attr services)
-                      (Ident_attr httpd)
-                      (Ident_attr port)))
+                      ((name (Ident_attr services)))
+                      ((name (Ident_attr httpd)))
+                      ((name (Ident_attr port)))))
                     (default ()))))))))))
             (Lit " ")
             (Interp ((
               desc (
                 Select
                 (source ((desc (Ident config))))
-                (path ((Ident_attr hostName)))
+                (path (((name (Ident_attr hostName)))))
                 (default ()))))))))))
     |}]
 ;;
@@ -665,7 +669,7 @@ let%expect_test "with" =
               desc (
                 Select
                 (source ((desc (Ident thing))))
-                (path ((Ident_attr thing)))
+                (path (((name (Ident_attr thing)))))
                 (default ()))))))))))
         (body ((
           desc (
@@ -816,13 +820,13 @@ let%expect_test "path interpolation" =
                     Attrset (
                       (attrs ((
                         Plain (
-                          ((Ident_attr a))
+                          (((name (Ident_attr a))))
                           ((
                             desc (
                               Path_lit (
                                 parts ((Lit ./b/) (Interp ((desc (Ident c)))))))))))))
                       (recursive false))))))
-                (path ((Ident_attr a)))
+                (path (((name (Ident_attr a)))))
                 (default ())))))
             (Lit /d))))))
     |}];
@@ -860,9 +864,10 @@ let%expect_test "path interpolation" =
       desc (
         Let
         (bindings (
-          (Plain (((Ident_attr a)) ((desc (Path_lit (parts ((Lit ./a))))))))
           (Plain (
-            ((Ident_attr b))
+            (((name (Ident_attr a)))) ((desc (Path_lit (parts ((Lit ./a))))))))
+          (Plain (
+            (((name (Ident_attr b))))
             ((desc (Path_lit (parts ((Lit ./b/) (Interp ((desc (Ident x)))))))))))))
         (body ((desc (Ident a)))))))
     |}]
@@ -892,8 +897,8 @@ let%expect_test "comments" =
       desc (
         Attrset (
           (attrs (
-            (Plain (((Ident_attr a)) ((desc (Lit (Integer 1))))))
-            (Plain (((Ident_attr b)) ((desc (Lit (Integer 2))))))))
+            (Plain ((((name (Ident_attr a)))) ((desc (Lit (Integer 1))))))
+            (Plain ((((name (Ident_attr b)))) ((desc (Lit (Integer 2))))))))
           (recursive false)))))
     |}];
   test {|"a # not a comment"|};
@@ -1395,17 +1400,27 @@ let%expect_test "error locations" =
 ;;
 
 (* Print the location of every expression in [source], and the source text it covers,
-   indented by depth *)
+   indented by depth. Attribute names and the parameters of functions are printed as
+   [attr] and [args], with their locations. *)
 let test_locations ?file source =
   let open Nox.Ast in
-  let rec go depth (e : expr) =
+  let print depth ?(what = "") (loc : Nox.Location.t) =
     let text =
       String.sub
         source
-        ~pos:e.loc.start.pos_cnum
-        ~len:(e.loc.end_.pos_cnum - e.loc.start.pos_cnum)
+        ~pos:loc.start.pos_cnum
+        ~len:(loc.end_.pos_cnum - loc.start.pos_cnum)
     in
-    printf "%s%s %S\n" (String.make (2 * depth) ' ') (Nox.Location.to_string e.loc) text;
+    printf
+      "%s%s%s %S\n"
+      (String.make (2 * depth) ' ')
+      what
+      (Nox.Location.to_string loc)
+      text
+  in
+  let rec go depth (e : expr) =
+    print depth e.loc;
+    let print = print (depth + 1) in
     let go = go (depth + 1) in
     let go_parts =
       Iarray.iter ~f:(function
@@ -1413,7 +1428,9 @@ let test_locations ?file source =
         | Interp e -> go e)
     in
     let go_attr_path =
-      Iarray.iter ~f:(function
+      Iarray.iter ~f:(fun { name; loc } ->
+        print ~what:"attr " loc;
+        match name with
         | Ident_attr _ -> ()
         | String_attr parts -> go_parts parts)
     in
@@ -1447,7 +1464,8 @@ let test_locations ?file source =
     | Let { bindings; body } ->
       go_bindings bindings;
       go body
-    | Lam { args; body } ->
+    | Lam { args; body; args_loc } ->
+      print ~what:"args " args_loc;
       Iarray.iter args ~f:(function
         | (Plain _ : argument) -> ()
         | Formals { formals; _ } ->
@@ -1483,31 +1501,37 @@ let%expect_test "locations" =
       1:0-1:1 "f"
       1:3-1:11 "x.y or 3"
         1:3-1:4 "x"
+        attr 1:5-1:6 "y"
         1:10-1:11 "3"
       1:13-1:21 "[ (!a) ]"
         1:16-1:18 "!a"
           1:17-1:18 "a"
       1:22-1:48 "{ b = -c; inherit (d) e; }"
+        attr 1:24-1:25 "b"
         1:28-1:30 "-c"
           1:29-1:30 "c"
         1:41-1:42 "d"
+        attr 1:44-1:45 "e"
     |}];
   test_locations "let\n  x = if a then b else c;\nin\n  x ? \"${y}\"";
   [%expect
     {|
     1:0-4:12 "let\n  x = if a then b else c;\nin\n  x ? \"${y}\""
+      attr 2:2-2:3 "x"
       2:6-2:24 "if a then b else c"
         2:9-2:10 "a"
         2:16-2:17 "b"
         2:23-2:24 "c"
       4:2-4:12 "x ? \"${y}\""
         4:2-4:3 "x"
+        attr 4:6-4:12 "\"${y}\""
         4:9-4:10 "y"
     |}];
   test_locations "{ a ? 1 }: b: assert a; with b; ''\n  ${a}\n''";
   [%expect
     {|
     1:0-3:2 "{ a ? 1 }: b: assert a; with b; ''\n  ${a}\n''"
+      args 1:0-1:13 "{ a ? 1 }: b:"
       1:6-1:7 "1"
       1:14-3:2 "assert a; with b; ''\n  ${a}\n''"
         1:21-1:22 "a"
@@ -1534,6 +1558,7 @@ let%expect_test "locations in a file" =
   [%expect
     {|
     /foo/bar.nix:1:0-1:8 "x: x + 1"
+      args /foo/bar.nix:1:0-1:2 "x:"
       /foo/bar.nix:1:3-1:8 "x + 1"
         /foo/bar.nix:1:3-1:4 "x"
         /foo/bar.nix:1:7-1:8 "1"

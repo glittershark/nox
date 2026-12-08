@@ -748,6 +748,8 @@ let%expect_test "formals" =
     {|
     error: function called with unexpected argument 'z'
         ┌─ «string»:2:10
+      1 │   let f = { x, y }: x + y; in
+        │           --------- the function is defined here
       2 │           f { x = 2; y = 4; z = 8; }
         │           ^^^^^^^^^^^^^^^^^^^^^^^^^^
     (Nox.Diagnostic.Error "2:10: function called with unexpected argument 'z'")
@@ -827,10 +829,10 @@ let%expect_test "dynamic attrs" =
   [%expect
     {|
     error: attribute 'b' missing
-        ┌─ «string»:1:2
+        ┌─ «string»:1:13
       1 │   { a = 1; }.${"b"}
-        │   ^^^^^^^^^^^^^^^^^
-    (Nox.Diagnostic.Error "1:2: attribute 'b' missing")
+        │              ^^^^^^
+    (Nox.Diagnostic.Error "1:13: attribute 'b' missing")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {| { ${1} = 1; } |});
   [%expect
@@ -937,120 +939,120 @@ let%expect_test "dynamic attrs already defined" =
   [%expect
     {|
     error: dynamic attribute 'a' already defined
-        ┌─ «string»:1:34
+        ┌─ «string»:1:27
       1 │   let k = "a"; in { a = 1; ${k} = 2; }
-        │                                   ^
-    (Nox.Diagnostic.Error "1:34: dynamic attribute 'a' already defined")
+        │                            ^^^^
+    (Nox.Diagnostic.Error "1:27: dynamic attribute 'a' already defined")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { ${k} = 2; a = 1; } |});
   [%expect
     {|
     error: dynamic attribute 'a' already defined
-        ┌─ «string»:1:27
+        ┌─ «string»:1:20
       1 │   let k = "a"; in { ${k} = 2; a = 1; }
-        │                            ^
-    (Nox.Diagnostic.Error "1:27: dynamic attribute 'a' already defined")
+        │                     ^^^^
+    (Nox.Diagnostic.Error "1:20: dynamic attribute 'a' already defined")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { ${k} = 1; ${k} = 2; } |});
   [%expect
     {|
     error: dynamic attribute 'a' already defined
-        ┌─ «string»:1:37
+        ┌─ «string»:1:30
       1 │   let k = "a"; in { ${k} = 1; ${k} = 2; }
-        │                                      ^
-    (Nox.Diagnostic.Error "1:37: dynamic attribute 'a' already defined")
+        │                               ^^^^
+    (Nox.Diagnostic.Error "1:30: dynamic attribute 'a' already defined")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { a.b = 1; ${k}.c = 2; } |});
   [%expect
     {|
     error: dynamic attribute 'a' already defined
-        ┌─ «string»:1:38
+        ┌─ «string»:1:29
       1 │   let k = "a"; in { a.b = 1; ${k}.c = 2; }
-        │                                       ^
-    (Nox.Diagnostic.Error "1:38: dynamic attribute 'a' already defined")
+        │                              ^^^^
+    (Nox.Diagnostic.Error "1:29: dynamic attribute 'a' already defined")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { ${k}.b = 1; ${k}.c = 2; } |});
   [%expect
     {|
     error: dynamic attribute 'a' already defined
-        ┌─ «string»:1:41
+        ┌─ «string»:1:32
       1 │   let k = "a"; in { ${k}.b = 1; ${k}.c = 2; }
-        │                                          ^
-    (Nox.Diagnostic.Error "1:41: dynamic attribute 'a' already defined")
+        │                                 ^^^^
+    (Nox.Diagnostic.Error "1:32: dynamic attribute 'a' already defined")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { a = { b = 1; }; ${k}.c = 2; } |});
   [%expect
     {|
     error: dynamic attribute 'a' already defined
-        ┌─ «string»:1:45
+        ┌─ «string»:1:36
       1 │   let k = "a"; in { a = { b = 1; }; ${k}.c = 2; }
-        │                                              ^
-    (Nox.Diagnostic.Error "1:45: dynamic attribute 'a' already defined")
+        │                                     ^^^^
+    (Nox.Diagnostic.Error "1:36: dynamic attribute 'a' already defined")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in rec { a = 1; ${k} = 2; } |});
   [%expect
     {|
     error: dynamic attribute 'a' already defined
-        ┌─ «string»:1:38
+        ┌─ «string»:1:31
       1 │   let k = "a"; in rec { a = 1; ${k} = 2; }
-        │                                       ^
-    (Nox.Diagnostic.Error "1:38: dynamic attribute 'a' already defined")
+        │                                ^^^^
+    (Nox.Diagnostic.Error "1:31: dynamic attribute 'a' already defined")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "k"; in { inherit k; ${k} = 1; } |});
   [%expect
     {|
     error: dynamic attribute 'k' already defined
-        ┌─ «string»:1:38
+        ┌─ «string»:1:31
       1 │   let k = "k"; in { inherit k; ${k} = 1; }
-        │                                       ^
-    (Nox.Diagnostic.Error "1:38: dynamic attribute 'k' already defined")
+        │                                ^^^^
+    (Nox.Diagnostic.Error "1:31: dynamic attribute 'k' already defined")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in let a = 1; b.${k} = 2; b.a = 3; in b |});
   [%expect
     {|
     error: dynamic attribute 'a' already defined
-        ┌─ «string»:1:38
+        ┌─ «string»:1:31
       1 │   let k = "a"; in let a = 1; b.${k} = 2; b.a = 3; in b
-        │                                       ^
-    (Nox.Diagnostic.Error "1:38: dynamic attribute 'a' already defined")
+        │                                ^^^^
+    (Nox.Diagnostic.Error "1:31: dynamic attribute 'a' already defined")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "b"; in { a.${k} = 1; a.b = 2; } |});
   [%expect
     {|
     error: dynamic attribute 'b' already defined
-        ┌─ «string»:1:29
+        ┌─ «string»:1:22
       1 │   let k = "b"; in { a.${k} = 1; a.b = 2; }
-        │                              ^
-    (Nox.Diagnostic.Error "1:29: dynamic attribute 'b' already defined")
+        │                       ^^^^
+    (Nox.Diagnostic.Error "1:22: dynamic attribute 'b' already defined")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "b"; in { a.${k}.c = 1; a.${k}.d = 2; } |});
   [%expect
     {|
     error: dynamic attribute 'b' already defined
-        ┌─ «string»:1:45
+        ┌─ «string»:1:36
       1 │   let k = "b"; in { a.${k}.c = 1; a.${k}.d = 2; }
-        │                                              ^
-    (Nox.Diagnostic.Error "1:45: dynamic attribute 'b' already defined")
+        │                                     ^^^^
+    (Nox.Diagnostic.Error "1:36: dynamic attribute 'b' already defined")
     |}];
   require_does_raise (fun () ->
     test_parse_and_eval {| let k = "a"; in { a = 1; ${k} = 2; }.a |});
   [%expect
     {|
     error: dynamic attribute 'a' already defined
-        ┌─ «string»:1:34
+        ┌─ «string»:1:27
       1 │   let k = "a"; in { a = 1; ${k} = 2; }.a
-        │                                   ^
-    (Nox.Diagnostic.Error "1:34: dynamic attribute 'a' already defined")
+        │                            ^^^^
+    (Nox.Diagnostic.Error "1:27: dynamic attribute 'a' already defined")
     |}];
   (* No collision, or (in the first) one in a nested attrset that isn't evaluated *)
   test_parse_and_eval {| let k = "b"; in { a.b = 1; a.${k} = 2; c = 3; }.c |};
@@ -1085,10 +1087,10 @@ let%expect_test "inherit scope" =
     { a = { x = 2; }; x = 2; }
     { a = { x = 3; }; x = 3; }
     error: attribute 'x' already defined
-        ┌─ «string»:1:16
+        ┌─ «string»:1:26
       1 │   let x = 1; in { inherit x; x = 2; }
-        │                 ^^^^^^^^^^^^^^^^^^^^^
-    (Nox.Diagnostic.Error "1:16: attribute 'x' already defined")
+        │                           ^
+    (Nox.Diagnostic.Error "1:26: attribute 'x' already defined")
     |}]
 ;;
 
@@ -1334,6 +1336,49 @@ let%expect_test "true, false, and null are identifiers, not tokens" =
   [%expect {| 8 |}];
   test_parse_and_eval "let false = 12; in false";
   [%expect {| 12 |}]
+;;
+
+let%expect_test "error locations" =
+  let test expr = require_does_raise (fun () -> test_parse_and_eval expr) in
+  (* Selecting from something that isn't a set points at the expression for it *)
+  test "let a = { b = 1; }; in a.b.c";
+  test "({ x }: x) 1";
+  (* Attribute names *)
+  test "{ a = 1; a.b = 2; }.a";
+  test "let x = { }; in { inherit (x) y; }.y";
+  test "{ inherit nope; }.nope";
+  [%expect
+    {|
+    error: expected a set but found an integer: 1
+        ┌─ «string»:1:24
+      1 │  let a = { b = 1; }; in a.b.c
+        │                         ^^^
+    (Nox.Diagnostic.Error "1:24: expected a set but found an integer: 1")
+    error: expected a set but found an integer: 1
+        ┌─ «string»:1:1
+      1 │  ({ x }: x) 1
+        │  ^^^^^^^^^^^^
+        │  ││
+        │  │the function is defined here
+    (Nox.Diagnostic.Error "1:1: expected a set but found an integer: 1")
+    error: attribute 'a' already defined
+        ┌─ «string»:1:10
+      1 │  { a = 1; a.b = 2; }.a
+        │    -      ^
+        │    │
+        │    also defined here
+    (Nox.Diagnostic.Error "1:10: attribute 'a' already defined")
+    error: attribute 'y' missing
+        ┌─ «string»:1:31
+      1 │  let x = { }; in { inherit (x) y; }.y
+        │                                ^
+    (Nox.Diagnostic.Error "1:31: attribute 'y' missing")
+    error: undefined variable 'nope'
+        ┌─ «string»:1:11
+      1 │  { inherit nope; }.nope
+        │            ^^^^
+    (Nox.Diagnostic.Error "1:11: undefined variable 'nope'")
+    |}]
 ;;
 
 module%test Lang_tests = struct
@@ -1596,7 +1641,8 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-catattrs.nix)
-        (err "eval-okay-catattrs.nix:LINE:COL: error: attribute 'catAttrs' missing"))
+        (err
+         "eval-okay-catattrs.nix:LINE:COL: error: attribute 'catAttrs' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1796,7 +1842,8 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-fromTOML.nix)
-        (err "eval-okay-fromTOML.nix:LINE:COL: error: attribute 'fromTOML' missing"))
+        (err
+         "eval-okay-fromTOML.nix:LINE:COL: error: attribute 'fromTOML' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1811,7 +1858,8 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-fromjson.nix)
-        (err "eval-okay-fromjson.nix:LINE:COL: error: attribute 'fromJSON' missing"))
+        (err
+         "eval-okay-fromjson.nix:LINE:COL: error: attribute 'fromJSON' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1952,7 +2000,8 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-mapattrs.nix)
-        (err "eval-okay-mapattrs.nix:LINE:COL: error: attribute 'mapAttrs' missing"))
+        (err
+         "eval-okay-mapattrs.nix:LINE:COL: error: attribute 'mapAttrs' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2030,7 +2079,8 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-readfile.nix)
-        (err "eval-okay-readfile.nix:LINE:COL: error: attribute 'readFile' missing"))
+        (err
+         "eval-okay-readfile.nix:LINE:COL: error: attribute 'readFile' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
