@@ -13,12 +13,15 @@ type t =
   ; loc : Location.t
   ; labels : Label.t list
   ; notes : string list
+  ; catchable : bool [@sexp.bool]
   }
 [@@deriving sexp_of]
 
-let create ?(labels = []) ?(notes = []) ~loc message = { message; loc; labels; notes }
+let create ?(labels = []) ?(notes = []) ?(catchable = false) ~loc message =
+  { message; loc; labels; notes; catchable }
+;;
 
-let to_string_compact { message; loc; labels = _; notes = _ } =
+let to_string_compact { message; loc; labels = _; notes = _; catchable = _ } =
   if Location.is_none loc
   then message
   else (
@@ -39,8 +42,8 @@ let () =
     | _ -> assert false)
 ;;
 
-let raise ?labels ?notes ~loc message =
-  Stdlib.raise (Error (create ?labels ?notes ~loc message))
+let raise ?labels ?notes ?catchable ~loc message =
+  Stdlib.raise (Error (create ?labels ?notes ?catchable ~loc message))
 ;;
 
 let quote s =

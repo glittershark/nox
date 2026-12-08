@@ -635,3 +635,102 @@ let%expect_test "builtins.isList" =
   test_parse_and_eval "builtins.isList [4]";
   [%expect {| true |}]
 ;;
+
+let%expect_test "throw" =
+  require_does_raise (fun () -> test_parse_and_eval {|throw "oh no"|});
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.throw "line one\nline two"|});
+  require_does_raise (fun () -> test_parse_and_eval {|throw { }|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:1
+      1 │  throw "oh no"
+        │  ^^^^^^^^^^^^^
+        = oh no
+        = while calling the 'throw' builtin
+    (Nox.Diagnostic.Error "1:1: an error was thrown with the following message")
+    error: an error was thrown with the following message
+        ┌─ «string»:1:1
+      1 │  builtins.throw "line one\nline two"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = line one
+          line two
+        = while calling the 'throw' builtin
+    (Nox.Diagnostic.Error "1:1: an error was thrown with the following message")
+    error: cannot coerce a set to a string
+        ┌─ «string»:1:1
+      1 │  throw { }
+        │  ^^^^^^^^^
+        = value: { }
+        = while calling the 'throw' builtin
+    (Nox.Diagnostic.Error "1:1: cannot coerce a set to a string")
+    |}]
+;;
+
+let%expect_test "builtins.tryEval" =
+  test_parse_and_eval "builtins.tryEval 1";
+  test_parse_and_eval {|builtins.tryEval (throw "oh no")|};
+  test_parse_and_eval "builtins.tryEval (assert false; 1)";
+  (* Errors from anywhere in the evaluation are caught *)
+  test_parse_and_eval {|builtins.tryEval (1 + throw "oh no")|};
+  test_parse_and_eval {|builtins.tryEval (builtins.head [ (throw "oh no") ])|};
+  test_parse_and_eval {|builtins.tryEval (let x = throw "oh no"; in x)|};
+  (* The argument is only evaluated to weak head normal form *)
+  test_parse_and_eval {|(builtins.tryEval [ (throw "oh no") ]).success|};
+  test_parse_and_eval {|(builtins.tryEval { a = throw "oh no"; }).success|};
+  (* Nested *)
+  test_parse_and_eval {|builtins.tryEval (builtins.tryEval (throw "oh no"))|};
+  (* Partial application *)
+  test_parse_and_eval {|map builtins.tryEval [ 1 (throw "oh no") ]|};
+  [%expect
+    {|
+    { success = true; value = 1; }
+    { success = false; value = false; }
+    { success = false; value = false; }
+    { success = false; value = false; }
+    { success = false; value = false; }
+    { success = false; value = false; }
+    true
+    true
+    { success = true; value = { success = false; value = false; }; }
+    [ { success = true; value = 1; } { success = false; value = false; } ]
+    |}];
+  (* Other errors aren't caught *)
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.tryEval (abort "oh no")|});
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.tryEval (1 + "a")|});
+  require_does_raise (fun () -> test_parse_and_eval "builtins.tryEval { }.a");
+  require_does_raise (fun () ->
+    test_parse_and_eval "builtins.tryEval (builtins.head [ ])");
+  [%expect
+    {|
+    error: evaluation aborted with the following error message
+        ┌─ «string»:1:19
+      1 │  builtins.tryEval (abort "oh no")
+        │                    ^^^^^^^^^^^^^
+        = oh no
+        = while calling the 'abort' builtin
+        = while calling the 'tryEval' builtin
+    (Nox.Diagnostic.Error
+     "1:19: evaluation aborted with the following error message")
+    error: cannot add a string to an integer
+        ┌─ «string»:1:19
+      1 │  builtins.tryEval (1 + "a")
+        │                    ^^^^^^^
+        = while calling the 'tryEval' builtin
+    (Nox.Diagnostic.Error "1:19: cannot add a string to an integer")
+    error: attribute 'a' missing
+        ┌─ «string»:1:22
+      1 │  builtins.tryEval { }.a
+        │                       ^
+        = while calling the 'tryEval' builtin
+    (Nox.Diagnostic.Error "1:22: attribute 'a' missing")
+    error: 'builtins.head' called on an empty list
+        ┌─ «string»:1:19
+      1 │  builtins.tryEval (builtins.head [ ])
+        │                    ^^^^^^^^^^^^^^^^^
+        = while calling the 'head' builtin
+        = while calling the 'tryEval' builtin
+    (Nox.Diagnostic.Error "1:19: 'builtins.head' called on an empty list")
+    |}]
+;;

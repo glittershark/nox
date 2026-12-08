@@ -191,7 +191,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   | Assert { cond; body } ->
     if cond |> eval par ~env |> Value.to_bool_exn par ~loc:cond.loc
     then eval par ~env body
-    else Diagnostic.raise ~loc:cond.loc "assertion failed"
+    else Diagnostic.raise ~catchable:true ~loc:cond.loc "assertion failed"
 
 and eval_apply par ~env ~loc func args =
   (* Arguments are lazy, so we can't evaluate them in parallel with [func] without risking

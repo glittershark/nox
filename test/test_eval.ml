@@ -2173,7 +2173,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-redefine-builtin.nix)
         (err
-         "eval-okay-redefine-builtin.nix:LINE:COL: error: attribute 'tryEval' missing"))
+         "eval-okay-redefine-builtin.nix:LINE:COL: error: undefined variable '__findFile'\n = while calling the 'tryEval' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2329,13 +2329,6 @@ module%test Lang_tests = struct
         (path eval-okay-tryeval-failed-thunk-reeval.nix)
         (err
          "eval-okay-tryeval-failed-thunk-reeval.nix:LINE:COL: error: attribute 'seq' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-tryeval.nix)
-        (err "eval-okay-tryeval.nix:LINE:COL: error: attribute 'tryEval' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

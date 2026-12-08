@@ -140,6 +140,23 @@ let toplevel_builtins =
        ~loc
        ~notes:[ msg ]
        "evaluation aborted with the following error message")
+  ; (mk1 "throw"
+     @@ fun par ~env ~loc msg ->
+     let msg =
+       msg
+       |> Value.recursive_force par
+       |> Eval.coerce_to_string
+            par
+            ~env
+            ~loc
+            ~kind:{ strong = false; import_paths = false }
+     in
+     (* The message can be several lines, so it goes in a note *)
+     Diagnostic.raise
+       ~catchable:true
+       ~loc
+       ~notes:[ msg ]
+       "an error was thrown with the following message")
   ; (mk1 "toString"
      @@ fun par ~env ~loc v ->
      Value.String
@@ -307,6 +324,25 @@ let builtins =
        let rest = String.length s - start in
        let len = if len < 0 then rest else Int.min len rest in
        String (String.sub s ~pos:start ~len)))
+  ; (mk1 "tryEval"
+     @@ fun par ~env:_ ~loc:_ v ->
+     (* TODO: This doesn't always return when the evaluation would. When a catchable error
+        is raised in one branch of a [Parallel.fork_join*], such as the left operand of
+        [+], the fork-join waits for the other branches before re-raising it, so if one of
+        them doesn't terminate, neither does [tryEval]. Fixing this needs cancellation in
+        [Parallel]. *)
+     let success, value =
+       match Value.recursive_force par v with
+       | v -> true, v
+       | exception Diagnostic.Error { catchable = true; _ } -> false, Value.Bool false
+     in
+     Value.Attrs
+       { attrs =
+           Ident.Map.of_alist_exn
+             [ Ident.of_string "success", Value.Bool success
+             ; Ident.of_string "value", value
+             ]
+       })
   ]
   @ toplevel_builtins
   |> Value.Attrs.of_alist_exn

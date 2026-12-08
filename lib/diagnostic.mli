@@ -26,6 +26,9 @@ type t =
   ; labels : Label.t list (** Other relevant locations *)
   ; notes : string list
   (** Context such as "while calling the 'head' builtin", innermost first *)
+  ; catchable : bool [@sexp.bool]
+  (** Whether [builtins.tryEval] catches the error. Only [throw] and failed assertions are
+      catchable; every other error ends evaluation. *)
   }
 [@@deriving sexp_of]
 
@@ -33,10 +36,23 @@ type t =
     [to_string_compact]. *)
 exception Error of t
 
-val create : ?labels:Label.t list -> ?notes:string list -> loc:Location.t -> string -> t
+(** [catchable] defaults to [false] *)
+val create
+  :  ?labels:Label.t list
+  -> ?notes:string list
+  -> ?catchable:bool
+  -> loc:Location.t
+  -> string
+  -> t
 
 (** [raise ~loc message] raises [Error] *)
-val raise : ?labels:Label.t list -> ?notes:string list -> loc:Location.t -> string -> 'a
+val raise
+  :  ?labels:Label.t list
+  -> ?notes:string list
+  -> ?catchable:bool
+  -> loc:Location.t
+  -> string
+  -> 'a
 
 (** [s] in single quotes, with newlines and tabs escaped, for names in messages, which are
     a single line *)
