@@ -118,6 +118,7 @@ module Coercion_kind : sig
 end
 
 val is_null : Parallel.t @ local -> t -> bool
+val is_list : Parallel.t @ local -> t -> bool
 
 (** {2 Type assertions}
 

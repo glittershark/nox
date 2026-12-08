@@ -628,3 +628,10 @@ let%expect_test "builtins.compareVersions" =
     (Nox.Diagnostic.Error "1:1: expected a string but found a set")
     |}]
 ;;
+
+let%expect_test "builtins.isList" =
+  test_parse_and_eval "builtins.isList 4";
+  [%expect {| false |}];
+  test_parse_and_eval "builtins.isList [4]";
+  [%expect {| true |}]
+;;

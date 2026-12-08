@@ -231,6 +231,7 @@ let builtins =
      |> Iarray.to_list
      |> String.concat ~sep
      |> Value.String)
+  ; (mk1 "isList" @@ fun par ~env:_ ~loc:_ value -> Bool (Value.is_list par value))
   ; (mk2 "genList"
      @@ fun par ~env ~loc #(f, length) ->
      let #(length, f) =
