@@ -32,7 +32,8 @@
   core
   core_unix
   filesystem
-  grace
+  (grace
+   (>= 0.4.1))
   parallel
   ppx_jane
   vec
