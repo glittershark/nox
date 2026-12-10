@@ -1,0 +1,5 @@
+; Generates config.ml for the library in the parent directory. It's plain OCaml, with no
+; dependencies, since it runs at build time.
+
+(executable
+ (name gen_config))

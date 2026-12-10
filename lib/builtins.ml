@@ -275,6 +275,15 @@ let builtins =
      |> Iarray.to_list
      |> String.concat ~sep
      |> Value.String)
+  ; ( Ident.of_string "currentSystem"
+    , match Config.current_system with
+      | This system -> String system
+      | Null ->
+        Value.thunk (fun _ ->
+          Diagnostic.raise
+            ~loc:Location.none
+            "TODO: builtins.currentSystem isn't known for the platform nox was built for")
+    )
   ; (mk2 "filter"
      @@ fun par ~env ~loc #(pred, list) ->
      let list = Value.to_list_exn par ~loc list in

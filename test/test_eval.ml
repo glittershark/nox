@@ -1773,9 +1773,10 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-builtins.nix)
-        (err "eval-okay-builtins.nix:LINE:COL: error: assertion failed"))
+      ("Wrong result"
+        (path     eval-okay-builtins.nix)
+        (expected foo)
+        (actual   "\"\""))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

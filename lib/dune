@@ -22,6 +22,12 @@
     (echo "@@ portable\n")
     (cat menhir_parser.mli)))))
 
+(rule
+ (action
+  (with-stdout-to
+   config.ml
+   (run gen_config/gen_config.exe %{ocaml-config:target}))))
+
 (library
  (name nox)
  (libraries
