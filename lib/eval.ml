@@ -53,7 +53,7 @@ let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
 let raise_attribute_missing ~loc (ident : Ident.t) =
   Diagnostic.raise
     ~loc
-    [%string "attribute %{Diagnostic.quote (ident :> string)} missing"]
+    [%string "attribute %{Diagnostic.quote (Ident.name ident)} missing"]
 ;;
 
 let rec eval par ~(env : Env.t) (expr : Ast.expr) =
@@ -286,7 +286,7 @@ and apply_lambda
                   ~loc
                   ~labels:defined_here
                   ("function called with unexpected argument "
-                   ^ Diagnostic.quote (name :> string)));
+                   ^ Diagnostic.quote (Ident.name name)));
           for f_idx = 0 to Iarray.length formals - 1 do
             let%tydi { name; default } = Iarray.unsafe_get formals f_idx in
             let value =
@@ -299,7 +299,7 @@ and apply_lambda
                      ~loc
                      ~labels:defined_here
                      ("function called without required argument "
-                      ^ Diagnostic.quote (name :> string))
+                      ^ Diagnostic.quote (Ident.name name))
                  | This default ->
                    Value.thunk (fun par ->
                      eval par ~env:(Set_once.Atomic.get_exn formals_env) default))
@@ -352,7 +352,7 @@ and apply_builtin par ~env ~loc func_v (builtin : Builtin.t) args_vs ~first_arg 
           (Diagnostic.Error
              (Diagnostic.add_note
                 diagnostic
-                [%string "while calling the '%{(name :> string)}' builtin"]))
+                [%string "while calling the '%{(Ident.name name)}' builtin"]))
     in
     if nargs_in_apply = arity
     then res
@@ -406,12 +406,12 @@ and eval_attrset par ~env ~loc ~recursive bindings =
     Diagnostic.raise
       ?labels
       ~loc
-      [%string "attribute %{Diagnostic.quote (key :> string)} already defined"]
+      [%string "attribute %{Diagnostic.quote (Ident.name key)} already defined"]
   in
   let dynamic_already_defined ~loc (key : Ident.t) =
     Diagnostic.raise
       ~loc
-      [%string "dynamic attribute %{Diagnostic.quote (key :> string)} already defined"]
+      [%string "dynamic attribute %{Diagnostic.quote (Ident.name key)} already defined"]
   in
   (* Add the bindings [path = expr] in [entries] with static names to [m]. Bindings with
      the same name are grouped, so [a.b = 1; a.c = 2;] defines one [a]. [a.b = e] means

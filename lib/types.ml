@@ -53,7 +53,7 @@ and builtin =
 
 (* Env *)
 and env =
-  { bindings : value Ident.Map.t
+  { bindings : ((Ident.t, value, Ident.By_id.comparator_witness) Map.t[@sexp.opaque])
   ; withs : value list
   ; directory : File_path.Absolute.t
   }

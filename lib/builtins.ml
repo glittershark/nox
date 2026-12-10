@@ -244,7 +244,7 @@ let builtins =
      @@ fun par ~env:_ ~loc attrs ->
      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
      Map.keys attrs
-     |> Iarray.of_list_map ~f:(fun name -> Value.String (name :> string))
+     |> Iarray.of_list_map ~f:(fun name -> Value.String (Ident.name name))
      |> Value.List)
   ; (mk1 "attrValues"
      @@ fun par ~env:_ ~loc attrs ->
@@ -504,7 +504,7 @@ let builtins =
            (* TODO: evaluate whether parallelism helps here *)
            Map.mapi attrs ~f:(fun ~key ~data ->
              Value.thunk (fun par ->
-               Eval.apply par ~env ~loc f [: Value.String (key :> string); data :]))
+               Eval.apply par ~env ~loc f [: Value.String (Ident.name key); data :]))
        })
   ; Ident.of_string "nixPath", Search_path.to_value Search_path.from_environment
   ; (* The version of nix whose behaviour we implement *)
