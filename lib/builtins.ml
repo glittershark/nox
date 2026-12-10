@@ -240,6 +240,13 @@ let builtins =
      Bool
        (Iarray.exists (Value.to_list_exn par ~loc list) ~f:(fun elt ->
           Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc)))
+  ; (mk1 "attrNames"
+     @@ fun par ~env:_ ~loc attrs ->
+     let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
+     (* [Map.keys] is sorted *)
+     Map.keys attrs
+     |> Iarray.of_list_map ~f:(fun name -> Value.String (name :> string))
+     |> Value.List)
   ; (mk1 "concatLists"
      @@ fun par ~env:_ ~loc lists ->
      lists

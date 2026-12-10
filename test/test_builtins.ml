@@ -1397,3 +1397,37 @@ let%expect_test "builtins.elemAt" =
     (Nox.Diagnostic.Error "1:1: undefined variable 'elemAt'")
     |}]
 ;;
+
+let%expect_test "builtins.attrNames" =
+  test_parse_and_eval "builtins.attrNames { b = 1; a = 2; }";
+  [%expect {| [ "a" "b" ] |}];
+  test_parse_and_eval "builtins.attrNames { }";
+  [%expect {| [ ] |}];
+  (* The values aren't forced *)
+  test_parse_and_eval {|builtins.attrNames { a = throw "x"; }|};
+  [%expect {| [ "a" ] |}];
+  (* Names are sorted by bytes *)
+  test_parse_and_eval
+    {|builtins.attrNames { "b c" = 1; B = 2; a = 3; _ = 4; "" = 5; "é" = 6; }|};
+  [%expect {| [ "" "B" "_" "a" "b c" "é" ] |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.attrNames [ ]");
+  [%expect
+    {|
+    error: expected a set but found a list
+        ┌─ «string»:1:1
+      1 │  builtins.attrNames [ ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+        = value: [ ]
+        = while calling the 'attrNames' builtin
+    (Nox.Diagnostic.Error "1:1: expected a set but found a list")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "attrNames { }");
+  [%expect
+    {|
+    error: undefined variable 'attrNames'
+        ┌─ «string»:1:1
+      1 │  attrNames { }
+        │  ^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'attrNames'")
+    |}]
+;;
