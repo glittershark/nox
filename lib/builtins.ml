@@ -316,7 +316,7 @@ let builtins =
      (* TODO: Parallelism, as for [any] *)
      Bool
        (Iarray.exists (Value.to_list_exn par ~loc list) ~f:(fun elt ->
-          Value.equal par ~loc x elt)))
+          Value.equal_or_same par ~loc x elt)))
   ; (mk2 "elemAt"
      @@ strict2
      @@ fun par ~env:_ ~loc #(list, index) ->

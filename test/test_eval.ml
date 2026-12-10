@@ -183,6 +183,50 @@ let%expect_test "equal" =
   [%expect {| true |}]
 ;;
 
+let%expect_test "equal and functions" =
+  (* Functions are never equal by themselves, even to themselves *)
+  test_parse_and_eval {|let f = x: x; in f == f|};
+  [%expect {| false |}];
+  (* ...but elements of lists and attrsets are equal if they're the same object *)
+  test_parse_and_eval {|let f = x: x; in [ f ] == [ f ]|};
+  [%expect {| true |}];
+  test_parse_and_eval {|let s = { f = x: x; }; in s == s|};
+  [%expect {| true |}];
+  test_parse_and_eval {|let s = { f = x: x; }; in s == s // { }|};
+  [%expect {| true |}];
+  test_parse_and_eval {|let l = [ (x: x) ]; in l == l|};
+  [%expect {| true |}];
+  (* ...as are the arguments of [elem] *)
+  test_parse_and_eval {|let f = x: x; in builtins.elem f [ f ]|};
+  [%expect {| true |}];
+  (* Selecting, applying and [inherit (s)] make new thunks, which aren't the same object
+     even when they evaluate to the same function *)
+  test_parse_and_eval {|let s = { f = x: x; }; in s.f == s.f|};
+  [%expect {| false |}];
+  test_parse_and_eval {|let s = { f = x: x; }; in [ s.f ] == [ s.f ]|};
+  [%expect {| false |}];
+  test_parse_and_eval
+    {|let s = { f = x: x; }; in { inherit (s) f; } == { inherit (s) f; }|};
+  [%expect {| false |}];
+  test_parse_and_eval {|let f = x: x; id = y: y; in [ f ] == [ (id f) ]|};
+  [%expect {| false |}];
+  test_parse_and_eval {|let f = x: x; in [ builtins.head ] == [ builtins.head ]|};
+  [%expect {| false |}];
+  test_parse_and_eval {|let l = [ (x: x) ]; in builtins.elem (builtins.elemAt l 0) l|};
+  [%expect {| false |}];
+  (* Differences from Nix: an alias in a [let] is a new thunk, rather than the same object
+     as what it refers to, and [sort] returns forced elements rather than the original
+     thunks *)
+  test_parse_and_eval
+    ~compare_against_nix:false
+    {|let f = x: x; g = f; in [ f ] == [ g ]|};
+  [%expect {| false |}];
+  test_parse_and_eval
+    ~compare_against_nix:false
+    {|let id = y: y; l = [ (id (x: x)) ]; in builtins.sort (a: b: false) l == l|};
+  [%expect {| false |}]
+;;
+
 let%expect_test "&& and ||" =
   test_parse_and_eval "false && (throw 1)";
   [%expect {| false |}];

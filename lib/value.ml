@@ -429,12 +429,12 @@ let rec equal par ~loc a b =
     && (Map.for_alli a1.attrs ~f:(fun ~key ~data ->
           match Map.find a2.attrs key with
           | None -> false
-          | Some data2 -> equal par ~loc data data2)
+          | Some data2 -> equal_or_same par ~loc data data2)
     [@nontail])
   | Attrs _, _ -> false
   | List l1, List l2 ->
     Iarray.length l1 = Iarray.length l2
-    && (Iarray.for_alli l1 ~f:(fun i v1 -> equal par ~loc v1 (Iarray.get l2 i))
+    && (Iarray.for_alli l1 ~f:(fun i v1 -> equal_or_same par ~loc v1 (Iarray.get l2 i))
     [@nontail])
   | List _, _ -> false
   | (Lambda _ | Builtin _), (Lambda _ | Builtin _)
@@ -443,9 +443,14 @@ let rec equal par ~loc a b =
       ~loc
       ~notes:[ describe_for_note a; describe_for_note b ]
       "comparing functions for equality, which can give a different result than nix"
-  (* Functions are never equal, not even to themselves. *)
   | (Lambda _ | Builtin _), _ -> false
-;;
+
+(* Compared before forcing, as forcing different thunks can give the same object: in
+   [[ s.f ] == [ s.f ]], the elements are different thunks, so they aren't the same, even
+   though both evaluate to the same function *)
+(* TODO(aspen): remove this; this is the thing that gives C++nix's cursed function
+   equality semantics. but we currently need it to get anywhere evaluating nixpkgs :( *)
+and equal_or_same par ~loc a b = phys_equal a b || equal par ~loc a b
 
 let to_bool_exn par ~loc t =
   match recursive_force par t with

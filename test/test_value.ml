@@ -193,14 +193,19 @@ let%expect_test "[equal] sees through thunks" =
 let%expect_test "floats compare with IEEE semantics" =
   let nan : Nox.Value.t = Float Float.nan in
   require (not (Value.equal nan nan));
+  (* ...except that a list element that's the same object on both sides is equal *)
+  require (Value.equal (List (Iarray.of_list [ nan ])) (List (Iarray.of_list [ nan ])));
   require
-    (not (Value.equal (List (Iarray.of_list [ nan ])) (List (Iarray.of_list [ nan ]))));
+    (not
+       (Value.equal
+          (List (Iarray.of_list [ nan ]))
+          (List (Iarray.of_list [ (Float Float.nan : Nox.Value.t) ]))));
   require (Value.equal (Float 0.) (Float (-0.)));
   [%expect {||}]
 ;;
 
-let%expect_test "lambdas are never equal, not even to themselves" =
-  let lambda : Nox.Value.t =
+let%expect_test "lambdas are only equal to themselves inside lists and attrsets" =
+  let lambda () : Nox.Value.t =
     Lambda
       { args = [: Plain (Nox.Ident.of_string "x") :]
       ; body = { desc = Ident (Nox.Ident.of_string "x"); loc = Nox.Location.none }
@@ -208,11 +213,13 @@ let%expect_test "lambdas are never equal, not even to themselves" =
       ; loc = Nox.Location.none
       }
   in
-  require (not (Value.equal lambda lambda));
-  (* And a lambda nested inside a structure poisons the whole structure. *)
-  let list : Nox.Value.t =
-    List (Iarray.of_list [ (Integer #1L : Nox.Value.t); lambda ])
+  let same = lambda () in
+  require (not (Value.equal same same));
+  let list elt : Nox.Value.t =
+    List (Iarray.of_list [ (Integer #1L : Nox.Value.t); elt ])
   in
-  require (not (Value.equal list list));
+  require (Value.equal (list same) (list same));
+  (* A different lambda, even with the same body, isn't equal *)
+  require (not (Value.equal (list same) (list (lambda ()))));
   [%expect {||}]
 ;;

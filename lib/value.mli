@@ -95,15 +95,23 @@ val type_error
   -> t
   -> 'a
 
-(** Whether comparing two functions for equality is an error, rather than [false]. Nix
-    considers a value equal to itself if it's stored in the same place in memory, even if
-    it contains functions, but nox doesn't, so evaluations that compare functions can
-    differ. This finds them. *)
+(** Whether comparing two different functions for equality is an error, rather than
+    [false]. Which functions count as the same (see [equal]) isn't always the same as in
+    Nix, so this finds comparisons whose results could differ. *)
 val error_on_function_equality : bool Dynamic.t
 
-(** Errors, like comparing functions when [error_on_function_equality] is set, are raised
-    at [loc] *)
+(** Whether [a] and [b] are equal, as for [a == b]. Elements of lists and attrsets are
+    equal if they're the same object, even if they contain functions, which are otherwise
+    never equal, but [a] and [b] themselves aren't compared that way: [[ f ] == [ f ]] is
+    [true], but [f == f] is [false].
+
+    Errors, like comparing functions when [error_on_function_equality] is set, are raised
+    at [loc]. *)
 val equal : Parallel.t @ local -> loc:Location.t -> t -> t -> bool
+
+(** Like [equal], but [a] and [b] are also equal if they're the same object, as for the
+    arguments of [builtins.elem] *)
+val equal_or_same : Parallel.t @ local -> loc:Location.t -> t -> t -> bool
 
 module Coercion_kind : sig
   type t =

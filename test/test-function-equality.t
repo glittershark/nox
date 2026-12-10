@@ -1,39 +1,41 @@
-Functions are never equal, not even to themselves:
+An alias in a let is a new thunk, so unlike in Nix, it isn't the same object as what it
+refers to, and the two functions are compared:
 
-  $ nox eval -expr 'let f = x: x; in [ f ] == [ f ]'
+  $ nox eval -expr 'let f = x: x; g = f; in [ f ] == [ g ]'
   false
-  $ nox eval -expr 'let f = x: x; in builtins.elem f [ f ]'
-  false
 
-With -error-on-function-equality, comparing two functions is an error instead:
+With -error-on-function-equality, comparing two different functions is an error instead:
 
-  $ nox eval -error-on-function-equality -expr 'let f = x: x; in [ f ] == [ f ]'
+  $ nox eval -error-on-function-equality -expr 'let f = x: x; g = f; in [ f ] == [ g ]'
   error: comparing functions for equality, which can give a different result than nix
-      ┌─ «string»:1:18
-    1 │  let f = x: x; in [ f ] == [ f ]
-      │                   ^^^^^^^^^^^^^^ 
+      ┌─ «string»:1:25
+    1 │  let f = x: x; g = f; in [ f ] == [ g ]
+      │                          ^^^^^^^^^^^^^^ 
       = value: <lambda>
       = value: <lambda>
   [1]
-  $ nox eval -error-on-function-equality -expr 'let f = x: x; in builtins.elem f [ f ]'
+  $ nox eval -error-on-function-equality -expr 'let f = x: x; g = f; in builtins.elem f [ g ]'
   error: comparing functions for equality, which can give a different result than nix
-      ┌─ «string»:1:18
-    1 │  let f = x: x; in builtins.elem f [ f ]
-      │                   ^^^^^^^^^^^^^^^^^^^^^ 
+      ┌─ «string»:1:25
+    1 │  let f = x: x; g = f; in builtins.elem f [ g ]
+      │                          ^^^^^^^^^^^^^^^^^^^^^ 
       = value: <lambda>
       = value: <lambda>
       = while calling the 'elem' builtin
   [1]
-  $ nox eval -error-on-function-equality -expr 'let f = x: x; in { a = f; } != { a = f; }'
+  $ nox eval -error-on-function-equality -expr 'let f = x: x; g = f; in { a = f; } != { a = g; }'
   error: comparing functions for equality, which can give a different result than nix
-      ┌─ «string»:1:18
-    1 │  let f = x: x; in { a = f; } != { a = f; }
-      │                   ^^^^^^^^^^^^^^^^^^^^^^^^ 
+      ┌─ «string»:1:25
+    1 │  let f = x: x; g = f; in { a = f; } != { a = g; }
+      │                          ^^^^^^^^^^^^^^^^^^^^^^^^ 
       = value: <lambda>
       = value: <lambda>
   [1]
 
-Comparisons that don't reach two functions are unaffected:
+Comparisons that don't reach two different functions are unaffected:
+
+  $ nox eval -error-on-function-equality -expr 'let f = x: x; in [ f ] == [ f ]'
+  true
 
   $ nox eval -error-on-function-equality -expr '(x: x) == 1'
   false
