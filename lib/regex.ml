@@ -16,28 +16,60 @@ let of_string pattern =
       }
 ;;
 
+let of_value_exn par ~loc v =
+  let pattern =
+    match Value.recursive_force par v with
+    | String s -> s
+    | v -> Value.type_error ~loc ~expected:"a string" v
+  in
+  match of_string pattern with
+  | This t -> t
+  | Null ->
+    Diagnostic.raise
+      ~loc
+      [%string "invalid regular expression %{Diagnostic.quote pattern}"]
+;;
+
+let groups_to_value groups : Value.t =
+  List
+    (Iarray.map groups ~f:(fun (group : string or_null) : Value.t ->
+       match group with
+       | Null -> Null
+       | This s -> String s))
+;;
+
 module Split_part = struct
   type t =
     | Unmatched of string
     | Match of string or_null iarray
 end
 
-let groups t s ~start ~stop =
+(* The groups of [t] matching the whole of [s] from [start] to [stop] *)
+let match_span t s ~start ~stop =
   match Re.exec ~pos:start ~len:(stop - start) t.groups s with
-  | exception Stdlib.Not_found ->
+  | exception Stdlib.Not_found -> Null
+  | g ->
+    (* Group 0 is the whole match *)
+    This
+      (Iarray.init
+         (Re.Group.nb_groups g - 1)
+         ~f:(fun i ->
+           let i = i + 1 in
+           if Re.Group.test g i then This (Re.Group.get g i) else Null))
+;;
+
+let match_whole t s = match_span t s ~start:0 ~stop:(String.length s)
+
+let groups t s ~start ~stop =
+  match match_span t s ~start ~stop with
+  | This groups -> groups
+  | Null ->
     raise_s
       [%message
         "Regex: [groups] didn't match a span that [find] matched"
           (s : string)
           (start : int)
           (stop : int)]
-  | g ->
-    (* Group 0 is the whole match *)
-    Iarray.init
-      (Re.Group.nb_groups g - 1)
-      ~f:(fun i ->
-        let i = i + 1 in
-        if Re.Group.test g i then This (Re.Group.get g i) else Null)
 ;;
 
 let split t s =

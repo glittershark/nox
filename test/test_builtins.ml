@@ -1236,6 +1236,70 @@ let%expect_test "builtins.split" =
     |}]
 ;;
 
+let%expect_test "builtins.match" =
+  test_parse_and_eval {|builtins.match "a(b)c" "abc"|};
+  [%expect {| [ "b" ] |}];
+  test_parse_and_eval {|builtins.match "abc" "abc"|};
+  [%expect {| [ ] |}];
+  (* The whole string has to match *)
+  test_parse_and_eval {|builtins.match "ab" "abc"|};
+  [%expect {| null |}];
+  test_parse_and_eval {|builtins.match "b" "abc"|};
+  [%expect {| null |}];
+  test_parse_and_eval {|builtins.match ".*" ""|};
+  [%expect {| [ ] |}];
+  test_parse_and_eval {|builtins.match "  *([^ ]+) *" "  foo  "|};
+  [%expect {| [ "foo" ] |}];
+  (* Groups that don't participate in the match are null *)
+  test_parse_and_eval {|builtins.match "(a)|(b)" "b"|};
+  [%expect {| [ null "b" ] |}];
+  (* Groups are the first way of matching, in backtracking order *)
+  test_parse_and_eval {|builtins.match "(a|ab)(b+)" "abb"|};
+  [%expect {| [ "a" "bb" ] |}];
+  test_parse_and_eval {|builtins.match "(a*)*" "aa"|};
+  [%expect {| [ "" ] |}];
+  test_parse_and_eval {|builtins.match "[[:alpha:]]+([0-9]+)" "abc123"|};
+  [%expect {| [ "123" ] |}];
+  (* [.] matches newlines *)
+  test_parse_and_eval {|builtins.match "a.b" "a
+b"|};
+  [%expect {| [ ] |}];
+  test_parse_and_eval {|map (builtins.match "a(.)") [ "ab" "ac" "b" ]|};
+  [%expect {| [ [ "b" ] [ "c" ] null ] |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.match "(" "a"|});
+  [%expect
+    {|
+    error: invalid regular expression '('
+        ┌─ «string»:1:1
+      1 │  builtins.match "(" "a"
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+        = while calling the 'match' builtin
+    (Nox.Diagnostic.Error "1:1: invalid regular expression '('")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.match 1 "a"|});
+  [%expect
+    {|
+    error: expected a string but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.match 1 "a"
+        │  ^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'match' builtin
+    (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.match "a" ./.|});
+  [%expect
+    {|
+    error: expected a string but found a path
+        ┌─ «string»:1:1
+      1 │  builtins.match "a" ./.
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+        = value: /eval/directory
+        = while calling the 'match' builtin
+    (Nox.Diagnostic.Error "1:1: expected a string but found a path")
+    |}]
+;;
+
 let%expect_test "builtins.replaceStrings" =
   test_parse_and_eval {|builtins.replaceStrings [ "oo" "a" ] [ "a" "i" ] "foobar"|};
   [%expect {| "fabir" |}];

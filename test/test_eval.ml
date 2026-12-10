@@ -2163,22 +2163,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-regex-match.nix)
-        (err
-         "eval-okay-regex-match.nix:LINE:COL: error: undefined variable 'match'"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-regex-match2.nix)
-        (err
-         "eval-okay-regex-match2.nix:LINE:COL: error: attribute 'match' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-regrettable-rec-attrset-merge.nix)
         (err
          "eval-okay-regrettable-rec-attrset-merge.nix:LINE:COL: error: undefined variable 'c'"))

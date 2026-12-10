@@ -640,26 +640,20 @@ let builtins =
        |> Parallel.Arrays.Iarray.to_iarray
        |> Iarray.map ~f:(fun { global } -> global)
        |> Value.List))
+  ; (mk2 "match"
+     @@ strict2
+     @@ fun par ~env:_ ~loc #(regex, s) ->
+     let regex = Regex.of_value_exn par ~loc regex in
+     match Regex.match_whole regex (string_exn par ~loc s) with
+     | Null -> Value.Null
+     | This groups -> Regex.groups_to_value groups)
   ; (mk2 "split"
      @@ fun par ~env:_ ~loc #(regex, s) ->
-     let pattern = string_exn par ~loc regex in
-     let regex =
-       match Regex.of_string pattern with
-       | This regex -> regex
-       | Null ->
-         Diagnostic.raise
-           ~loc
-           [%string "invalid regular expression %{Diagnostic.quote pattern}"]
-     in
+     let regex = Regex.of_value_exn par ~loc regex in
      Regex.split regex (string_exn par ~loc s)
      |> List.map ~f:(function
        | Regex.Split_part.Unmatched s -> Value.String s
-       | Match groups ->
-         Value.List
-           (Iarray.map groups ~f:(fun (group : string or_null) : Value.t ->
-              match group with
-              | Null -> Null
-              | This s -> String s)))
+       | Match groups -> Regex.groups_to_value groups)
      |> Iarray.of_list
      |> Value.List)
   ; (mk1 "stringLength"
