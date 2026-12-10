@@ -316,6 +316,16 @@ let builtins =
      if Iarray.is_empty list
      then Diagnostic.raise ~loc "'builtins.head' called on an empty list"
      else Iarray.get list 0)
+  ; (mk2 "mapAttrs"
+     @@ fun par ~env ~loc #(f, attrs) ->
+     let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
+     Value.Attrs
+       { attrs =
+           (* TODO: evaluate whether parallelism helps here *)
+           Map.mapi attrs ~f:(fun ~key ~data ->
+             Value.thunk (fun par ->
+               Eval.apply par ~env ~loc f [: Value.String (key :> string); data :]))
+       })
   ; (mk1 "isNull" @@ fun par ~env:_ ~loc:_ value -> Bool (Value.is_null par value))
   ; Ident.of_string "nixPath", Search_path.to_value Search_path.from_environment
   ; (* The version of nix whose behaviour we implement *)

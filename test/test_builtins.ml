@@ -860,3 +860,48 @@ let%expect_test "builtins.any" =
     (Nox.Diagnostic.Error "1:1: undefined variable 'any'")
     |}]
 ;;
+
+let%expect_test "builtins.mapAttrs" =
+  test_parse_and_eval {|builtins.mapAttrs (n: v: n + toString v) { a = 1; b = 2; }|};
+  test_parse_and_eval "builtins.mapAttrs (n: v: v) { }";
+  (* The function is only called for the values that are used *)
+  test_parse_and_eval {|(builtins.mapAttrs (n: v: v + 1) { a = throw "x"; b = 2; }).b|};
+  test_parse_and_eval {|builtins.mapAttrs (n: v: throw "x") { a = 1; } ? a|};
+  test_parse_and_eval "builtins.mapAttrs 1 { }";
+  (* Partial application *)
+  test_parse_and_eval "let inc = builtins.mapAttrs (n: v: v + 1); in inc (inc { a = 1; })";
+  [%expect
+    {|
+    { a = "a1"; b = "b2"; }
+    { }
+    3
+    true
+    { }
+    { a = 3; }
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.mapAttrs (n: v: v) 1");
+  require_does_raise (fun () -> test_parse_and_eval "builtins.mapAttrs 1 { a = 1; }");
+  require_does_raise (fun () -> test_parse_and_eval "mapAttrs (n: v: v) { }");
+  [%expect
+    {|
+    error: expected a set but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.mapAttrs (n: v: v) 1
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'mapAttrs' builtin
+    (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
+    error: attempt to call something which is not a function but an integer
+        ┌─ «string»:1:1
+      1 │  builtins.mapAttrs 1 { a = 1; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error
+     "1:1: attempt to call something which is not a function but an integer")
+    error: undefined variable 'mapAttrs'
+        ┌─ «string»:1:1
+      1 │  mapAttrs (n: v: v) { }
+        │  ^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'mapAttrs'")
+    |}]
+;;

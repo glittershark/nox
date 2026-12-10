@@ -2069,14 +2069,6 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-mapattrs.nix)
-        (err
-         "eval-okay-mapattrs.nix:LINE:COL: error: attribute 'mapAttrs' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
       ("Wrong result"
         (path eval-okay-merge-dynamic-attrs.nix)
         (expected
