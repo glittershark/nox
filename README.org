@@ -1,0 +1,19 @@
+#+title: nox: an experimental automatically-parallelized nix evaluator built in oxcaml
+ 
+this is all very much a work-in-progress! but for now, an enticing benchmark to
+whet your appetite:
+ 
+#+begin_src 
+Benchmark 1: nox eval -expr 'let fib = n: if n < 2 then n else fib (n - 1) + fib (n - 2); in fib 27'
+  Time (mean ± σ):      79.1 ms ±   5.9 ms    [User: 330.2 ms, System: 259.1 ms]
+  Range (min … max):    57.4 ms …  89.7 ms    35 runs
+ 
+Benchmark 2: nix-instantiate --eval --expr 'let fib = n: if n < 2 then n else fib (n - 1) + fib (n - 2); in fib 27'
+  Time (mean ± σ):     123.5 ms ±  19.8 ms    [User: 93.5 ms, System: 30.0 ms]
+  Range (min … max):   109.3 ms … 186.0 ms    25 runs
+ 
+Summary
+  nox eval -expr 'let fib = n: if n < 2 then n else fib (n - 1) + fib (n - 2); in fib 27' ran
+    1.56 ± 0.28 times faster than nix-instantiate --eval --expr 'let fib = n: if n < 2 then n else fib (n - 1) + fib (n - 2); in fib 27'
+#+end_src
+
