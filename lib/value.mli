@@ -79,6 +79,10 @@ val describe : t -> string
     for error messages *)
 val type_name : t -> string
 
+(** Returns whether the argument value can be called (it is either a lambda, a builtin, or
+    a set with a [__functor] attribute). *)
+val is_callable : t -> bool
+
 (** A note for an error message about [t], saying what it is, like ["value: { a = 1; }"].
     Error messages themselves are short, without the value. *)
 val describe_for_note : t -> string
@@ -127,5 +131,5 @@ val to_list_exn : Parallel.t @ local -> loc:Location.t -> t -> t iarray
 val to_attrs_exn : Parallel.t @ local -> loc:Location.t -> t -> Attrs.t
 val to_path_exn : Parallel.t @ local -> loc:Location.t -> t -> File_path.Absolute.t
 
-(** Check that the value is a function (a lambda or a builtin), without calling it *)
+(** Check that the value [is_callable], after forcing it *)
 val check_function_exn : Parallel.t @ local -> loc:Location.t -> t -> unit

@@ -809,6 +809,54 @@ let%expect_test "under-application" =
   [%expect {| 3 |}]
 ;;
 
+let%expect_test "functors" =
+  test_parse_and_eval "{ __functor = self: x: x + 1; } 1";
+  [%expect {| 2 |}];
+  (* The set is passed as the first argument *)
+  test_parse_and_eval "let f = { __functor = self: x: self.n + x; n = 10; }; in f 1";
+  [%expect {| 11 |}];
+  test_parse_and_eval "let s = { __functor = self: x: self; n = 1; }; in (s 2).n";
+  [%expect {| 1 |}];
+  (* Over-application *)
+  test_parse_and_eval "{ __functor = self: x: y: x + y; } 1 2";
+  [%expect {| 3 |}];
+  test_parse_and_eval "{ __functor = self: x: { __functor = self: y: x + y; }; } 1 2";
+  [%expect {| 3 |}];
+  (* Builtins that take a function accept functors *)
+  test_parse_and_eval "builtins.map { __functor = self: x: x + 1; } [ 1 2 ]";
+  [%expect {| [ 2 3 ] |}];
+  test_parse_and_eval "builtins.filter { __functor = self: x: x > 1; } [ 1 2 ]";
+  [%expect {| [ 2 ] |}];
+  test_parse_and_eval "builtins.all { __functor = self: x: x > 0; } [ 1 2 ]";
+  [%expect {| true |}];
+  test_parse_and_eval "builtins.mapAttrs { __functor = self: n: v: v + 1; } { a = 1; }";
+  [%expect {| { a = 2; } |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval "{ __functor = self: self.n; n = 5; } 1");
+  [%expect
+    {|
+    error: attempt to call something which is not a function but an integer
+        ┌─ «string»:1:1
+      1 │  { __functor = self: self.n; n = 5; } 1
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 5
+        = while calling a functor (an attribute set with a '__functor' attribute)
+    (Nox.Diagnostic.Error
+     "1:1: attempt to call something which is not a function but an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "{ a = 1; } 1");
+  [%expect
+    {|
+    error: attempt to call something which is not a function but a set
+        ┌─ «string»:1:1
+      1 │  { a = 1; } 1
+        │  ^^^^^^^^^^^^
+        = value: { a = 1; }
+    (Nox.Diagnostic.Error
+     "1:1: attempt to call something which is not a function but a set")
+    |}]
+;;
+
 let%expect_test "lexical scoping" =
   test_parse_and_eval
     {|
@@ -1728,14 +1776,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-builtins.nix)
         (err "eval-okay-builtins.nix:LINE:COL: error: assertion failed"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-callable-attrs.nix)
-        (err
-         "eval-okay-callable-attrs.nix:LINE:COL: error: attempt to call something which is not a function but a set\n = value: { __functor = <lambda>; foo = true; }"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

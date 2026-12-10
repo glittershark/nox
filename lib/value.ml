@@ -151,6 +151,12 @@ let type_name : t -> string = function
   | Thunk _ -> "a thunk"
 ;;
 
+let is_callable = function
+  | Lambda _ | Builtin _ -> true
+  | Attrs { attrs } -> Map.mem attrs (Ident.of_string "__functor")
+  | Null | Bool _ | Integer _ | Float _ | String _ | Path _ | List _ | Thunk _ -> false
+;;
+
 let describe_for_note v = "value: " ^ describe v
 
 let type_error ?labels ~loc ~expected v =
@@ -460,7 +466,6 @@ let to_path_exn par ~loc t =
 ;;
 
 let check_function_exn par ~loc t =
-  match recursive_force par t with
-  | Lambda _ | Builtin _ -> ()
-  | v -> type_error ~loc ~expected:"a function" v
+  let v = recursive_force par t in
+  if not (is_callable v) then type_error ~loc ~expected:"a function" v
 ;;

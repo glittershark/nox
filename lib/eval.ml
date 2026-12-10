@@ -206,12 +206,39 @@ and apply ?(first_arg = 0) par ~env ~loc func_v args_vs =
   match Value.recursive_force par func_v with
   | Lambda lambda -> apply_lambda par ~env ~loc func_v lambda args_vs ~first_arg
   | Builtin builtin -> apply_builtin par ~env ~loc func_v builtin args_vs ~first_arg
-  | v ->
-    Diagnostic.raise
-      ~loc
-      ~notes:[ Value.describe_for_note v ]
-      [%string
-        "attempt to call something which is not a function but %{Value.type_name v}"]
+  | Attrs { attrs } as v ->
+    (match Map.find_or_null attrs (Ident.of_string "__functor") with
+     | Null -> not_a_function ~loc v
+     | This functor_ ->
+       (* [set arg] is [set.__functor set arg] *)
+       let res =
+         try
+           apply
+             par
+             ~env
+             ~loc
+             functor_
+             [: func_v; Iarray.get args_vs first_arg :]
+             ~first_arg:0
+         with
+         | Diagnostic.Error diagnostic ->
+           raise
+             (Diagnostic.Error
+                (Diagnostic.add_note
+                   diagnostic
+                   "while calling a functor (an attribute set with a '__functor' \
+                    attribute)"))
+       in
+       if first_arg + 1 = Iarray.length args_vs
+       then res
+       else apply par ~env ~loc res args_vs ~first_arg:(first_arg + 1))
+  | v -> not_a_function ~loc v
+
+and not_a_function ~loc v =
+  Diagnostic.raise
+    ~loc
+    ~notes:[ Value.describe_for_note v ]
+    [%string "attempt to call something which is not a function but %{Value.type_name v}"]
 
 and apply_lambda
   par
