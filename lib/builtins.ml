@@ -434,6 +434,28 @@ let builtins =
      @@ fun par ~env:_ ~loc:_ #(first, second) ->
      ignore (Value.recursive_force par first : Value.t);
      second)
+  ; (mk2 "split"
+     @@ fun par ~env:_ ~loc #(regex, s) ->
+     let pattern = string_exn par ~loc regex in
+     let regex =
+       match Regex.of_string pattern with
+       | This regex -> regex
+       | Null ->
+         Diagnostic.raise
+           ~loc
+           [%string "invalid regular expression %{Diagnostic.quote pattern}"]
+     in
+     Regex.split regex (string_exn par ~loc s)
+     |> List.map ~f:(function
+       | Regex.Split_part.Unmatched s -> Value.String s
+       | Match groups ->
+         Value.List
+           (Iarray.map groups ~f:(fun (group : string or_null) : Value.t ->
+              match group with
+              | Null -> Null
+              | This s -> String s)))
+     |> Iarray.of_list
+     |> Value.List)
   ; (mk2 "sub" @@ strict2 @@ fun par ~env:_ ~loc #(a, b) -> Value.minus par ~loc a b)
   ; (mk3 "substring"
      @@ fun par ~env ~loc #(start, len, s) : Value.t ->

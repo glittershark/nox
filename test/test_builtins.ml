@@ -1159,3 +1159,79 @@ let%expect_test "builtins.seq" =
     (Nox.Diagnostic.Error "1:1: undefined variable 'seq'")
     |}]
 ;;
+
+let%expect_test "builtins.split" =
+  test_parse_and_eval {|builtins.split "(a)b" "abc"|};
+  [%expect {| [ "" [ "a" ] "c" ] |}];
+  test_parse_and_eval {|builtins.split "([ac])" "abc"|};
+  [%expect {| [ "" [ "a" ] "b" [ "c" ] "" ] |}];
+  (* Groups that don't participate in a match are null *)
+  test_parse_and_eval {|builtins.split "(a)|(c)" "abc"|};
+  [%expect {| [ "" [ "a" null ] "b" [ null "c" ] "" ] |}];
+  test_parse_and_eval {|builtins.split "([[:upper:]]+)" " FOO "|};
+  [%expect {| [ " " [ "FOO" ] " " ] |}];
+  test_parse_and_eval {|builtins.split "," "a,b,,c,"|};
+  [%expect {| [ "a" [ ] "b" [ ] "" [ ] "c" [ ] "" ] |}];
+  (* No match *)
+  test_parse_and_eval {|builtins.split "x" "abc"|};
+  [%expect {| [ "abc" ] |}];
+  test_parse_and_eval {|builtins.split "x" ""|};
+  [%expect {| [ "" ] |}];
+  (* Empty matches *)
+  test_parse_and_eval {|builtins.split "" "ab"|};
+  [%expect {| [ "" [ ] "a" [ ] "b" [ ] "" ] |}];
+  test_parse_and_eval {|builtins.split "a*" "baaac"|};
+  [%expect {| [ "" [ ] "b" [ ] "" [ ] "c" [ ] "" ] |}];
+  test_parse_and_eval {|builtins.split "(a*)" "ab"|};
+  [%expect {| [ "" [ "a" ] "" [ "" ] "b" [ "" ] "" ] |}];
+  (* The longest match is taken, but its groups are the first way of matching it *)
+  test_parse_and_eval {|builtins.split "a|ab" "abab"|};
+  [%expect {| [ "" [ ] "" [ ] "" ] |}];
+  test_parse_and_eval {|builtins.split "(a|ab)(b*)" "abbx"|};
+  [%expect {| [ "" [ "a" "bb" ] "x" ] |}];
+  test_parse_and_eval {|builtins.split "(ab|a)(b*)" "abbx"|};
+  [%expect {| [ "" [ "ab" "b" ] "x" ] |}];
+  test_parse_and_eval {|builtins.split "(a|ab)*" "ababx"|};
+  [%expect {| [ "" [ "ab" ] "" [ null ] "x" [ null ] "" ] |}];
+  (* Anchors are at the start and end of the whole string *)
+  test_parse_and_eval {|builtins.split "^a" "aa"|};
+  [%expect {| [ "" [ ] "a" ] |}];
+  test_parse_and_eval {|builtins.split "a$" "aa"|};
+  [%expect {| [ "a" [ ] "" ] |}];
+  (* [.] matches newlines, and bytes rather than characters *)
+  test_parse_and_eval {|builtins.split "." "a\nb"|};
+  [%expect {| [ "" [ ] "" [ ] "" [ ] "" ] |}];
+  test_parse_and_eval {|builtins.split "." "é"|};
+  [%expect {| [ "" [ ] "" [ ] "" ] |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.split "(" "a"|});
+  [%expect
+    {|
+    error: invalid regular expression '('
+        ┌─ «string»:1:1
+      1 │  builtins.split "(" "a"
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+        = while calling the 'split' builtin
+    (Nox.Diagnostic.Error "1:1: invalid regular expression '('")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.split "\\d" "1"|});
+  [%expect
+    {|
+    error: invalid regular expression '\d'
+        ┌─ «string»:1:1
+      1 │  builtins.split "\\d" "1"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^
+        = while calling the 'split' builtin
+    (Nox.Diagnostic.Error "1:1: invalid regular expression '\\d'")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.split "a" ./.|});
+  [%expect
+    {|
+    error: expected a string but found a path
+        ┌─ «string»:1:1
+      1 │  builtins.split "a" ./.
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+        = value: /eval/directory
+        = while calling the 'split' builtin
+    (Nox.Diagnostic.Error "1:1: expected a string but found a path")
+    |}]
+;;

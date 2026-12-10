@@ -36,6 +36,7 @@
   grace.ansi_renderer
   ox
   portable_lockfree_htbl
+  re
   vec)
  (preprocess
   (pps ppx_jane))

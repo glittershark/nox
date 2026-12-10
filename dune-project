@@ -36,6 +36,7 @@
    (>= 0.4.1))
   parallel
   ppx_jane
+  re
   vec
   (expect_test_helpers_core :with-test)
   (ppx_quick_test :with-test))
