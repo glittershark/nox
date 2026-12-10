@@ -39,4 +39,5 @@ switch:
   fi
   opam install . --deps-only --with-test
   # Dev tools. The ox repo has OxCaml-aware versions of these, which take precedence.
-  opam install ocamlformat merlin ocaml-lsp-server utop
+  # ocamlformat is pinned to the version CI checks formatting with.
+  opam install ocamlformat.0.29.0+ox merlin ocaml-lsp-server utop

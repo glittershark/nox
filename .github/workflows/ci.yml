@@ -51,7 +51,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: _opam
-          key: opam-deps-${{ runner.os }}-${{ hashFiles('nox.opam', 'opam/**', 'scripts/pin-iter.sh') }}
+          # The ocamlformat version is part of the key, since it's installed below.
+          key: opam-deps-${{ runner.os }}-ocamlformat-0.29.0+ox-${{ hashFiles('nox.opam', 'opam/**', 'scripts/pin-iter.sh') }}
           # When nox.opam changes, start from the most recent switch so only the
           # new or changed dependencies need building.
           restore-keys: opam-deps-${{ runner.os }}-
@@ -67,6 +68,8 @@ jobs:
           opam pin remove --yes --no-action iter || true
           scripts/pin-iter.sh "$RUNNER_TEMP/iter"
           opam install . --deps-only --with-test
+          # The same version as `just switch` installs, so that formatting agrees
+          opam install ocamlformat.0.29.0+ox
 
       - name: Save dependency cache
         if: steps.deps-cache.outputs.cache-hit != 'true'
@@ -83,3 +86,6 @@ jobs:
 
       - name: Test
         run: opam exec -- dune build @runtest
+
+      - name: Check formatting
+        run: opam exec -- dune build @fmt
