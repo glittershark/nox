@@ -71,11 +71,18 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
      | false, Imply -> Bool true
      | _, _ -> assert false)
   | Bin_op { lhs; op; rhs } ->
+    (* Only fork when both operands need real work *)
     let #(lhs_v, rhs_v) =
-      Parallel.fork_join2
-        par
-        (fun par -> eval par ~env lhs)
-        (fun par -> eval par ~env rhs)
+      match eval_cheap par ~env lhs with
+      | This lhs_v -> #(lhs_v, eval par ~env rhs)
+      | Null ->
+        (match eval_cheap par ~env rhs with
+         | This rhs_v -> #(eval par ~env lhs, rhs_v)
+         | Null ->
+           Parallel.fork_join2
+             par
+             (fun par -> eval par ~env lhs)
+             (fun par -> eval par ~env rhs))
     in
     let loc = expr.loc in
     (match op with
@@ -690,18 +697,21 @@ and coerce_to_path par ~env ~loc (v : Value.t) =
 
 and thunk ~env expr = Value.thunk (fun par -> eval par ~env expr)
 
-(* Like [thunk], but evaluate [expr] immediately if doing so is cheap and can't raise or
-   fail to terminate, to avoid allocating a thunk *)
-and delay par ~env (expr : Ast.expr) =
+(* Evaluate [expr] if doing so is cheap and can't raise or fail to terminate *)
+and eval_cheap par ~env (expr : Ast.expr) : Value.t or_null =
   match expr.desc with
-  | Lit v -> v
-  | Lam _ -> eval par ~env expr
-  | Ident ident ->
-    (match Env.find_bound env ~ident with
-     | This v -> v
-     (* Looking up an identifier bound by [with] forces the attrset *)
-     | Null -> thunk ~env expr)
-  | _ -> thunk ~env expr
+  | Lit v -> This v
+  | Lam _ -> This (eval par ~env expr)
+  (* Looking up an identifier bound by [with] forces the attrset *)
+  | Ident ident -> Env.find_bound env ~ident
+  | _ -> Null
+
+(* Like [thunk], but evaluate [expr] immediately if that's cheap, to avoid allocating a
+   thunk *)
+and delay par ~env (expr : Ast.expr) =
+  match eval_cheap par ~env expr with
+  | This v -> v
+  | Null -> thunk ~env expr
 ;;
 
 let maybe_autocall par ~loc value ~args =
