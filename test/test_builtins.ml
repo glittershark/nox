@@ -1266,7 +1266,8 @@ let%expect_test "baseNameOf" =
   [%expect {| "q" |}];
   (* Other types aren't *)
   require_does_raise (fun () -> test_parse_and_eval "baseNameOf 1");
-  [%expect {|
+  [%expect
+    {|
     error: cannot coerce an integer to a string
         ┌─ «string»:1:1
       1 │  baseNameOf 1
@@ -1276,7 +1277,8 @@ let%expect_test "baseNameOf" =
     (Nox.Diagnostic.Error "1:1: cannot coerce an integer to a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|baseNameOf [ "a" ]|});
-  [%expect {|
+  [%expect
+    {|
     error: cannot coerce a list to a string
         ┌─ «string»:1:1
       1 │  baseNameOf [ "a" ]

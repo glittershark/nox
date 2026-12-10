@@ -74,21 +74,17 @@ let of_value par ~env ~loc value =
   Value.to_list_exn par ~loc value
   |> Parallel.Arrays.Iarray.of_iarray
   |> Parallel.Arrays.Iarray.map par ~f:(fun par entry ->
-    let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc entry in
+    let entry = Value.to_attrs_exn par ~loc entry in
     let path =
-      let ident = Ident.of_string "path" in
-      match Map.find_or_null attrs ident with
-      | Null -> Eval.raise_attribute_missing ~loc ident
-      | This path ->
-        Eval.coerce_to_string
-          par
-          ~env
-          ~loc
-          ~kind:{ strong = false; import_paths = false }
-          path
+      Value.Attrs.find_exn entry ~loc (Ident.of_string "path")
+      |> Eval.coerce_to_string
+           par
+           ~env
+           ~loc
+           ~kind:{ strong = false; import_paths = false }
     in
     let prefix =
-      match Map.find_or_null attrs (Ident.of_string "prefix") with
+      match Map.find_or_null entry.attrs (Ident.of_string "prefix") with
       | Null -> ""
       | This prefix ->
         (match Value.recursive_force par prefix with

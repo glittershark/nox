@@ -43,6 +43,3 @@ val coerce_to_path
   -> loc:Location.t
   -> Value.t
   -> File_path.Absolute.t
-
-(** Raise the error for accessing a nonexistent attribute from an attribute set *)
-val raise_attribute_missing : loc:Location.t -> Ident.t -> 'a

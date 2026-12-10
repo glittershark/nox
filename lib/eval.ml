@@ -50,12 +50,6 @@ let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
     }
 ;;
 
-let raise_attribute_missing ~loc (ident : Ident.t) =
-  Diagnostic.raise
-    ~loc
-    [%string "attribute %{Diagnostic.quote (Ident.name ident)} missing"]
-;;
-
 let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   match expr.desc with
   | Lit v -> v
@@ -181,13 +175,15 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
       ~f:(fun (res, res_loc) (attr : Ast.attr) ->
         let name = eval_attr par ~env attr in
         let attrs = Value.to_attrs_exn par ~loc:res_loc res in
-        match Map.find attrs.attrs name with
-        | None ->
-          Stop
-            (match default with
-             | Null -> raise_attribute_missing ~loc:attr.loc name
-             | This default -> eval par ~env default)
-        | Some value -> Continue (value, Location.span res_loc attr.loc))
+        let continue value =
+          Continue_or_stop.Continue (value, Location.span res_loc attr.loc)
+        in
+        match default with
+        | Null -> continue (Value.Attrs.find_exn attrs ~loc:attr.loc name)
+        | This default ->
+          (match Map.find_or_null attrs.attrs name with
+           | This value -> continue value
+           | Null -> Stop (eval par ~env default)))
       ~finish:fst [@nontail]
   | Path_lit { parts } ->
     let raw = eval_string_parts par ~env parts in
@@ -563,10 +559,10 @@ and eval_attrset par ~env ~loc ~recursive bindings =
             let attr_loc = attr.loc in
             let data =
               Value.thunk (fun par ->
-                let from = Value.to_attrs_exn par ~loc:from_loc from in
-                match Map.find_or_null from.attrs ident with
-                | This value -> value
-                | Null -> raise_attribute_missing ~loc:attr_loc ident)
+                Value.Attrs.find_exn
+                  (Value.to_attrs_exn par ~loc:from_loc from)
+                  ~loc:attr_loc
+                  ident)
             in
             match Map.add res ~key:ident ~data with
             | `Ok m -> m

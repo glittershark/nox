@@ -40,6 +40,16 @@ module Attrs = struct
 
   let empty = { attrs = Ident.Map.empty }
   let of_alist_exn alist = { attrs = Ident.Map.of_alist_exn alist }
+
+  let find_exn ?notes { attrs } ~loc ident =
+    match Map.find_or_null attrs ident with
+    | This value -> value
+    | Null ->
+      Diagnostic.raise
+        ?notes
+        ~loc
+        [%string "attribute %{Diagnostic.quote (Ident.name ident)} missing"]
+  ;;
 end
 
 module Lambda = struct

@@ -498,13 +498,11 @@ let builtins =
   ; (mk1 "listToAttrs"
      @@ fun par ~env:_ ~loc list ->
      let attr_exn attrs name =
-       match Map.find_or_null attrs (Ident.of_string name) with
-       | This value -> value
-       | Null ->
-         Diagnostic.raise
-           ~loc
-           ~notes:[ "in a {name=...; value=...;} pair" ]
-           [%string "attribute %{Diagnostic.quote name} missing"]
+       Value.Attrs.find_exn
+         ~notes:[ "in a {name=...; value=...;} pair" ]
+         attrs
+         ~loc
+         (Ident.of_string name)
      in
      let list = Value.to_list_exn par ~loc list in
      (* Every element, and its name, is needed *)
@@ -512,8 +510,8 @@ let builtins =
        list
        |> Parallel.Arrays.Iarray.of_iarray
        |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
-         let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc elt in
-         Ident.of_string (string_exn par ~loc (attr_exn attrs "name")))
+         Ident.of_string
+           (string_exn par ~loc (attr_exn (Value.to_attrs_exn par ~loc elt) "name")))
        |> Parallel.Arrays.Iarray.to_iarray
      in
      (* The first element with a name wins, and later ones don't need a value *)
@@ -526,10 +524,12 @@ let builtins =
                let name = Iarray.get names i in
                if Map.mem result name
                then result
-               else (
+               else
                  (* Already forced, above *)
-                 let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc elt in
-                 Map.set result ~key:name ~data:(attr_exn attrs "value")))
+                 Map.set
+                   result
+                   ~key:name
+                   ~data:(attr_exn (Value.to_attrs_exn par ~loc elt) "value"))
        })
   ; (mk2 "mapAttrs"
      @@ fun par ~env ~loc #(f, attrs) ->

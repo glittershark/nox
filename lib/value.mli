@@ -20,6 +20,9 @@ module Attrs : sig
 
   val empty : t
   val of_alist_exn : (Ident.t * Types.value) list -> t
+
+  (** The value of the attribute [ident], raising an error at [loc] if there isn't one *)
+  val find_exn : ?notes:string list -> t -> loc:Location.t -> Ident.t -> Types.value
 end
 
 type t = Types.value =
