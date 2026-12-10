@@ -155,6 +155,14 @@ let%expect_test "with" =
     |};
   [%expect {| 14 |}];
   test_parse_and_eval {| let a = 1; in with { a = 2; }; a |};
+  [%expect {| 1 |}];
+  (* Builtins are in the outermost lexical scope, so they're also found before [with]s *)
+  test_parse_and_eval {| with { true = 1; }; true |};
+  [%expect {| true |}];
+  test_parse_and_eval {| let true = 1; in with { true = 2; }; true |};
+  [%expect {| 1 |}];
+  (* ...but they can be shadowed like any other lexical binding *)
+  test_parse_and_eval {| let true = 1; in true |};
   [%expect {| 1 |}]
 ;;
 

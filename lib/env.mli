@@ -8,10 +8,15 @@ type t = Types.env
 val create : directory:File_path.Absolute.t -> t
 val set : t -> ident:Ident.t -> value:Value.t -> t
 val add_with : t -> attrs:Value.t -> t
+
+(** Set the outermost scope, which is searched after every other lexical scope, but before
+    [with]s *)
+val with_toplevel : t -> Value.t Ident.Id_table.t -> t
+
 val merge : t -> Value.t Ident.Map.t -> t
 
-(** Find a value bound by [let], a function argument, or a recursive attrset, but not by
-    [with]. Never forces anything. *)
+(** Find a value bound by [let], a function argument, a recursive attrset, or the
+    toplevel, but not by [with]. Never forces anything. *)
 val find_bound : t -> ident:Ident.t -> Value.t or_null
 
 (** Find a value bound by anything, including [with], forcing the attrsets of [with]s as

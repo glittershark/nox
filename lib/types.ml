@@ -54,6 +54,7 @@ and builtin =
 (* Env *)
 and env =
   { bindings : (value Ident.Id_map.t[@sexp.opaque])
+  ; toplevel : (value Ident.Id_table.t[@sexp.opaque])
   ; withs : value list
   ; directory : File_path.Absolute.t
   }

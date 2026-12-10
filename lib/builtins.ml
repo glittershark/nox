@@ -741,10 +741,9 @@ let underscore_builtins =
   | _ -> assert false
 ;;
 
-let add_to_env env =
-  let env = Env.set env ~ident:(Ident.of_string "builtins") ~value:builtins in
-  List.fold
-    (toplevel_builtins @ underscore_builtins)
-    ~init:env
-    ~f:(fun env (ident, builtin) -> Env.set env ~ident ~value:builtin)
+let toplevel =
+  Ident.Id_table.of_alist_exn
+    ((Ident.of_string "builtins", builtins) :: (toplevel_builtins @ underscore_builtins))
 ;;
+
+let add_to_env env = Env.with_toplevel env toplevel

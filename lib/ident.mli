@@ -26,3 +26,17 @@ module Id_map : sig
   val set : 'a t -> key:ident -> data:'a -> 'a t
   val find : 'a t -> ident -> 'a or_null
 end
+
+(** Fixed tables from identifiers, indexed directly by id. Ids are allocated sequentially,
+    so a table of identifiers interned together, like at startup, is small and dense. *)
+module Id_table : sig
+  type ident := t
+  type ('a : value non_float) t : immutable_data with 'a
+
+  val empty : 'a t
+
+  (** Raises if an identifier appears more than once *)
+  val of_alist_exn : (ident * 'a) list -> 'a t
+
+  val find : 'a t -> ident -> 'a or_null
+end

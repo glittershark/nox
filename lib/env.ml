@@ -3,12 +3,21 @@ open! Import
 
 type t = Types.env =
   { bindings : Value.t Ident.Id_map.t
+  ; toplevel : Value.t Ident.Id_table.t
   ; withs : Value.t list
   ; directory : File_path.Absolute.t
   }
 [@@deriving fields ~getters]
 
-let create ~directory = { bindings = Ident.Id_map.empty; withs = []; directory }
+let create ~directory =
+  { bindings = Ident.Id_map.empty
+  ; toplevel = Ident.Id_table.empty
+  ; withs = []
+  ; directory
+  }
+;;
+
+let with_toplevel t toplevel = { t with toplevel }
 
 let set t ~ident ~value =
   { t with bindings = Ident.Id_map.set t.bindings ~key:ident ~data:value }
@@ -24,10 +33,14 @@ let merge t bindings =
   }
 ;;
 
-let find_bound t ~ident = Ident.Id_map.find t.bindings ident
+let find_bound t ~ident =
+  match Ident.Id_map.find t.bindings ident with
+  | This res -> This res
+  | Null -> Ident.Id_table.find t.toplevel ident
+;;
 
 let find par t ~loc ~ident =
-  match Ident.Id_map.find t.bindings ident with
+  match find_bound t ~ident with
   | This res -> This res
   | Null ->
     List.find_map_or_null t.withs ~f:(fun attrs ->

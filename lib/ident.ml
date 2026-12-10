@@ -133,3 +133,42 @@ module Id_map = struct
 
   let find t key = find_id t key.id
 end
+
+module Id_table = struct
+  type 'a t =
+    { min_id : i64
+    ; values : 'a or_null iarray
+    }
+
+  let empty = { min_id = #0L; values = [::] }
+
+  let of_alist_exn alist =
+    match List.map alist ~f:(fun (key, _) -> I64.to_int_exn key.id) with
+    | [] -> { min_id = #0L; values = [::] }
+    | first :: _ as ids ->
+      let min_id, max_id =
+        List.fold ids ~init:(first, first) ~f:(fun (lo, hi) id ->
+          Int.min lo id, Int.max hi id)
+      in
+      (match List.find_a_dup alist ~compare:(fun (a, _) (b, _) -> compare a b) with
+       | Some (key, _) ->
+         raise_s [%message "Ident.Id_table.of_alist_exn: duplicate" (key : T.t)]
+       | None -> ());
+      (* Quadratic, but only ever used for small tables built at startup *)
+      let values =
+        Iarray.init
+          (max_id - min_id + 1)
+          ~f:(fun i ->
+            List.find_map_or_null alist ~f:(fun (key, data) ->
+              if Int.(I64.to_int_exn key.id = min_id + i) then This data else Null))
+      in
+      { min_id = I64.of_int min_id; values }
+  ;;
+
+  let find t key =
+    let i = I64.to_int_trunc I64.O.(key.id - t.min_id) in
+    if Int.(i < 0 || i >= Iarray.length t.values)
+    then Null
+    else Iarray.unsafe_get t.values i
+  ;;
+end
