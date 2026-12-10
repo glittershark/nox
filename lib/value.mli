@@ -129,3 +129,6 @@ val to_int_exn : Parallel.t @ local -> loc:Location.t -> t -> int
 val to_list_exn : Parallel.t @ local -> loc:Location.t -> t -> t iarray
 val to_attrs_exn : Parallel.t @ local -> loc:Location.t -> t -> Attrs.t
 val to_path_exn : Parallel.t @ local -> loc:Location.t -> t -> File_path.Absolute.t
+
+(** Check that the value is a function (a lambda or a builtin), without calling it *)
+val check_function_exn : Parallel.t @ local -> loc:Location.t -> t -> unit

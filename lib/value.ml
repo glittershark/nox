@@ -470,3 +470,9 @@ let to_path_exn par ~loc t =
   | Path p -> p
   | v -> type_error ~loc ~expected:"a path" v
 ;;
+
+let check_function_exn par ~loc t =
+  match recursive_force par t with
+  | Lambda _ | Builtin _ -> ()
+  | v -> type_error ~loc ~expected:"a function" v
+;;

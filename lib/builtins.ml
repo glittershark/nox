@@ -213,7 +213,18 @@ let toplevel_builtins =
 ;;
 
 let builtins =
-  [ (mk1 "concatLists"
+  [ (mk2 "all"
+     @@ fun par ~env ~loc #(pred, list) ->
+     Value.check_function_exn par ~loc pred;
+     (* TODO: The elements could be checked in parallel, taking the first [false] or error
+        in list order, so that the result is the same. But elements after the first
+        [false] can loop forever, or force a thunk that's already being forced, and
+        evaluation would wait for them. Speculating like this needs cancellation in
+        [Parallel]. *)
+     Bool
+       (Iarray.for_all (Value.to_list_exn par ~loc list) ~f:(fun elt ->
+          Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc)))
+  ; (mk1 "concatLists"
      @@ fun par ~env:_ ~loc lists ->
      lists
      |> Value.to_list_exn par ~loc
