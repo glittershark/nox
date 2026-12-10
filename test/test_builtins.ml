@@ -1345,3 +1345,55 @@ let%expect_test "builtins.stringLength" =
     (Nox.Diagnostic.Error "1:1: undefined variable 'stringLength'")
     |}]
 ;;
+
+let%expect_test "builtins.elemAt" =
+  test_parse_and_eval "builtins.elemAt [ 1 2 3 ] 0";
+  [%expect {| 1 |}];
+  test_parse_and_eval "builtins.elemAt [ 1 2 3 ] 2";
+  [%expect {| 3 |}];
+  (* Other elements aren't forced *)
+  test_parse_and_eval {|builtins.elemAt [ (throw "a") 2 ] 1|};
+  [%expect {| 2 |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.elemAt [ 1 2 3 ] 3");
+  [%expect
+    {|
+    error: 'builtins.elemAt' called with index 3 on a list of size 3
+        ┌─ «string»:1:1
+      1 │  builtins.elemAt [ 1 2 3 ] 3
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = while calling the 'elemAt' builtin
+    (Nox.Diagnostic.Error
+     "1:1: 'builtins.elemAt' called with index 3 on a list of size 3")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.elemAt [ 1 2 3 ] (-1)");
+  [%expect
+    {|
+    error: 'builtins.elemAt' called with index -1 on a list of size 3
+        ┌─ «string»:1:1
+      1 │  builtins.elemAt [ 1 2 3 ] (-1)
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = while calling the 'elemAt' builtin
+    (Nox.Diagnostic.Error
+     "1:1: 'builtins.elemAt' called with index -1 on a list of size 3")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.elemAt [ 1 ] "0"|});
+  [%expect
+    {|
+    error: expected an integer but found a string
+        ┌─ «string»:1:1
+      1 │  builtins.elemAt [ 1 ] "0"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: "0"
+        = while calling the 'elemAt' builtin
+    (Nox.Diagnostic.Error "1:1: expected an integer but found a string")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "elemAt [ 1 ] 0");
+  [%expect
+    {|
+    error: undefined variable 'elemAt'
+        ┌─ «string»:1:1
+      1 │  elemAt [ 1 ] 0
+        │  ^^^^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'elemAt'")
+    |}]
+;;

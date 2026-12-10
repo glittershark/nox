@@ -284,6 +284,20 @@ let builtins =
             ~loc:Location.none
             "TODO: builtins.currentSystem isn't known for the platform nox was built for")
     )
+  ; (mk2 "elemAt"
+     @@ strict2
+     @@ fun par ~env:_ ~loc #(list, index) ->
+     let list = Value.to_list_exn par ~loc list in
+     let index = Value.to_int_exn par ~loc index in
+     let length = Iarray.length list in
+     if index < 0 || index >= length
+     then
+       Diagnostic.raise
+         ~loc
+         [%string
+           "'builtins.elemAt' called with index %{index#Int} on a list of size \
+            %{length#Int}"]
+     else Iarray.get list index)
   ; (mk2 "filter"
      @@ fun par ~env ~loc #(pred, list) ->
      let list = Value.to_list_exn par ~loc list in
