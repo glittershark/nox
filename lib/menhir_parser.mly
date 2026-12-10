@@ -275,7 +275,7 @@ expr_simple:
   ;
 
 attr:
-  | i=ident { attr $loc (Ident_attr i) }
+  | i=attr_ident { attr $loc (Ident_attr i) }
   | parts=string_lit { attr $loc (String_attr (Iarray.of_list parts)) }
   ;
 
@@ -320,7 +320,7 @@ inherit_:
 (* An attribute whose name doesn't depend on evaluation. That includes
    [${"a"}], when the interpolated expression is a string literal. *)
 static_attr:
-  | i=ident { attr $loc (Ident_attr i) }
+  | i=attr_ident { attr $loc (Ident_attr i) }
   | s=plain_string { attr $loc (String_attr (Iarray.of_list s)) }
   | DOLLAR_CURLY s=static_string RCURLY { attr $loc (String_attr (Iarray.of_list s)) }
   ;
@@ -384,5 +384,12 @@ formal:
   | name=ident QUESTION default=expr { { name; default = This default } }
 
 ident: i=IDENT { Ident.of_string i }
+
+(* [or] is a keyword, but it can still be an attribute name, as in [{ or = 1; }], [x.or]
+   and [inherit or;]. It can't be used as a variable or a function argument. *)
+attr_ident:
+  | i=ident { i }
+  | OR { Ident.of_string "or" }
+  ;
 
 %%

@@ -1372,6 +1372,29 @@ let%expect_test "true, false, and null are identifiers, not tokens" =
   [%expect {| 12 |}]
 ;;
 
+let%expect_test "or as an attribute name" =
+  test_parse_and_eval "{ or = 1; }";
+  [%expect {| { or = 1; } |}];
+  test_parse_and_eval "{ or = 1; }.or";
+  [%expect {| 1 |}];
+  test_parse_and_eval "{ a.or = 1; or.b = 2; }";
+  [%expect {| { a = { or = 1; }; or = { b = 2; }; } |}];
+  test_parse_and_eval "{ or = 1; } ? or";
+  [%expect {| true |}];
+  test_parse_and_eval "let x = { or = { or = 1; }; }; in x.or.or";
+  [%expect {| 1 |}];
+  test_parse_and_eval "let x = { or = 1; }; in x.or or 3";
+  [%expect {| 1 |}];
+  test_parse_and_eval "let x = { }; in x.or or 3";
+  [%expect {| 3 |}];
+  test_parse_and_eval "let x = { or = 1; }; in { inherit (x) or; }";
+  [%expect {| { or = 1; } |}];
+  test_parse_and_eval "let or = 1; in { inherit or; }";
+  [%expect {| { or = 1; } |}];
+  test_parse_and_eval {|{ "or" = 1; }|};
+  [%expect {| { or = 1; } |}]
+;;
+
 let%expect_test "error locations" =
   let test expr = require_does_raise (fun () -> test_parse_and_eval expr) in
   (* Selecting from something that isn't a set points at the expression for it *)

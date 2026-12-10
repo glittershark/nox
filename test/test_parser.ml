@@ -1367,6 +1367,41 @@ let%expect_test "block comments" =
     |}]
 ;;
 
+let%expect_test "or is only an identifier as an attribute name" =
+  test_fails "let or = 1; in or";
+  [%expect {|
+    error: syntax error, unexpected 'or'
+        ┌─ «string»:1:16
+      1 │  let or = 1; in or
+        │                 ^^
+    (Nox.Diagnostic.Error "1:16: syntax error, unexpected 'or'")
+    |}];
+  test_fails "rec { or = 1; b = or; }";
+  [%expect {|
+    error: syntax error, unexpected 'or'
+        ┌─ «string»:1:19
+      1 │  rec { or = 1; b = or; }
+        │                    ^^
+    (Nox.Diagnostic.Error "1:19: syntax error, unexpected 'or'")
+    |}];
+  test_fails "or: 2";
+  [%expect {|
+    error: syntax error, unexpected 'or'
+        ┌─ «string»:1:1
+      1 │  or: 2
+        │  ^^
+    (Nox.Diagnostic.Error "1:1: syntax error, unexpected 'or'")
+    |}];
+  test_fails "{ or ? 1 }: 2";
+  [%expect {|
+    error: syntax error, unexpected '?'
+        ┌─ «string»:1:6
+      1 │  { or ? 1 }: 2
+        │       ^
+    (Nox.Diagnostic.Error "1:6: syntax error, unexpected '?'")
+    |}]
+;;
+
 let%expect_test "error locations" =
   test_fails "1 +\n  ]";
   [%expect
