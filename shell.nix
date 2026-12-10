@@ -14,6 +14,8 @@ mkShell {
     git
     rsync
     unzip
+    autoconf
+    which
     # For scripts/pin-iter.sh
     curl
     bzip2

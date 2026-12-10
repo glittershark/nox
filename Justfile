@@ -12,7 +12,18 @@ promote:
 switch:
   #!/usr/bin/env bash
   set -euo pipefail
-  export OPAMSWITCH={{switch_name}} OPAMYES=1
+  # A stale local copy of the default repo might be missing packages that the OxCaml
+  # compiler depends on (e.g. conf-rsync), so refresh the repos first. This has to run
+  # before OPAMSWITCH is set, since opam refuses to run with it set to a missing switch.
+  opam update --repositories
+  # opam can't see the system packages that shell.nix provides, so its depext check would
+  # fail even when they're there.
+  export OPAMSWITCH={{switch_name}} OPAMYES=1 OPAMASSUMEDEPEXTS=1
+  # opam's build sandbox doesn't mount /nix/store by default, which hides those packages
+  # from builds too.
+  if [ -d /nix/store ]; then
+    export OPAM_USER_PATH_RO=/nix/store${OPAM_USER_PATH_RO:+:$OPAM_USER_PATH_RO}
+  fi
   if ! opam switch list --short | grep -qxF "$OPAMSWITCH"; then
     opam switch create "$OPAMSWITCH" ocaml-variants.5.4.0+ox \
       --repos ox=git+https://github.com/oxcaml/opam-repository.git,default
