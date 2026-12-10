@@ -1857,13 +1857,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-filter.nix)
-        (err "eval-okay-filter.nix:LINE:COL: error: attribute 'filter' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-flake-ref-to-string.nix)
         (err
          "eval-okay-flake-ref-to-string.nix:LINE:COL: error: attribute 'flakeRefToString' missing"))

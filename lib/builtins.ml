@@ -275,6 +275,22 @@ let builtins =
      |> Iarray.to_list
      |> String.concat ~sep
      |> Value.String)
+  ; (mk2 "filter"
+     @@ fun par ~env ~loc #(pred, list) ->
+     let list = Value.to_list_exn par ~loc list in
+     (* The predicate is only checked if there's something to apply it to *)
+     if Iarray.is_empty list
+     then List list
+     else (
+       Value.check_function_exn par ~loc pred;
+       list
+       |> Parallel.Sequence.of_iarray
+       |> Parallel.Sequence.filter_map ~f:(fun par elt ->
+         if Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc
+         then Some elt
+         else None)
+       |> Parallel.Sequence.to_iarray par
+       |> Value.List))
   ; (mk2 "findFile"
      @@ fun par ~env ~loc #(search_path, path) ->
      let entries = Search_path.of_value par ~env ~loc search_path in

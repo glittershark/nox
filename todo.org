@@ -34,3 +34,10 @@ CLOSED: [2026-11-30 Mon 14:48]
 ** DONE ~import~
 CLOSED: [2026-12-06 Sun 17:06]
 ** TODO others
+* Upstream
+Problems in dependencies and tools that we've worked around.
+** TODO Add ~Parallel.Sequence.filter~ (oxcaml parallel)
+~builtins.filter~ has to use ~filter_map~ with ~Some elt~ / ~None~, which may allocate
+an option per kept element.
+** TODO iter 1.9 doesn't build under OxCaml (c-cube/iter)
+We pin it to a patched copy: opam/iter-1.9-oxcaml.patch, applied by scripts/pin-iter.sh.

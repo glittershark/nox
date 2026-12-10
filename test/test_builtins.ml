@@ -1040,6 +1040,63 @@ let%expect_test "builtins.length" =
     |}]
 ;;
 
+let%expect_test "builtins.filter" =
+  test_parse_and_eval "builtins.filter (x: x > 1) [ 1 2 3 ]";
+  [%expect {| [ 2 3 ] |}];
+  test_parse_and_eval "builtins.filter (x: x) [ true false ]";
+  [%expect {| [ true ] |}];
+  (* The function isn't checked when the list is empty *)
+  test_parse_and_eval "builtins.filter 1 [ ]";
+  [%expect {| [ ] |}];
+  test_parse_and_eval {|builtins.filter (throw "f") [ ]|};
+  [%expect {| [ ] |}];
+  (* The elements aren't forced by filter itself *)
+  test_parse_and_eval {|builtins.length (builtins.filter (x: true) [ (throw "a") ])|};
+  [%expect {| 1 |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.filter (x: 1) [ 1 ]");
+  [%expect
+    {|
+    error: expected a Boolean but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.filter (x: 1) [ 1 ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'filter' builtin
+    (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.filter (x: true) 1");
+  [%expect
+    {|
+    error: expected a list but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.filter (x: true) 1
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'filter' builtin
+    (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.filter 1 [ 1 ]");
+  [%expect
+    {|
+    error: expected a function but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.filter 1 [ 1 ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'filter' builtin
+    (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "filter (x: true) [ ]");
+  [%expect
+    {|
+    error: undefined variable 'filter'
+        ┌─ «string»:1:1
+      1 │  filter (x: true) [ ]
+        │  ^^^^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'filter'")
+    |}]
+;;
+
 let%expect_test "builtins.seq" =
   test_parse_and_eval "builtins.seq 1 2";
   [%expect {| 2 |}];
