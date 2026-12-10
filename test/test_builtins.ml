@@ -1019,7 +1019,8 @@ let%expect_test "builtins.length" =
   test_parse_and_eval {|builtins.length [ (throw "a") (abort "b") ]|};
   [%expect {| 2 |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.length "abc"|});
-  [%expect {|
+  [%expect
+    {|
     error: expected a list but found a string
         ┌─ «string»:1:1
       1 │  builtins.length "abc"
@@ -1029,7 +1030,8 @@ let%expect_test "builtins.length" =
     (Nox.Diagnostic.Error "1:1: expected a list but found a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "length [ 1 ]");
-  [%expect {|
+  [%expect
+    {|
     error: undefined variable 'length'
         ┌─ «string»:1:1
       1 │  length [ 1 ]
