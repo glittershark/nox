@@ -629,11 +629,77 @@ let%expect_test "builtins.compareVersions" =
     |}]
 ;;
 
-let%expect_test "builtins.isList" =
-  test_parse_and_eval "builtins.isList 4";
-  [%expect {| false |}];
-  test_parse_and_eval "builtins.isList [4]";
-  [%expect {| true |}]
+let%expect_test "type checks" =
+  (* One value of each type, and the things that are easy to mistake for them *)
+  let values =
+    {|{
+        null = null;
+        bool = true;
+        int = 1;
+        float = 1.0;
+        string = "s";
+        path = /foo;
+        attrs = { };
+        functor = { __functor = self: x: x; };
+        list = [ ];
+        lambda = x: x;
+        builtin = builtins.map;
+        partial = builtins.map (x: x);
+      }|}
+  in
+  List.iter
+    [ "isAttrs"
+    ; "isBool"
+    ; "isFloat"
+    ; "isFunction"
+    ; "isInt"
+    ; "isList"
+    ; "isNull"
+    ; "isPath"
+    ; "isString"
+    ]
+    ~f:(fun check ->
+      print_string [%string "%{check}: "];
+      test_parse_and_eval [%string "builtins.mapAttrs (_: builtins.%{check}) %{values}"]);
+  [%expect
+    {|
+    isAttrs: { attrs = true; bool = false; builtin = false; float = false; functor = true; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = false; }
+    isBool: { attrs = false; bool = true; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = false; }
+    isFloat: { attrs = false; bool = false; builtin = false; float = true; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = false; }
+    isFunction: { attrs = false; bool = false; builtin = true; float = false; functor = false; int = false; lambda = true; list = false; null = false; partial = true; path = false; string = false; }
+    isInt: { attrs = false; bool = false; builtin = false; float = false; functor = false; int = true; lambda = false; list = false; null = false; partial = false; path = false; string = false; }
+    isList: { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = true; null = false; partial = false; path = false; string = false; }
+    isNull: { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = true; partial = false; path = false; string = false; }
+    isPath: { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = true; string = false; }
+    isString: { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = true; }
+    |}];
+  (* The argument is forced *)
+  test_parse_and_eval "builtins.isInt (let x = 1; in x)";
+  [%expect {| true |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.isInt (throw "x")|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:17
+      1 │  builtins.isInt (throw "x")
+        │                  ^^^^^^^^^
+        = x
+        = while calling the 'throw' builtin
+        = while calling the 'isInt' builtin
+    (Nox.Diagnostic.Error "1:17: an error was thrown with the following message")
+    |}];
+  (* Only isNull is in scope without [builtins.] *)
+  test_parse_and_eval "isNull null";
+  [%expect {| true |}];
+  require_does_raise (fun () -> test_parse_and_eval "isInt 1");
+  [%expect
+    {|
+    error: undefined variable 'isInt'
+        ┌─ «string»:1:1
+      1 │  isInt 1
+        │  ^^^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'isInt'")
+    |}]
 ;;
 
 let%expect_test "throw" =

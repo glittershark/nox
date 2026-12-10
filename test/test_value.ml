@@ -25,6 +25,15 @@ let%expect_test "weird ident printing" =
   [%expect {| "in" |}];
   test "inx";
   [%expect {| inx |}];
+  (* These are identifiers, not keywords *)
+  test "null";
+  test "true";
+  test "false";
+  [%expect {|
+    null
+    true
+    false
+    |}];
   test "__overrides";
   [%expect {| __overrides |}]
 ;;

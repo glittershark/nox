@@ -123,6 +123,12 @@ end
 (* SAFETY: This ref is not changed after toplevel initialization *)
 let import par path = !(Obj.magic_uncontended import).portable par path
 
+(* A builtin like [isList], which says whether its argument has a particular type *)
+let type_check name (has_type : Value.t -> bool) =
+  mk1 name
+  @@ fun par ~env:_ ~loc:_ v -> Value.Bool (has_type (Value.recursive_force par v))
+;;
+
 let toplevel_builtins =
   [ (mk1 "abort"
      @@ fun par ~env ~loc msg ->
@@ -178,6 +184,9 @@ let toplevel_builtins =
        in
        Diagnostic.raise ~loc [%string "cannot import %{Diagnostic.quote path}: %{reason}"]
     )
+  ; type_check "isNull" (function
+      | Null -> true
+      | _ -> false)
   ; (mk2 "map"
      @@ strict2
      @@ fun par ~env ~loc #(f, l) ->
@@ -266,7 +275,6 @@ let builtins =
      |> Iarray.to_list
      |> String.concat ~sep
      |> Value.String)
-  ; (mk1 "isList" @@ fun par ~env:_ ~loc:_ value -> Bool (Value.is_list par value))
   ; (mk2 "findFile"
      @@ fun par ~env ~loc #(search_path, path) ->
      let entries = Search_path.of_value par ~env ~loc search_path in
@@ -316,6 +324,32 @@ let builtins =
      if Iarray.is_empty list
      then Diagnostic.raise ~loc "'builtins.head' called on an empty list"
      else Iarray.get list 0)
+  ; type_check "isAttrs" (function
+      | Attrs _ -> true
+      | _ -> false)
+  ; type_check "isBool" (function
+      | Bool _ -> true
+      | _ -> false)
+  ; type_check "isFloat" (function
+      | Float _ -> true
+      | _ -> false)
+  ; (* Partially applied builtins are lambdas. A set with [__functor] can be called, but
+       isn't a function. *)
+    type_check "isFunction" (function
+      | Lambda _ | Builtin _ -> true
+      | _ -> false)
+  ; type_check "isInt" (function
+      | Integer _ -> true
+      | _ -> false)
+  ; type_check "isList" (function
+      | List _ -> true
+      | _ -> false)
+  ; type_check "isPath" (function
+      | Path _ -> true
+      | _ -> false)
+  ; type_check "isString" (function
+      | String _ -> true
+      | _ -> false)
   ; (mk2 "mapAttrs"
      @@ fun par ~env ~loc #(f, attrs) ->
      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
@@ -326,7 +360,6 @@ let builtins =
              Value.thunk (fun par ->
                Eval.apply par ~env ~loc f [: Value.String (key :> string); data :]))
        })
-  ; (mk1 "isNull" @@ fun par ~env:_ ~loc:_ value -> Bool (Value.is_null par value))
   ; Ident.of_string "nixPath", Search_path.to_value Search_path.from_environment
   ; (* The version of nix whose behaviour we implement *)
     Ident.of_string "nixVersion", String "2.34.9"

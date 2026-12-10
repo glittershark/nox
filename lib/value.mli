@@ -117,9 +117,6 @@ module Coercion_kind : sig
   val for_to_string : t
 end
 
-val is_null : Parallel.t @ local -> t -> bool
-val is_list : Parallel.t @ local -> t -> bool
-
 (** {2 Type assertions}
 
     These raise [Diagnostic.Error] at [loc] if the value has the wrong type. *)

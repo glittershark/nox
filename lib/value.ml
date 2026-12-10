@@ -391,18 +391,6 @@ module Coercion_kind = struct
   let for_to_string = { strong = true; import_paths = false }
 end
 
-let is_null par t =
-  match recursive_force par t with
-  | Null -> true
-  | _ -> false
-;;
-
-let is_list par t =
-  match recursive_force par t with
-  | List _ -> true
-  | _ -> false
-;;
-
 let rec equal par a b =
   match a, b with
   | Thunk t1, _ -> equal par (Parallel.Lazy.force par t1) b
