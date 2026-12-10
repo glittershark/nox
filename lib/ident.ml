@@ -1,14 +1,15 @@
 open! Core
+open! Ox
 
 module T = struct
   type t =
-    { id : int
+    { id : i64
     ; name : string
     }
 
   (* Interning makes equal names have equal ids, so only distinct identifiers need their
      names compared *)
-  let compare a b = if a.id = b.id then 0 else String.compare a.name b.name
+  let compare a b = if I64.equal a.id b.id then 0 else String.compare a.name b.name
   let sexp_of_t t = String.sexp_of_t t.name
 end
 
@@ -24,7 +25,7 @@ let of_string name =
   match Portable_lockfree_htbl.find table name with
   | This t -> t
   | Null ->
-    let t = { id = Atomic.fetch_and_add next_id 1; name } in
+    let t = { id = I64.of_int (Atomic.fetch_and_add next_id 1); name } in
     (match Portable_lockfree_htbl.add table ~key:name ~data:t with
      | Null -> t
      | This t -> t)
@@ -81,25 +82,25 @@ include%template Comparable.Make_plain [@modality portable] (T)
 
 (* A little-endian Patricia tree on ids (Okasaki and Gill, "Fast Mergeable Integer Maps").
    Branching on the lowest bit where keys differ keeps it balanced, as ids are allocated
-   sequentially. *)
+   sequentially. Keys are unboxed, so the bit operations don't need to untag and retag. *)
 module Id_map = struct
-  open Int.Replace_polymorphic_compare
+  open I64.O
 
   type 'a t =
     | Empty
-    | Leaf of int * 'a
+    | Leaf of i64 * 'a
     (* [Branch (prefix, bit, zero, one)]: every key in [zero] and [one] has the bits below
        [bit] equal to [prefix], and [bit] clear in [zero] and set in [one] *)
-    | Branch of int * int * 'a t * 'a t
+    | Branch of i64 * i64 * 'a t * 'a t
 
   let empty = Empty
-  let is_clear key ~bit = key land bit = 0
-  let prefix key ~bit = key land (bit - 1)
+  let is_clear key ~bit = key land bit = #0L
+  let prefix key ~bit = key land (bit - #1L)
 
   let join key0 t0 key1 t1 =
     let bit =
       let diff = key0 lxor key1 in
-      diff land -diff
+      diff land I64.neg diff
     in
     if is_clear key0 ~bit
     then Branch (prefix key0 ~bit, bit, t0, t1)
