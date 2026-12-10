@@ -9,3 +9,10 @@
 
 (cram
  (deps %{bin:nox}))
+
+; Nix's test harness, tests/functional/lang.sh, sets this for eval-okay-getenv.nix
+
+(env
+ (_
+  (env-vars
+   (TEST_VAR foo))))

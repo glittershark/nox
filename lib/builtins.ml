@@ -288,6 +288,10 @@ let builtins =
        Value.thunk (fun par ->
          Eval.apply par ~env ~loc f [: Value.Integer (I64.of_int i) :]))
      |> Value.List)
+  ; (mk1 "getEnv"
+     @@ fun par ~env:_ ~loc name ->
+     (* An unset variable is the same as an empty one *)
+     Value.String (Sys.getenv (string_exn par ~loc name) |> Option.value ~default:""))
   ; (mk1 "head"
      @@ fun par ~env:_ ~loc list ->
      let list = Value.to_list_exn par ~loc list in
