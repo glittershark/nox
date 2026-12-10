@@ -1734,3 +1734,34 @@ let%expect_test "builtins.listToAttrs" =
     (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
     |}]
 ;;
+
+let%expect_test "builtins.attrValues" =
+  (* In the order of their names *)
+  test_parse_and_eval {|builtins.attrValues { b = 1; a = 2; "é" = 3; B = 4; }|};
+  [%expect {| [ 4 2 1 3 ] |}];
+  test_parse_and_eval "builtins.attrValues { }";
+  [%expect {| [ ] |}];
+  (* The values aren't forced *)
+  test_parse_and_eval {|builtins.length (builtins.attrValues { a = throw "x"; })|};
+  [%expect {| 1 |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.attrValues [ ]");
+  [%expect
+    {|
+    error: expected a set but found a list
+        ┌─ «string»:1:1
+      1 │  builtins.attrValues [ ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^
+        = value: [ ]
+        = while calling the 'attrValues' builtin
+    (Nox.Diagnostic.Error "1:1: expected a set but found a list")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "attrValues { }");
+  [%expect
+    {|
+    error: undefined variable 'attrValues'
+        ┌─ «string»:1:1
+      1 │  attrValues { }
+        │  ^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'attrValues'")
+    |}]
+;;

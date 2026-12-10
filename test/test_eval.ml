@@ -1707,7 +1707,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-attrnames.nix)
         (err
-         "eval-okay-attrnames.nix:LINE:COL: error: attribute 'attrValues' missing"))
+         "eval-okay-attrnames.nix:LINE:COL: error: attribute 'getAttr' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
