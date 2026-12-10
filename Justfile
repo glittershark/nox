@@ -6,7 +6,8 @@ promote:
   dune fmt
 
 # Running this again installs whatever's missing, so it also updates an existing switch.
-# These are the same steps as "Install dependencies" in .github/workflows/ci.yml.
+# These are the same steps as "Install dependencies" in .github/workflows/ci.yml, plus the
+# dev tools, which CI doesn't need.
 #
 # Create the opam switch that .envrc uses, with nox's dependencies installed
 switch:
@@ -37,3 +38,5 @@ switch:
     scripts/pin-iter.sh
   fi
   opam install . --deps-only --with-test
+  # Dev tools. The ox repo has OxCaml-aware versions of these, which take precedence.
+  opam install ocamlformat merlin ocaml-lsp-server utop
