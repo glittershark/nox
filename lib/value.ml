@@ -212,9 +212,10 @@ end
 
 let float_of_i64 i = Float_u.to_float (I64.to_f64 i)
 
-(* Arithmetic on two numbers: integers if both are integers, otherwise floats *)
-let arith par ~loc v1 v2 ~(op : string) ~int ~float : t =
-  match #(recursive_force par v1, recursive_force par v2) with
+(* Arithmetic on two numbers: integers if both are integers, otherwise floats. [v1] and
+   [v2] must already be forced. *)
+let arith_forced ~loc v1 v2 ~(op : string) ~int ~float : t =
+  match #(v1, v2) with
   | #(Integer i1, Integer i2) -> Integer (int ~loc i1 i2)
   | #(Integer i1, Float f2) -> Float (float (float_of_i64 i1) f2)
   | #(Float f1, Integer i2) -> Float (float f1 (float_of_i64 i2))
@@ -231,10 +232,14 @@ let arith par ~loc v1 v2 ~(op : string) ~int ~float : t =
        | _ -> [%string "cannot divide %{v1_type} by %{v2_type}"])
 ;;
 
+let arith par ~loc v1 v2 ~op ~int ~float =
+  arith_forced ~loc (recursive_force par v1) (recursive_force par v2) ~op ~int ~float
+;;
+
 let plus par ~loc v1 v2 =
   match #(recursive_force par v1, recursive_force par v2) with
   | #(String s1, String s2) -> String (s1 ^ s2)
-  | #(v1, v2) -> arith par ~loc v1 v2 ~op:"+" ~int:Checked.add ~float:Float.( + )
+  | #(v1, v2) -> arith_forced ~loc v1 v2 ~op:"+" ~int:Checked.add ~float:Float.( + )
 ;;
 
 let minus par ~loc v1 v2 =
@@ -244,12 +249,14 @@ let minus par ~loc v1 v2 =
 let mul par ~loc v1 v2 = arith par ~loc v1 v2 ~op:"*" ~int:Checked.mul ~float:Float.( * )
 
 let div par ~loc v1 v2 =
+  let v1 = recursive_force par v1 in
+  let v2 = recursive_force par v2 in
   (* Dividing by zero is an error even for floats *)
-  (match recursive_force par v2 with
+  (match v2 with
    | Integer i when I64.equal i #0L -> Diagnostic.raise ~loc "division by zero"
    | Float f when Float.equal f 0. -> Diagnostic.raise ~loc "division by zero"
    | _ -> ());
-  arith par ~loc v1 v2 ~op:"/" ~int:Checked.div ~float:Float.( / )
+  arith_forced ~loc v1 v2 ~op:"/" ~int:Checked.div ~float:Float.( / )
 ;;
 
 let negate par ~loc v : t =
