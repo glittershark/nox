@@ -631,48 +631,51 @@ let%expect_test "builtins.compareVersions" =
 
 let%expect_test "type checks" =
   (* One value of each type, and the things that are easy to mistake for them *)
-  let values =
-    {|{
-        null = null;
-        bool = true;
-        int = 1;
-        float = 1.0;
-        string = "s";
-        path = /foo;
-        attrs = { };
-        functor = { __functor = self: x: x; };
-        list = [ ];
-        lambda = x: x;
-        builtin = builtins.map;
-        partial = builtins.map (x: x);
-      }|}
+  let test_check check =
+    test_parse_and_eval
+      [%string
+        {|builtins.mapAttrs (_: builtins.%{check}) {
+            null = null;
+            bool = true;
+            int = 1;
+            float = 1.0;
+            string = "s";
+            path = /foo;
+            attrs = { };
+            functor = { __functor = self: x: x; };
+            list = [ ];
+            lambda = x: x;
+            builtin = builtins.map;
+            partial = builtins.map (x: x);
+          }|}]
   in
-  List.iter
-    [ "isAttrs"
-    ; "isBool"
-    ; "isFloat"
-    ; "isFunction"
-    ; "isInt"
-    ; "isList"
-    ; "isNull"
-    ; "isPath"
-    ; "isString"
-    ]
-    ~f:(fun check ->
-      print_string [%string "%{check}: "];
-      test_parse_and_eval [%string "builtins.mapAttrs (_: builtins.%{check}) %{values}"]);
+  test_check "isAttrs";
   [%expect
-    {|
-    isAttrs: { attrs = true; bool = false; builtin = false; float = false; functor = true; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = false; }
-    isBool: { attrs = false; bool = true; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = false; }
-    isFloat: { attrs = false; bool = false; builtin = false; float = true; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = false; }
-    isFunction: { attrs = false; bool = false; builtin = true; float = false; functor = false; int = false; lambda = true; list = false; null = false; partial = true; path = false; string = false; }
-    isInt: { attrs = false; bool = false; builtin = false; float = false; functor = false; int = true; lambda = false; list = false; null = false; partial = false; path = false; string = false; }
-    isList: { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = true; null = false; partial = false; path = false; string = false; }
-    isNull: { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = true; partial = false; path = false; string = false; }
-    isPath: { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = true; string = false; }
-    isString: { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = true; }
-    |}];
+    {| { attrs = true; bool = false; builtin = false; float = false; functor = true; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = false; } |}];
+  test_check "isBool";
+  [%expect
+    {| { attrs = false; bool = true; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = false; } |}];
+  test_check "isFloat";
+  [%expect
+    {| { attrs = false; bool = false; builtin = false; float = true; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = false; } |}];
+  test_check "isFunction";
+  [%expect
+    {| { attrs = false; bool = false; builtin = true; float = false; functor = false; int = false; lambda = true; list = false; null = false; partial = true; path = false; string = false; } |}];
+  test_check "isInt";
+  [%expect
+    {| { attrs = false; bool = false; builtin = false; float = false; functor = false; int = true; lambda = false; list = false; null = false; partial = false; path = false; string = false; } |}];
+  test_check "isList";
+  [%expect
+    {| { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = true; null = false; partial = false; path = false; string = false; } |}];
+  test_check "isNull";
+  [%expect
+    {| { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = true; partial = false; path = false; string = false; } |}];
+  test_check "isPath";
+  [%expect
+    {| { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = true; string = false; } |}];
+  test_check "isString";
+  [%expect
+    {| { attrs = false; bool = false; builtin = false; float = false; functor = false; int = false; lambda = false; list = false; null = false; partial = false; path = false; string = true; } |}];
   (* The argument is forced *)
   test_parse_and_eval "builtins.isInt (let x = 1; in x)";
   [%expect {| true |}];
@@ -704,9 +707,6 @@ let%expect_test "type checks" =
 
 let%expect_test "throw" =
   require_does_raise (fun () -> test_parse_and_eval {|throw "oh no"|});
-  require_does_raise (fun () ->
-    test_parse_and_eval {|builtins.throw "line one\nline two"|});
-  require_does_raise (fun () -> test_parse_and_eval {|throw { }|});
   [%expect
     {|
     error: an error was thrown with the following message
@@ -716,6 +716,11 @@ let%expect_test "throw" =
         = oh no
         = while calling the 'throw' builtin
     (Nox.Diagnostic.Error "1:1: an error was thrown with the following message")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.throw "line one\nline two"|});
+  [%expect
+    {|
     error: an error was thrown with the following message
         ┌─ «string»:1:1
       1 │  builtins.throw "line one\nline two"
@@ -724,6 +729,10 @@ let%expect_test "throw" =
           line two
         = while calling the 'throw' builtin
     (Nox.Diagnostic.Error "1:1: an error was thrown with the following message")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|throw { }|});
+  [%expect
+    {|
     error: cannot coerce a set to a string
         ┌─ «string»:1:1
       1 │  throw { }
@@ -736,38 +745,31 @@ let%expect_test "throw" =
 
 let%expect_test "builtins.tryEval" =
   test_parse_and_eval "builtins.tryEval 1";
+  [%expect {| { success = true; value = 1; } |}];
   test_parse_and_eval {|builtins.tryEval (throw "oh no")|};
+  [%expect {| { success = false; value = false; } |}];
   test_parse_and_eval "builtins.tryEval (assert false; 1)";
+  [%expect {| { success = false; value = false; } |}];
   (* Errors from anywhere in the evaluation are caught *)
   test_parse_and_eval {|builtins.tryEval (1 + throw "oh no")|};
+  [%expect {| { success = false; value = false; } |}];
   test_parse_and_eval {|builtins.tryEval (builtins.head [ (throw "oh no") ])|};
+  [%expect {| { success = false; value = false; } |}];
   test_parse_and_eval {|builtins.tryEval (let x = throw "oh no"; in x)|};
+  [%expect {| { success = false; value = false; } |}];
   (* The argument is only evaluated to weak head normal form *)
   test_parse_and_eval {|(builtins.tryEval [ (throw "oh no") ]).success|};
+  [%expect {| true |}];
   test_parse_and_eval {|(builtins.tryEval { a = throw "oh no"; }).success|};
+  [%expect {| true |}];
   (* Nested *)
   test_parse_and_eval {|builtins.tryEval (builtins.tryEval (throw "oh no"))|};
+  [%expect {| { success = true; value = { success = false; value = false; }; } |}];
   (* Partial application *)
   test_parse_and_eval {|map builtins.tryEval [ 1 (throw "oh no") ]|};
-  [%expect
-    {|
-    { success = true; value = 1; }
-    { success = false; value = false; }
-    { success = false; value = false; }
-    { success = false; value = false; }
-    { success = false; value = false; }
-    { success = false; value = false; }
-    true
-    true
-    { success = true; value = { success = false; value = false; }; }
-    [ { success = true; value = 1; } { success = false; value = false; } ]
-    |}];
+  [%expect {| [ { success = true; value = 1; } { success = false; value = false; } ] |}];
   (* Other errors aren't caught *)
   require_does_raise (fun () -> test_parse_and_eval {|builtins.tryEval (abort "oh no")|});
-  require_does_raise (fun () -> test_parse_and_eval {|builtins.tryEval (1 + "a")|});
-  require_does_raise (fun () -> test_parse_and_eval "builtins.tryEval { }.a");
-  require_does_raise (fun () ->
-    test_parse_and_eval "builtins.tryEval (builtins.head [ ])");
   [%expect
     {|
     error: evaluation aborted with the following error message
@@ -779,18 +781,31 @@ let%expect_test "builtins.tryEval" =
         = while calling the 'tryEval' builtin
     (Nox.Diagnostic.Error
      "1:19: evaluation aborted with the following error message")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.tryEval (1 + "a")|});
+  [%expect
+    {|
     error: cannot add a string to an integer
         ┌─ «string»:1:19
       1 │  builtins.tryEval (1 + "a")
         │                    ^^^^^^^
         = while calling the 'tryEval' builtin
     (Nox.Diagnostic.Error "1:19: cannot add a string to an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.tryEval { }.a");
+  [%expect
+    {|
     error: attribute 'a' missing
         ┌─ «string»:1:22
       1 │  builtins.tryEval { }.a
         │                       ^
         = while calling the 'tryEval' builtin
     (Nox.Diagnostic.Error "1:22: attribute 'a' missing")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval "builtins.tryEval (builtins.head [ ])");
+  [%expect
+    {|
     error: 'builtins.head' called on an empty list
         ┌─ «string»:1:19
       1 │  builtins.tryEval (builtins.head [ ])
@@ -803,28 +818,21 @@ let%expect_test "builtins.tryEval" =
 
 let%expect_test "builtins.all" =
   test_parse_and_eval "builtins.all (x: x > 1) [ 2 3 ]";
+  [%expect {| true |}];
   test_parse_and_eval "builtins.all (x: x > 1) [ ]";
+  [%expect {| true |}];
   (* Elements after the first false aren't evaluated *)
   test_parse_and_eval {|builtins.all (x: x > 1) [ 2 1 (throw "later") ]|};
+  [%expect {| false |}];
   test_parse_and_eval {|builtins.all (x: x) [ false (throw "later") ]|};
+  [%expect {| false |}];
   (* Partial application *)
   test_parse_and_eval "let allTrue = builtins.all (x: x); in allTrue [ true true ]";
+  [%expect {| true |}];
   test_parse_and_eval "builtins.all builtins.isList [ [ ] [ 1 ] ]";
-  [%expect {|
-    true
-    true
-    false
-    false
-    true
-    true
-    |}];
+  [%expect {| true |}];
   (* The function is checked even if the list is empty *)
   require_does_raise (fun () -> test_parse_and_eval "builtins.all 1 [ ]");
-  require_does_raise (fun () -> test_parse_and_eval "builtins.all (x: x) 1");
-  require_does_raise (fun () -> test_parse_and_eval "builtins.all (x: 1) [ 1 ]");
-  require_does_raise (fun () ->
-    test_parse_and_eval {|builtins.all (x: x) [ true (throw "x") ]|});
-  require_does_raise (fun () -> test_parse_and_eval "all (x: true) [ ]");
   [%expect
     {|
     error: expected a function but found an integer
@@ -834,6 +842,10 @@ let%expect_test "builtins.all" =
         = value: 1
         = while calling the 'all' builtin
     (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.all (x: x) 1");
+  [%expect
+    {|
     error: expected a list but found an integer
         ┌─ «string»:1:1
       1 │  builtins.all (x: x) 1
@@ -841,6 +853,10 @@ let%expect_test "builtins.all" =
         = value: 1
         = while calling the 'all' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.all (x: 1) [ 1 ]");
+  [%expect
+    {|
     error: expected a Boolean but found an integer
         ┌─ «string»:1:1
       1 │  builtins.all (x: 1) [ 1 ]
@@ -848,6 +864,11 @@ let%expect_test "builtins.all" =
         = value: 1
         = while calling the 'all' builtin
     (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.all (x: x) [ true (throw "x") ]|});
+  [%expect
+    {|
     error: an error was thrown with the following message
         ┌─ «string»:1:29
       1 │  builtins.all (x: x) [ true (throw "x") ]
@@ -856,6 +877,10 @@ let%expect_test "builtins.all" =
         = while calling the 'throw' builtin
         = while calling the 'all' builtin
     (Nox.Diagnostic.Error "1:29: an error was thrown with the following message")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "all (x: true) [ ]");
+  [%expect
+    {|
     error: undefined variable 'all'
         ┌─ «string»:1:1
       1 │  all (x: true) [ ]
@@ -866,28 +891,21 @@ let%expect_test "builtins.all" =
 
 let%expect_test "builtins.any" =
   test_parse_and_eval "builtins.any (x: x > 1) [ 0 1 ]";
+  [%expect {| false |}];
   test_parse_and_eval "builtins.any (x: x > 1) [ ]";
+  [%expect {| false |}];
   (* Elements after the first true aren't evaluated *)
   test_parse_and_eval {|builtins.any (x: x > 1) [ 0 2 (throw "later") ]|};
+  [%expect {| true |}];
   test_parse_and_eval {|builtins.any (x: x) [ true (throw "later") ]|};
+  [%expect {| true |}];
   (* Partial application *)
   test_parse_and_eval "let anyTrue = builtins.any (x: x); in anyTrue [ false true ]";
+  [%expect {| true |}];
   test_parse_and_eval "builtins.any builtins.isList [ 1 [ ] ]";
-  [%expect {|
-    false
-    false
-    true
-    true
-    true
-    true
-    |}];
+  [%expect {| true |}];
   (* The function is checked even if the list is empty *)
   require_does_raise (fun () -> test_parse_and_eval "builtins.any 1 [ ]");
-  require_does_raise (fun () -> test_parse_and_eval "builtins.any (x: x) 1");
-  require_does_raise (fun () -> test_parse_and_eval "builtins.any (x: 1) [ 1 ]");
-  require_does_raise (fun () ->
-    test_parse_and_eval {|builtins.any (x: x) [ false (throw "x") ]|});
-  require_does_raise (fun () -> test_parse_and_eval "any (x: true) [ ]");
   [%expect
     {|
     error: expected a function but found an integer
@@ -897,6 +915,10 @@ let%expect_test "builtins.any" =
         = value: 1
         = while calling the 'any' builtin
     (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.any (x: x) 1");
+  [%expect
+    {|
     error: expected a list but found an integer
         ┌─ «string»:1:1
       1 │  builtins.any (x: x) 1
@@ -904,6 +926,10 @@ let%expect_test "builtins.any" =
         = value: 1
         = while calling the 'any' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.any (x: 1) [ 1 ]");
+  [%expect
+    {|
     error: expected a Boolean but found an integer
         ┌─ «string»:1:1
       1 │  builtins.any (x: 1) [ 1 ]
@@ -911,6 +937,11 @@ let%expect_test "builtins.any" =
         = value: 1
         = while calling the 'any' builtin
     (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.any (x: x) [ false (throw "x") ]|});
+  [%expect
+    {|
     error: an error was thrown with the following message
         ┌─ «string»:1:30
       1 │  builtins.any (x: x) [ false (throw "x") ]
@@ -919,6 +950,10 @@ let%expect_test "builtins.any" =
         = while calling the 'throw' builtin
         = while calling the 'any' builtin
     (Nox.Diagnostic.Error "1:30: an error was thrown with the following message")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "any (x: true) [ ]");
+  [%expect
+    {|
     error: undefined variable 'any'
         ┌─ «string»:1:1
       1 │  any (x: true) [ ]
@@ -929,25 +964,20 @@ let%expect_test "builtins.any" =
 
 let%expect_test "builtins.mapAttrs" =
   test_parse_and_eval {|builtins.mapAttrs (n: v: n + toString v) { a = 1; b = 2; }|};
+  [%expect {| { a = "a1"; b = "b2"; } |}];
   test_parse_and_eval "builtins.mapAttrs (n: v: v) { }";
+  [%expect {| { } |}];
   (* The function is only called for the values that are used *)
   test_parse_and_eval {|(builtins.mapAttrs (n: v: v + 1) { a = throw "x"; b = 2; }).b|};
+  [%expect {| 3 |}];
   test_parse_and_eval {|builtins.mapAttrs (n: v: throw "x") { a = 1; } ? a|};
+  [%expect {| true |}];
   test_parse_and_eval "builtins.mapAttrs 1 { }";
+  [%expect {| { } |}];
   (* Partial application *)
   test_parse_and_eval "let inc = builtins.mapAttrs (n: v: v + 1); in inc (inc { a = 1; })";
-  [%expect
-    {|
-    { a = "a1"; b = "b2"; }
-    { }
-    3
-    true
-    { }
-    { a = 3; }
-    |}];
+  [%expect {| { a = 3; } |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.mapAttrs (n: v: v) 1");
-  require_does_raise (fun () -> test_parse_and_eval "builtins.mapAttrs 1 { a = 1; }");
-  require_does_raise (fun () -> test_parse_and_eval "mapAttrs (n: v: v) { }");
   [%expect
     {|
     error: expected a set but found an integer
@@ -957,6 +987,10 @@ let%expect_test "builtins.mapAttrs" =
         = value: 1
         = while calling the 'mapAttrs' builtin
     (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.mapAttrs 1 { a = 1; }");
+  [%expect
+    {|
     error: attempt to call something which is not a function but an integer
         ┌─ «string»:1:1
       1 │  builtins.mapAttrs 1 { a = 1; }
@@ -964,6 +998,10 @@ let%expect_test "builtins.mapAttrs" =
         = value: 1
     (Nox.Diagnostic.Error
      "1:1: attempt to call something which is not a function but an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "mapAttrs (n: v: v) { }");
+  [%expect
+    {|
     error: undefined variable 'mapAttrs'
         ┌─ «string»:1:1
       1 │  mapAttrs (n: v: v) { }
