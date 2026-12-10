@@ -95,7 +95,15 @@ val type_error
   -> t
   -> 'a
 
-val equal : Parallel.t @ local -> t -> t -> bool
+(** Whether comparing two functions for equality is an error, rather than [false]. Nix
+    considers a value equal to itself if it's stored in the same place in memory, even if
+    it contains functions, but nox doesn't, so evaluations that compare functions can
+    differ. This finds them. *)
+val error_on_function_equality : bool Dynamic.t
+
+(** Errors, like comparing functions when [error_on_function_equality] is set, are raised
+    at [loc] *)
+val equal : Parallel.t @ local -> loc:Location.t -> t -> t -> bool
 
 module Coercion_kind : sig
   type t =

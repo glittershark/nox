@@ -86,8 +86,8 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     in
     let loc = expr.loc in
     (match op with
-     | Eq -> Bool (Value.equal par lhs_v rhs_v)
-     | Neq -> Bool (not (Value.equal par lhs_v rhs_v))
+     | Eq -> Bool (Value.equal par ~loc lhs_v rhs_v)
+     | Neq -> Bool (not (Value.equal par ~loc lhs_v rhs_v))
      | Plus -> Value.plus par ~loc lhs_v rhs_v
      | Minus -> Value.minus par ~loc lhs_v rhs_v
      | And | Or | Imply -> assert false

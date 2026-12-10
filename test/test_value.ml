@@ -12,7 +12,7 @@ let env =
 module Value = struct
   include Nox.Value
 
-  let equal a b = equal Parallel.sequential a b
+  let equal a b = equal Parallel.sequential ~loc:Nox.Location.none a b
 end
 
 let%expect_test "weird ident printing" =

@@ -100,8 +100,18 @@ module Eval = struct
       ~summary:"Evaluate and print the result of a nix expression"
       (let%map_open.Command () = return ()
        and input = Input.param
-       and autocall_args = Autocall_args.param in
+       and autocall_args = Autocall_args.param
+       and error_on_function_equality =
+         flag
+           "error-on-function-equality"
+           no_arg
+           ~doc:
+             "raise an error when two functions are compared for equality. Nix considers \
+              a value containing functions equal to itself, but nox doesn't, so this \
+              finds comparisons that can differ."
+       in
        fun () ->
+         Dynamic.set_root Value.error_on_function_equality error_on_function_equality;
          let directory = Input.directory input in
          let file, input = Input.load input in
          let env = Env.create ~directory |> Env.with_builtins in

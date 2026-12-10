@@ -404,10 +404,12 @@ module Coercion_kind = struct
   let for_to_string = { strong = true; import_paths = false }
 end
 
-let rec equal par a b =
+let error_on_function_equality = Dynamic.make false
+
+let rec equal par ~loc a b =
   match a, b with
-  | Thunk t1, _ -> equal par (Parallel.Lazy.force par t1) b
-  | _, Thunk t2 -> equal par a (Parallel.Lazy.force par t2)
+  | Thunk t1, _ -> equal par ~loc (Parallel.Lazy.force par t1) b
+  | _, Thunk t2 -> equal par ~loc a (Parallel.Lazy.force par t2)
   | Null, Null -> true
   | Null, _ -> false
   | Bool b1, Bool b2 -> [%equal: bool] b1 b2
@@ -427,13 +429,20 @@ let rec equal par a b =
     && (Map.for_alli a1.attrs ~f:(fun ~key ~data ->
           match Map.find a2.attrs key with
           | None -> false
-          | Some data2 -> equal par data data2)
+          | Some data2 -> equal par ~loc data data2)
     [@nontail])
   | Attrs _, _ -> false
   | List l1, List l2 ->
     Iarray.length l1 = Iarray.length l2
-    && (Iarray.for_alli l1 ~f:(fun i v1 -> equal par v1 (Iarray.get l2 i)) [@nontail])
+    && (Iarray.for_alli l1 ~f:(fun i v1 -> equal par ~loc v1 (Iarray.get l2 i))
+    [@nontail])
   | List _, _ -> false
+  | (Lambda _ | Builtin _), (Lambda _ | Builtin _)
+    when Dynamic.get error_on_function_equality ->
+    Diagnostic.raise
+      ~loc
+      ~notes:[ describe_for_note a; describe_for_note b ]
+      "comparing functions for equality, which can give a different result than nix"
   (* Functions are never equal, not even to themselves. *)
   | (Lambda _ | Builtin _), _ -> false
 ;;
