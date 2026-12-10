@@ -32,3 +32,6 @@ val coerce_to_string
   -> kind:Value.Coercion_kind.t
   -> Value.t
   -> string
+
+(** Raise the error for accessing a nonexistent attribute from an attribute set *)
+val raise_attribute_missing : loc:Location.t -> Ident.t -> 'a

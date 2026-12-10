@@ -249,6 +249,31 @@ let builtins =
      |> String.concat ~sep
      |> Value.String)
   ; (mk1 "isList" @@ fun par ~env:_ ~loc:_ value -> Bool (Value.is_list par value))
+  ; (mk2 "findFile"
+     @@ fun par ~env ~loc #(search_path, path) ->
+     let entries = Search_path.of_value par ~env ~loc search_path in
+     let path = string_exn par ~loc path in
+     match Search_path.lookup entries path with
+     | Found path -> Value.Path path
+     | Url { prefix = _; path = url } ->
+       Diagnostic.raise
+         ~loc
+         [%string
+           "TODO: search path entries that are URLs, like %{Diagnostic.quote url}, \
+            aren't implemented"]
+     | Not_found when String.is_prefix path ~prefix:"nix/" ->
+       Diagnostic.raise
+         ~loc
+         [%string
+           "TODO: the built-in files in <nix/...>, like %{Diagnostic.quote path}, aren't \
+            implemented"]
+     | Not_found ->
+       Diagnostic.raise
+         ~catchable:true
+         ~loc
+         [%string
+           "file %{Diagnostic.quote path} was not found in the search path (add it using \
+            $NIX_PATH)"])
   ; (mk2 "genList"
      @@ fun par ~env ~loc #(f, length) ->
      let #(length, f) =
@@ -270,6 +295,7 @@ let builtins =
      then Diagnostic.raise ~loc "'builtins.head' called on an empty list"
      else Iarray.get list 0)
   ; (mk1 "isNull" @@ fun par ~env:_ ~loc:_ value -> Bool (Value.is_null par value))
+  ; Ident.of_string "nixPath", Search_path.to_value Search_path.from_environment
   ; (* The version of nix whose behaviour we implement *)
     Ident.of_string "nixVersion", String "2.34.9"
   ; (mk2 "partition"
@@ -349,8 +375,20 @@ let builtins =
   |> Value.Attrs
 ;;
 
+(* [<foo>] desugars to [__findFile __nixPath "foo"], so these are in scope as well. TODO:
+   Every builtin that isn't in [toplevel_builtins] should be in scope with a [__] prefix. *)
+let underscore_builtins =
+  match builtins with
+  | Attrs { attrs } ->
+    List.map [ "findFile"; "nixPath" ] ~f:(fun name ->
+      Ident.of_string ("__" ^ name), Map.find_exn attrs (Ident.of_string name))
+  | _ -> assert false
+;;
+
 let add_to_env env =
   let env = Env.set env ~ident:(Ident.of_string "builtins") ~value:builtins in
-  List.fold toplevel_builtins ~init:env ~f:(fun env (ident, builtin) ->
-    Env.set env ~ident ~value:builtin)
+  List.fold
+    (toplevel_builtins @ underscore_builtins)
+    ~init:env
+    ~f:(fun env (ident, builtin) -> Env.set env ~ident ~value:builtin)
 ;;

@@ -50,7 +50,7 @@ let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
     }
 ;;
 
-let attribute_missing ~loc (ident : Ident.t) =
+let raise_attribute_missing ~loc (ident : Ident.t) =
   Diagnostic.raise
     ~loc
     [%string "attribute %{Diagnostic.quote (ident :> string)} missing"]
@@ -171,7 +171,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
         | None ->
           Stop
             (match default with
-             | Null -> attribute_missing ~loc:attr.loc name
+             | Null -> raise_attribute_missing ~loc:attr.loc name
              | This default -> eval par ~env default)
         | Some value -> Continue (value, Location.span res_loc attr.loc))
       ~finish:fst [@nontail]
@@ -507,7 +507,7 @@ and eval_attrset par ~env ~loc ~recursive bindings =
                 let from = Value.to_attrs_exn par ~loc:from_loc from in
                 match Map.find_or_null from.attrs ident with
                 | This value -> value
-                | Null -> attribute_missing ~loc:attr_loc ident)
+                | Null -> raise_attribute_missing ~loc:attr_loc ident)
             in
             match Map.add res ~key:ident ~data with
             | `Ok m -> m
