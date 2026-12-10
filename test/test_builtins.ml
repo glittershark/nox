@@ -1431,3 +1431,306 @@ let%expect_test "builtins.attrNames" =
     (Nox.Diagnostic.Error "1:1: undefined variable 'attrNames'")
     |}]
 ;;
+
+let%expect_test "builtins.elem" =
+  test_parse_and_eval "builtins.elem 2 [ 1 2 3 ]";
+  [%expect {| true |}];
+  test_parse_and_eval "builtins.elem 5 [ 1 2 3 ]";
+  [%expect {| false |}];
+  test_parse_and_eval "builtins.elem { a = [ 1 ]; } [ { a = [ 1 ]; } ]";
+  [%expect {| true |}];
+  (* Elements after a match aren't forced *)
+  test_parse_and_eval {|builtins.elem 1 [ 1 (throw "a") ]|};
+  [%expect {| true |}];
+  test_parse_and_eval {|builtins.elem (throw "x") [ ]|};
+  [%expect {| false |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.elem 1 "abc"|});
+  [%expect
+    {|
+    error: expected a list but found a string
+        ┌─ «string»:1:1
+      1 │  builtins.elem 1 "abc"
+        │  ^^^^^^^^^^^^^^^^^^^^^
+        = value: "abc"
+        = while calling the 'elem' builtin
+    (Nox.Diagnostic.Error "1:1: expected a list but found a string")
+    |}]
+;;
+
+let%expect_test "builtins.tail" =
+  test_parse_and_eval "builtins.tail [ 1 2 3 ]";
+  [%expect {| [ 2 3 ] |}];
+  test_parse_and_eval "builtins.tail [ 1 ]";
+  [%expect {| [ ] |}];
+  (* The first element isn't forced *)
+  test_parse_and_eval {|builtins.tail [ (throw "a") 2 ]|};
+  [%expect {| [ 2 ] |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.tail [ ]");
+  [%expect
+    {|
+    error: 'builtins.tail' called on an empty list
+        ┌─ «string»:1:1
+      1 │  builtins.tail [ ]
+        │  ^^^^^^^^^^^^^^^^^
+        = while calling the 'tail' builtin
+    (Nox.Diagnostic.Error "1:1: 'builtins.tail' called on an empty list")
+    |}]
+;;
+
+let%expect_test "builtins.foldl'" =
+  test_parse_and_eval "builtins.foldl' (a: b: a + b) 0 [ 1 2 3 ]";
+  [%expect {| 6 |}];
+  test_parse_and_eval "builtins.foldl' (a: b: a - b) 10 [ 1 2 ]";
+  [%expect {| 7 |}];
+  test_parse_and_eval "builtins.foldl' (a: b: a) 0 [ ]";
+  [%expect {| 0 |}];
+  (* The initial value isn't forced unless it's needed *)
+  test_parse_and_eval {|builtins.foldl' (a: b: b) (throw "nul") [ 1 ]|};
+  [%expect {| 1 |}];
+  (* Elements aren't forced unless the function forces them *)
+  test_parse_and_eval {|builtins.foldl' (a: b: a) 0 [ (throw "a") ]|};
+  [%expect {| 0 |}];
+  test_parse_and_eval {|builtins.foldl' (a: b: { x = b; }) 0 [ (throw "a") 1 ]|};
+  [%expect {| { x = 1; } |}];
+  (* Each step's result is forced *)
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.foldl' (a: b: b) 0 [ (throw "a") 1 ]|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:32
+      1 │  builtins.foldl' (a: b: b) 0 [ (throw "a") 1 ]
+        │                                 ^^^^^^^^^
+        = a
+        = while calling the 'throw' builtin
+        = while calling the 'foldl'' builtin
+    (Nox.Diagnostic.Error "1:32: an error was thrown with the following message")
+    |}];
+  (* So is the initial value, if the list is empty *)
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.foldl' (a: b: a) (throw "nul") [ ]|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:28
+      1 │  builtins.foldl' (a: b: a) (throw "nul") [ ]
+        │                             ^^^^^^^^^^^
+        = nul
+        = while calling the 'throw' builtin
+        = while calling the 'foldl'' builtin
+    (Nox.Diagnostic.Error "1:28: an error was thrown with the following message")
+    |}];
+  (* The function is checked even if the list is empty *)
+  require_does_raise (fun () -> test_parse_and_eval "builtins.foldl' 1 0 [ ]");
+  [%expect
+    {|
+    error: expected a function but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.foldl' 1 0 [ ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'foldl'' builtin
+    (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
+    |}]
+;;
+
+let%expect_test "builtins.concatMap" =
+  test_parse_and_eval "builtins.concatMap (x: [ x x ]) [ 1 2 ]";
+  [%expect {| [ 1 1 2 2 ] |}];
+  test_parse_and_eval "builtins.concatMap (x: [ ]) [ 1 2 ]";
+  [%expect {| [ ] |}];
+  (* The elements of the results aren't forced *)
+  test_parse_and_eval {|builtins.length (builtins.concatMap (x: [ x ]) [ (throw "a") ])|};
+  [%expect {| 1 |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.concatMap (x: x) [ 1 ]");
+  [%expect
+    {|
+    error: expected a list but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.concatMap (x: x) [ 1 ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'concatMap' builtin
+    (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
+    |}];
+  (* The function is checked even if the list is empty *)
+  require_does_raise (fun () -> test_parse_and_eval "builtins.concatMap 1 [ ]");
+  [%expect
+    {|
+    error: expected a function but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.concatMap 1 [ ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'concatMap' builtin
+    (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
+    |}]
+;;
+
+let%expect_test "builtins.sort" =
+  test_parse_and_eval "builtins.sort (a: b: a < b) [ 3 1 2 ]";
+  [%expect {| [ 1 2 3 ] |}];
+  test_parse_and_eval {|builtins.sort (a: b: a < b) [ "b" "a" "c" ]|};
+  [%expect {| [ "a" "b" "c" ] |}];
+  (* The sort is stable *)
+  test_parse_and_eval
+    {|builtins.sort (a: b: a.k < b.k) [ { k = 1; v = "a"; } { k = 0; v = "b"; } { k = 1; v = "c"; } { k = 0; v = "d"; } ]|};
+  [%expect
+    {| [ { k = 0; v = "b"; } { k = 0; v = "d"; } { k = 1; v = "a"; } { k = 1; v = "c"; } ] |}];
+  (* Longer lists, to sort in parallel *)
+  test_parse_and_eval
+    "builtins.sort (a: b: a < b) (builtins.genList (i: i * 37 - i * 37 / 200 * 200) 200) \
+     == builtins.genList (i: i) 200";
+  [%expect {| true |}];
+  test_parse_and_eval
+    "let sorted = builtins.sort (a: b: a.k < b.k) (builtins.genList (i: { k = i - i / 3 \
+     * 3; inherit i; }) 200); in map (x: x.i) sorted == builtins.concatLists [ \
+     (builtins.genList (i: i * 3) 67) (builtins.genList (i: i * 3 + 1) 67) \
+     (builtins.genList (i: i * 3 + 2) 66) ]";
+  [%expect {| true |}];
+  (* The function isn't checked if the list is empty *)
+  test_parse_and_eval "builtins.sort 1 [ ]";
+  [%expect {| [ ] |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.sort 1 [ 1 ]");
+  [%expect
+    {|
+    error: expected a function but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.sort 1 [ 1 ]
+        │  ^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'sort' builtin
+    (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
+    |}];
+  (* Every element is forced, even with nothing to compare it to *)
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.sort (a: b: a < b) [ (throw "a") ]|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:32
+      1 │  builtins.sort (a: b: a < b) [ (throw "a") ]
+        │                                 ^^^^^^^^^
+        = a
+        = while calling the 'throw' builtin
+        = while calling the 'sort' builtin
+    (Nox.Diagnostic.Error "1:32: an error was thrown with the following message")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.sort (a: b: 1) [ 1 2 ]");
+  [%expect
+    {|
+    error: expected a Boolean but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.sort (a: b: 1) [ 1 2 ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'sort' builtin
+    (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer")
+    |}]
+;;
+
+let%expect_test "builtins.groupBy" =
+  test_parse_and_eval
+    {|builtins.groupBy (x: if x > 2 then "big" else "small") [ 1 2 3 4 ]|};
+  [%expect {| { big = [ 3 4 ]; small = [ 1 2 ]; } |}];
+  (* Each group is in the order of the list *)
+  test_parse_and_eval
+    {|builtins.groupBy (x: x.k) [ { k = "b"; v = 1; } { k = "a"; v = 2; } { k = "b"; v = 3; } ]|};
+  [%expect
+    {| { a = [ { k = "a"; v = 2; } ]; b = [ { k = "b"; v = 1; } { k = "b"; v = 3; } ]; } |}];
+  test_parse_and_eval {|builtins.groupBy (x: "k") [ ]|};
+  [%expect {| { } |}];
+  (* The elements aren't forced unless the function forces them *)
+  test_parse_and_eval {|builtins.attrNames (builtins.groupBy (x: "k") [ (throw "a") ])|};
+  [%expect {| [ "k" ] |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.groupBy (x: 1) [ 1 ]");
+  [%expect
+    {|
+    error: expected a string but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.groupBy (x: 1) [ 1 ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'groupBy' builtin
+    (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.groupBy 1 [ ]");
+  [%expect
+    {|
+    error: expected a function but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.groupBy 1 [ ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'groupBy' builtin
+    (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
+    |}]
+;;
+
+let%expect_test "builtins.listToAttrs" =
+  test_parse_and_eval
+    {|builtins.listToAttrs [ { name = "a"; value = 1; } { name = "b"; value = 2; } ]|};
+  [%expect {| { a = 1; b = 2; } |}];
+  test_parse_and_eval {|builtins.listToAttrs [ ]|};
+  [%expect {| { } |}];
+  (* The first element with a name wins, and later ones don't need a value *)
+  test_parse_and_eval
+    {|builtins.listToAttrs [ { name = "a"; value = 1; } { name = "a"; value = 2; } ]|};
+  [%expect {| { a = 1; } |}];
+  test_parse_and_eval
+    {|builtins.listToAttrs [ { name = "a"; value = 1; } { name = "a"; } ]|};
+  [%expect {| { a = 1; } |}];
+  test_parse_and_eval {|builtins.listToAttrs [ { name = "a"; value = 1; extra = 2; } ]|};
+  [%expect {| { a = 1; } |}];
+  (* The values aren't forced *)
+  test_parse_and_eval
+    {|builtins.attrNames (builtins.listToAttrs [ { name = "a"; value = throw "v"; } ])|};
+  [%expect {| [ "a" ] |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.listToAttrs [ { name = "a"; } ]|});
+  [%expect
+    {|
+    error: attribute 'value' missing
+        ┌─ «string»:1:1
+      1 │  builtins.listToAttrs [ { name = "a"; } ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = in a {name=...; value=...;} pair
+        = while calling the 'listToAttrs' builtin
+    (Nox.Diagnostic.Error "1:1: attribute 'value' missing")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.listToAttrs [ { value = 1; } ]|});
+  [%expect
+    {|
+    error: attribute 'name' missing
+        ┌─ «string»:1:1
+      1 │  builtins.listToAttrs [ { value = 1; } ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = in a {name=...; value=...;} pair
+        = while calling the 'listToAttrs' builtin
+    (Nox.Diagnostic.Error "1:1: attribute 'name' missing")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.listToAttrs [ { name = 1; value = 1; } ]|});
+  [%expect
+    {|
+    error: expected a string but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.listToAttrs [ { name = 1; value = 1; } ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'listToAttrs' builtin
+    (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.listToAttrs [ 1 ]|});
+  [%expect
+    {|
+    error: expected a set but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.listToAttrs [ 1 ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'listToAttrs' builtin
+    (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
+    |}]
+;;

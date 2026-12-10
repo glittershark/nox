@@ -257,6 +257,23 @@ let builtins =
          (elt |> Value.to_list_exn par ~loc |> Parallel.Sequence.of_iarray) [@nontail])
      |> Parallel.Sequence.to_iarray par
      |> Value.List)
+  ; (mk2 "concatMap"
+     @@ fun par ~env ~loc #(f, list) ->
+     let #((), list) =
+       Parallel.fork_join2
+         par
+         (fun par -> Value.check_function_exn par ~loc f)
+         (fun par -> Value.to_list_exn par ~loc list)
+     in
+     list
+     |> Parallel.Sequence.of_iarray
+     |> Parallel.Sequence.concat_map ~f:(fun par elt ->
+       Parallel.Sequence.globalize
+         (Eval.apply par ~env ~loc f [: elt :]
+          |> Value.to_list_exn par ~loc
+          |> Parallel.Sequence.of_iarray) [@nontail])
+     |> Parallel.Sequence.to_iarray par
+     |> Value.List)
   ; (mk2 "compareVersions"
      @@ strict2
      @@ fun par ~env:_ ~loc #(v1, v2) ->
@@ -291,6 +308,12 @@ let builtins =
             ~loc:Location.none
             "TODO: builtins.currentSystem isn't known for the platform nox was built for")
     )
+  ; (mk2 "elem"
+     @@ fun par ~env:_ ~loc #(x, list) ->
+     (* TODO: Parallelism, as for [any] *)
+     Bool
+       (Iarray.exists (Value.to_list_exn par ~loc list) ~f:(fun elt ->
+          Value.equal par x elt)))
   ; (mk2 "elemAt"
      @@ strict2
      @@ fun par ~env:_ ~loc #(list, index) ->
@@ -314,12 +337,10 @@ let builtins =
      else (
        Value.check_function_exn par ~loc pred;
        list
-       |> Parallel.Sequence.of_iarray
-       |> Parallel.Sequence.filter_map ~f:(fun par elt ->
-         if Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc
-         then Some elt
-         else None)
-       |> Parallel.Sequence.to_iarray par
+       |> Parallel.Arrays.Iarray.of_iarray
+       |> Parallel.Arrays.Iarray.filter par ~f:(fun par elt ->
+         Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc)
+       |> Parallel.Arrays.Iarray.to_iarray
        |> Value.List))
   ; (mk2 "findFile"
      @@ fun par ~env ~loc #(search_path, path) ->
@@ -346,6 +367,19 @@ let builtins =
          [%string
            "file %{Diagnostic.quote path} was not found in the search path (add it using \
             $NIX_PATH)"])
+  ; (mk3 "foldl'"
+     @@ fun par ~env ~loc #(op, nul, list) ->
+     let #((), list) =
+       Parallel.fork_join2
+         par
+         (fun par -> Value.check_function_exn par ~loc op)
+         (fun par -> Value.to_list_exn par ~loc list)
+     in
+     (* Each step's result is forced before the next step, and so is [nul] if the list is
+        empty *)
+     Iarray.fold list ~init:nul ~f:(fun acc elt ->
+       Eval.apply par ~env ~loc op [: acc; elt :] |> Value.recursive_force par)
+     |> Value.recursive_force par)
   ; (mk2 "genList"
      @@ fun par ~env ~loc #(f, length) ->
      let #(length, f) =
@@ -364,6 +398,30 @@ let builtins =
      @@ fun par ~env:_ ~loc name ->
      (* An unset variable is the same as an empty one *)
      Value.String (Sys.getenv (string_exn par ~loc name) |> Option.value ~default:""))
+  ; (mk2 "groupBy"
+     @@ fun par ~env ~loc #(f, list) ->
+     let #((), list) =
+       Parallel.fork_join2
+         par
+         (fun par -> Value.check_function_exn par ~loc f)
+         (fun par -> Value.to_list_exn par ~loc list)
+     in
+     let names =
+       list
+       |> Parallel.Arrays.Iarray.of_iarray
+       |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
+         Eval.apply par ~env ~loc f [: elt :] |> string_exn par ~loc |> Ident.of_string)
+       |> Parallel.Arrays.Iarray.to_iarray
+     in
+     let groups =
+       Iarray.foldi
+         list
+         ~init:(Map.empty (module Ident))
+         ~f:(fun i groups elt -> Map.add_multi groups ~key:(Iarray.get names i) ~data:elt)
+     in
+     (* [add_multi] puts each element at the front of its group *)
+     Value.Attrs
+       { attrs = Map.map groups ~f:(fun elts -> Value.List (Iarray.of_list_rev elts)) })
   ; (mk1 "head"
      @@ fun par ~env:_ ~loc list ->
      let list = Value.to_list_exn par ~loc list in
@@ -399,6 +457,42 @@ let builtins =
   ; (mk1 "length"
      @@ fun par ~env:_ ~loc list ->
      Value.Integer (I64.of_int (Iarray.length (Value.to_list_exn par ~loc list))))
+  ; (mk1 "listToAttrs"
+     @@ fun par ~env:_ ~loc list ->
+     let attr_exn attrs name =
+       match Map.find_or_null attrs (Ident.of_string name) with
+       | This value -> value
+       | Null ->
+         Diagnostic.raise
+           ~loc
+           ~notes:[ "in a {name=...; value=...;} pair" ]
+           [%string "attribute %{Diagnostic.quote name} missing"]
+     in
+     let list = Value.to_list_exn par ~loc list in
+     (* Every element, and its name, is needed *)
+     let names =
+       list
+       |> Parallel.Arrays.Iarray.of_iarray
+       |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
+         let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc elt in
+         Ident.of_string (string_exn par ~loc (attr_exn attrs "name")))
+       |> Parallel.Arrays.Iarray.to_iarray
+     in
+     (* The first element with a name wins, and later ones don't need a value *)
+     Value.Attrs
+       { attrs =
+           Iarray.foldi
+             list
+             ~init:(Map.empty (module Ident))
+             ~f:(fun i result elt ->
+               let name = Iarray.get names i in
+               if Map.mem result name
+               then result
+               else (
+                 (* Already forced, above *)
+                 let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc elt in
+                 Map.set result ~key:name ~data:(attr_exn attrs "value")))
+       })
   ; (mk2 "mapAttrs"
      @@ fun par ~env ~loc #(f, attrs) ->
      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
@@ -515,6 +609,34 @@ let builtins =
      @@ fun par ~env:_ ~loc:_ #(first, second) ->
      ignore (Value.recursive_force par first : Value.t);
      second)
+  ; (mk2 "sort"
+     @@ fun par ~env ~loc #(less_than, list) ->
+     let list = Value.to_list_exn par ~loc list in
+     if Iarray.is_empty list
+     then List list
+     else (
+       (* Every element is forced, even if there's nothing to compare it with *)
+       let #((), list) =
+         Parallel.fork_join2
+           par
+           (fun par -> Value.check_function_exn par ~loc less_than)
+           (fun par ->
+             list
+             |> Parallel.Arrays.Iarray.of_iarray
+             |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
+               { global = Value.recursive_force par elt }))
+       in
+       (* [stable_sort] only checks whether [compare a b > 0], so that's all [compare]
+          works out, with one call to [less_than] *)
+       list
+       |> Parallel.Arrays.Iarray.stable_sort par ~compare:(fun par a b ->
+         if Eval.apply par ~env ~loc less_than [: b.global; a.global :]
+            |> Value.to_bool_exn par ~loc
+         then 1
+         else 0)
+       |> Parallel.Arrays.Iarray.to_iarray
+       |> Iarray.map ~f:(fun { global } -> global)
+       |> Value.List))
   ; (mk2 "split"
      @@ fun par ~env:_ ~loc #(regex, s) ->
      let pattern = string_exn par ~loc regex in
@@ -575,6 +697,12 @@ let builtins =
        let rest = String.length s - start in
        let len = if len < 0 then rest else Int.min len rest in
        String (String.sub s ~pos:start ~len)))
+  ; (mk1 "tail"
+     @@ fun par ~env:_ ~loc list ->
+     let list = Value.to_list_exn par ~loc list in
+     if Iarray.is_empty list
+     then Diagnostic.raise ~loc "'builtins.tail' called on an empty list"
+     else List (Iarray.sub list ~pos:1 ~len:(Iarray.length list - 1)))
   ; (mk1 "tryEval"
      @@ fun par ~env:_ ~loc:_ v ->
      (* TODO: This doesn't always return when the evaluation would. When a catchable error

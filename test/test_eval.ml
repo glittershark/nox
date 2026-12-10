@@ -1698,7 +1698,8 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-arithmetic.nix)
-        (err "lib.nix:LINE:COL: error: undefined variable 'foldl''"))
+        (err
+         "lib.nix:LINE:COL: error: undefined variable 'add'\n = while calling the 'foldl'' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1807,7 +1808,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-concatmap.nix)
         (err
-         "eval-okay-concatmap.nix:LINE:COL: error: attribute 'concatMap' missing"))
+         "eval-okay-concatmap.nix:LINE:COL: error: TODO: the '++' operator isn't implemented\n = while calling the 'concatMap' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1815,7 +1816,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-context-introspection.nix)
         (err
-         "eval-okay-context-introspection.nix:LINE:COL: error: attribute 'concatMap' missing"))
+         "eval-okay-context-introspection.nix:LINE:COL: error: TODO: the '++' operator isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1831,7 +1832,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-convertHash.nix)
         (err
-         "eval-okay-convertHash.nix:LINE:COL: error: attribute 'tail' missing"))
+         "eval-okay-convertHash.nix:LINE:COL: error: TODO: the '++' operator isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1883,13 +1884,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-elem.nix)
-        (err "eval-okay-elem.nix:LINE:COL: error: attribute 'elem' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-eq-derivations.nix)
         (err
          "eval-okay-eq-derivations.nix:LINE:COL: error: undefined variable 'derivation'"))
@@ -1930,23 +1924,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-foldlStrict-lazy-elements.nix)
         (err
-         "eval-okay-foldlStrict-lazy-elements.nix:LINE:COL: error: attribute 'foldl'' missing\n = while calling the 'head' builtin"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-foldlStrict-lazy-initial-accumulator.nix)
-        (err
-         "eval-okay-foldlStrict-lazy-initial-accumulator.nix:LINE:COL: error: attribute 'foldl'' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-foldlStrict.nix)
-        (err
-         "eval-okay-foldlStrict.nix:LINE:COL: error: attribute 'foldl'' missing"))
+         "eval-okay-foldlStrict-lazy-elements.nix:LINE:COL: error: TODO: the '++' operator isn't implemented\n = while calling the 'foldl'' builtin\n = while calling the 'head' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2017,7 +1995,8 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-groupBy.nix)
-        (err "eval-okay-groupBy.nix:LINE:COL: error: attribute 'groupBy' missing"))
+        (err
+         "eval-okay-groupBy.nix:LINE:COL: error: attribute 'hashString' missing\n = while calling the 'substring' builtin\n = while calling the 'groupBy' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2089,23 +2068,9 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-list.nix)
-        (err "lib.nix:LINE:COL: error: undefined variable 'tail'"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-listtoattrs.nix)
         (err
-         "eval-okay-listtoattrs.nix:LINE:COL: error: attribute 'listToAttrs' missing\n = while calling the 'map' builtin"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-map.nix)
-        (err "lib.nix:LINE:COL: error: undefined variable 'tail'"))
+         "eval-okay-listtoattrs.nix:LINE:COL: error: TODO: the '++' operator isn't implemented\n = while calling the 'listToAttrs' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2223,7 +2188,8 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-sort.nix)
-        (err "eval-okay-sort.nix:LINE:COL: error: undefined variable 'sort'"))
+        (err
+         "eval-okay-sort.nix:LINE:COL: error: undefined variable 'lessThan'\n = while calling the 'sort' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
