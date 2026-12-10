@@ -1010,6 +1010,34 @@ let%expect_test "builtins.mapAttrs" =
     |}]
 ;;
 
+let%expect_test "builtins.length" =
+  test_parse_and_eval "builtins.length [ ]";
+  [%expect {| 0 |}];
+  test_parse_and_eval "builtins.length [ 1 2 3 ]";
+  [%expect {| 3 |}];
+  (* The elements aren't forced *)
+  test_parse_and_eval {|builtins.length [ (throw "a") (abort "b") ]|};
+  [%expect {| 2 |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.length "abc"|});
+  [%expect {|
+    error: expected a list but found a string
+        ┌─ «string»:1:1
+      1 │  builtins.length "abc"
+        │  ^^^^^^^^^^^^^^^^^^^^^
+        = value: "abc"
+        = while calling the 'length' builtin
+    (Nox.Diagnostic.Error "1:1: expected a list but found a string")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "length [ 1 ]");
+  [%expect {|
+    error: undefined variable 'length'
+        ┌─ «string»:1:1
+      1 │  length [ 1 ]
+        │  ^^^^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'length'")
+    |}]
+;;
+
 let%expect_test "builtins.seq" =
   test_parse_and_eval "builtins.seq 1 2";
   [%expect {| 2 |}];

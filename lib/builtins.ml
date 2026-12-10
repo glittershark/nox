@@ -350,6 +350,9 @@ let builtins =
   ; type_check "isString" (function
       | String _ -> true
       | _ -> false)
+  ; (mk1 "length"
+     @@ fun par ~env:_ ~loc list ->
+     Value.Integer (I64.of_int (Iarray.length (Value.to_list_exn par ~loc list))))
   ; (mk2 "mapAttrs"
      @@ fun par ~env ~loc #(f, attrs) ->
      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
