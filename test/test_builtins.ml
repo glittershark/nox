@@ -1340,6 +1340,114 @@ let%expect_test "builtins.catAttrs" =
     |}]
 ;;
 
+let%expect_test "builtins.genericClosure" =
+  test_parse_and_eval
+    {|builtins.genericClosure { startSet = [ { key = 1; } ]; operator = x: if x.key < 5 then [ { key = x.key + 1; } ] else [ ]; }|};
+  [%expect {| [ { key = 1; } { key = 2; } { key = 3; } { key = 4; } { key = 5; } ] |}];
+  (* An empty start set is returned without looking at [operator] *)
+  test_parse_and_eval
+    {|builtins.genericClosure { startSet = [ ]; operator = throw "unused"; }|};
+  [%expect {| [ ] |}];
+  (* The first element with a key is kept *)
+  test_parse_and_eval
+    {|builtins.genericClosure { startSet = [ { key = 1; } { key = 1; v = "dup"; } ]; operator = x: [ ]; }|};
+  [%expect {| [ { key = 1; } ] |}];
+  (* Elements are in the order they were found: the start set, then what [operator]
+     returns for each new element, in order *)
+  test_parse_and_eval
+    {|map (x: x.key) (builtins.genericClosure { startSet = [ { key = "a"; } { key = "b"; } ]; operator = x: if x.key == "a" then [ { key = "c"; } { key = "b"; } ] else if x.key == "b" then [ { key = "d"; } ] else [ ]; })|};
+  [%expect {| [ "a" "b" "c" "d" ] |}];
+  (* Keys are the same if neither is less than the other *)
+  test_parse_and_eval
+    {|builtins.genericClosure { startSet = [ { key = 1; } { key = 1.0; } ]; operator = x: [ ]; }|};
+  [%expect {| [ { key = 1; } ] |}];
+  test_parse_and_eval
+    {|map (x: x.key) (builtins.genericClosure { startSet = map (k: { key = k; }) [ [ 2 ] [ 1 2 ] [ 1 ] [ 2 ] ]; operator = x: [ ]; })|};
+  [%expect {| [ [ 2 ] [ 1 2 ] [ 1 ] ] |}];
+  (* Only keys are forced, and only as much as comparing them needs *)
+  test_parse_and_eval
+    {|builtins.length (builtins.genericClosure { startSet = [ { key = 1; v = throw "x"; } ]; operator = x: [ ]; })|};
+  [%expect {| 1 |}];
+  test_parse_and_eval
+    {|builtins.length (builtins.genericClosure { startSet = [ { key = [ 1 (throw "a") ]; } { key = [ 2 (throw "b") ]; } ]; operator = x: [ ]; })|};
+  [%expect {| 2 |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.genericClosure { startSet = [ { key = 1; } { key = "a"; } ]; operator = x: [ ]; }|});
+  [%expect
+    {|
+    error: cannot compare a string with an integer
+        ┌─ «string»:1:1
+      1 │  builtins.genericClosure { startSet = [ { key = 1; } { key = "a"; } ]; operator = x: [ ]; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = values: "a" and 1
+        = while calling the 'genericClosure' builtin
+    (Nox.Diagnostic.Error "1:1: cannot compare a string with an integer")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.genericClosure { startSet = [ { k = 1; } ]; operator = x: [ ]; }|});
+  [%expect
+    {|
+    error: attribute 'key' missing
+        ┌─ «string»:1:1
+      1 │  builtins.genericClosure { startSet = [ { k = 1; } ]; operator = x: [ ]; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = while calling the 'genericClosure' builtin
+    (Nox.Diagnostic.Error "1:1: attribute 'key' missing")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.genericClosure { startSet = [ 1 ]; operator = x: [ ]; }|});
+  [%expect
+    {|
+    error: expected a set but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.genericClosure { startSet = [ 1 ]; operator = x: [ ]; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'genericClosure' builtin
+    (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.genericClosure { startSet = [ { key = 1; } ]; operator = 1; }|});
+  [%expect
+    {|
+    error: expected a function but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.genericClosure { startSet = [ { key = 1; } ]; operator = 1; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'genericClosure' builtin
+    (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.genericClosure { startSet = [ { key = 1; } ]; operator = x: 1; }|});
+  [%expect
+    {|
+    error: expected a list but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.genericClosure { startSet = [ { key = 1; } ]; operator = x: 1; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'genericClosure' builtin
+    (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.genericClosure { operator = x: [ ]; }|});
+  [%expect
+    {|
+    error: attribute 'startSet' missing
+        ┌─ «string»:1:1
+      1 │  builtins.genericClosure { operator = x: [ ]; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = while calling the 'genericClosure' builtin
+    (Nox.Diagnostic.Error "1:1: attribute 'startSet' missing")
+    |}]
+;;
+
 let%expect_test "builtins.match" =
   test_parse_and_eval {|builtins.match "a(b)c" "abc"|};
   [%expect {| [ "b" ] |}];

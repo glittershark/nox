@@ -432,6 +432,78 @@ let builtins =
        Value.thunk (fun par ->
          Eval.apply par ~env ~loc f [: Value.Integer (I64.of_int i) :]))
      |> Value.List)
+  ; (mk1 "genericClosure"
+     @@ fun par ~env ~loc args ->
+     let args = Value.to_attrs_exn par ~loc args in
+     let find_exn name = Value.Attrs.find_exn args ~loc (Ident.of_string name) in
+     let start_set = Value.to_list_exn par ~loc (find_exn "startSet") in
+     if Iarray.is_empty start_set
+     then List start_set
+     else (
+       let operator = find_exn "operator" in
+       Value.check_function_exn par ~loc operator;
+       let key = Ident.of_string "key" in
+       let key_of (par : Parallel.t @ local) elt =
+         Value.Attrs.find_exn (Value.to_attrs_exn par ~loc elt) ~loc key
+         |> Value.recursive_force par
+       in
+       let force_keys (par : Parallel.t @ local) elts =
+         Iarray.iter elts ~f:(fun elt -> ignore (key_of par elt : Value.t)) [@nontail]
+       in
+       (* Elements are processed in the order they're found: the start set, then what
+          [operator] returns for each new element of the start set, in order, and so on.
+          So each step applies [operator] to the new elements found by the last, and
+          forces the keys of what it returns, in parallel. Only finding which keys are new
+          is sequential. *)
+       let found = Vec.create () in
+       (* Keys are the same if neither is less than the other. They've been forced, but
+          any list elements are forced as they're compared. [Avltree] passes the new key
+          second, and comparing it first means an error for incomparable keys gives the
+          new key first. *)
+       let seen = ref (Avltree.get_empty ()) in
+       let add_new (par : Parallel.t @ local) elts =
+         let compare a b = -Value.compare par ~loc b a in
+         Iarray.iter elts ~f:(fun elt ->
+           let added = ref false in
+           seen
+           := Avltree.add
+                !seen
+                ~replace:false
+                ~compare
+                ~added
+                ~key:(key_of par elt)
+                ~data:();
+           if !added then Vec.push_back found elt)
+         [@nontail]
+       in
+       let rec loop (par : Parallel.t @ local) ~level_start =
+         let level_end = Vec.length found in
+         if level_end > level_start
+         then (
+           (* What [operator] returns for each element is kept as it is, rather than
+              copied into one array *)
+           let results =
+             Iarray.init (level_end - level_start) ~f:(fun i ->
+               Vec.get found (level_start + i))
+             |> Parallel.Arrays.Iarray.of_iarray
+             |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
+               let elts =
+                 Eval.apply par ~env ~loc operator [: elt :] |> Value.to_list_exn par ~loc
+               in
+               force_keys par elts;
+               elts)
+             |> Parallel.Arrays.Iarray.to_iarray
+           in
+           Iarray.iter results ~f:(fun elts -> add_new par elts);
+           loop par ~level_start:level_end)
+       in
+       Parallel.Arrays.Iarray.iter
+         par
+         (Parallel.Arrays.Iarray.of_iarray start_set)
+         ~f:(fun par elt -> ignore (key_of par elt : Value.t));
+       add_new par start_set;
+       loop par ~level_start:0;
+       List (Vec.to_iarray found)))
   ; (mk1 "getEnv"
      @@ fun par ~env:_ ~loc name ->
      (* An unset variable is the same as an empty one *)

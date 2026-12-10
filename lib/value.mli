@@ -60,7 +60,13 @@ val mul : Parallel.t @ local -> loc:Location.t -> t -> t -> t
 (** Unary minus. [-x] is [0 - x]. *)
 val negate : Parallel.t @ local -> loc:Location.t -> t -> t
 
-(** Nix's [<]: compares numbers, strings, and paths, and lists lexicographically *)
+(** Compares numbers, strings, and paths, and lists lexicographically, returning a
+    negative number, zero, or a positive number. Values that are neither less than nor
+    greater than each other, such as NaN and any number, compare as equal. Raises for
+    values that can't be compared. *)
+val compare : Parallel.t @ local -> loc:Location.t -> t -> t -> int
+
+(** Nix's [<]: [compare v1 v2 < 0] *)
 val less_than : Parallel.t @ local -> loc:Location.t -> t -> t -> bool
 
 (** Force one layer of thunks *)

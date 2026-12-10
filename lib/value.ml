@@ -279,31 +279,31 @@ let negate par ~loc v : t =
 
 (* Nix's [CompareValues]: numbers, strings and paths compare in the obvious way, and lists
    compare lexicographically. *)
-let rec less_than (par : Parallel.t @ local) ~loc v1 v2 =
+let rec compare (par : Parallel.t @ local) ~loc v1 v2 =
+  (* Values that are neither less than nor greater than each other, such as NaN and
+     anything, compare as equal *)
+  let[@inline] compare_i64 a b = I64.(if a < b then -1 else if b < a then 1 else 0) in
+  let[@inline] compare_float a b = Float.(if a < b then -1 else if b < a then 1 else 0) in
   match #(recursive_force par v1, recursive_force par v2) with
-  | #(Integer i1, Integer i2) -> I64.( < ) i1 i2
-  | #(Float f1, Float f2) -> Float.( < ) f1 f2
-  | #(Integer i1, Float f2) -> Float.( < ) (float_of_i64 i1) f2
-  | #(Float f1, Integer i2) -> Float.( < ) f1 (float_of_i64 i2)
-  | #(String s1, String s2) -> String.( < ) s1 s2
+  | #(Integer i1, Integer i2) -> compare_i64 i1 i2
+  | #(Float f1, Float f2) -> compare_float f1 f2
+  | #(Integer i1, Float f2) -> compare_float (float_of_i64 i1) f2
+  | #(Float f1, Integer i2) -> compare_float f1 (float_of_i64 i2)
+  | #(String s1, String s2) -> String.compare s1 s2
   | #(Path p1, Path p2) ->
-    String.( < ) (File_path.Absolute.to_string p1) (File_path.Absolute.to_string p2)
+    String.compare (File_path.Absolute.to_string p1) (File_path.Absolute.to_string p2)
   | #(List l1, List l2) ->
     let len1 = Iarray.length l1 in
     let len2 = Iarray.length l2 in
     let rec loop i =
       if i >= len2
-      then false
+      then if i >= len1 then 0 else 1
       else if i >= len1
-      then true
+      then -1
       else (
-        let e1 = Iarray.unsafe_get l1 i in
-        let e2 = Iarray.unsafe_get l2 i in
-        if less_than par ~loc e1 e2
-        then true
-        else if less_than par ~loc e2 e1
-        then false
-        else loop (i + 1))
+        match compare par ~loc (Iarray.unsafe_get l1 i) (Iarray.unsafe_get l2 i) with
+        | 0 -> loop (i + 1)
+        | c -> c)
     in
     loop 0 [@nontail]
   | #(v1, v2) ->
@@ -320,6 +320,7 @@ let rec less_than (par : Parallel.t @ local) ~loc v1 v2 =
        else [%string "cannot compare %{v1_type} with %{v2_type}"])
 ;;
 
+let less_than par ~loc v1 v2 = compare par ~loc v1 v2 < 0
 let thunk f : t = Thunk (Parallel.Lazy.from_fun (fun par : t -> f par))
 
 module Round_trippable = struct
