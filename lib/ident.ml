@@ -79,13 +79,56 @@ let to_string =
 
 include%template Comparable.Make_plain [@modality portable] (T)
 
-module By_id = struct
-  type nonrec t = t
+(* A little-endian Patricia tree on ids (Okasaki and Gill, "Fast Mergeable Integer Maps").
+   Branching on the lowest bit where keys differ keeps it balanced, as ids are allocated
+   sequentially. *)
+module Id_map = struct
+  open Int.Replace_polymorphic_compare
 
-  include%template Comparator.Make [@modality portable] (struct
-      type nonrec t = t
+  type 'a t =
+    | Empty
+    | Leaf of int * 'a
+    (* [Branch (prefix, bit, zero, one)]: every key in [zero] and [one] has the bits below
+       [bit] equal to [prefix], and [bit] clear in [zero] and set in [one] *)
+    | Branch of int * int * 'a t * 'a t
 
-      let compare a b = Int.compare a.id b.id
-      let sexp_of_t = sexp_of_t
-    end)
+  let empty = Empty
+  let is_clear key ~bit = key land bit = 0
+  let prefix key ~bit = key land (bit - 1)
+
+  let join key0 t0 key1 t1 =
+    let bit =
+      let diff = key0 lxor key1 in
+      diff land -diff
+    in
+    if is_clear key0 ~bit
+    then Branch (prefix key0 ~bit, bit, t0, t1)
+    else Branch (prefix key0 ~bit, bit, t1, t0)
+  ;;
+
+  let rec set_id t ~key ~data =
+    match t with
+    | Empty -> Leaf (key, data)
+    | Leaf (key', _) ->
+      if key = key' then Leaf (key, data) else join key (Leaf (key, data)) key' t
+    | Branch (prefix', bit, zero, one) ->
+      if prefix key ~bit <> prefix'
+      then join key (Leaf (key, data)) prefix' t
+      else if is_clear key ~bit
+      then Branch (prefix', bit, set_id zero ~key ~data, one)
+      else Branch (prefix', bit, zero, set_id one ~key ~data)
+  ;;
+
+  let set t ~key ~data = set_id t ~key:key.id ~data
+
+  (* Only the leaf's key needs checking: if the key isn't in [t], whichever leaf the key's
+     bits lead to has a different key *)
+  let rec find_id t key =
+    match t with
+    | Empty -> Null
+    | Leaf (key', data) -> if key = key' then This data else Null
+    | Branch (_, bit, zero, one) -> find_id (if is_clear key ~bit then zero else one) key
+  ;;
+
+  let find t key = find_id t key.id
 end

@@ -17,6 +17,12 @@ val to_string : t -> string
 (** Ordered by name *)
 include%template Comparable.S_plain [@modality portable] with type t := t
 
-(** Ordered by an arbitrary but fixed order that's cheaper to compare than [compare]. For
-    maps whose order is never observed, like environments. *)
-module By_id : Comparator.S [@modality portable] with type t = t
+(** Maps from identifiers that are cheaper than [Map]s, but can't be iterated over *)
+module Id_map : sig
+  type ident := t
+  type 'a t : immutable_data with 'a
+
+  val empty : 'a t
+  val set : 'a t -> key:ident -> data:'a -> 'a t
+  val find : 'a t -> ident -> 'a or_null
+end
