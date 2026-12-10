@@ -260,6 +260,18 @@ let builtins =
          (elt |> Value.to_list_exn par ~loc |> Parallel.Sequence.of_iarray) [@nontail])
      |> Parallel.Sequence.to_iarray par
      |> Value.List)
+  ; (mk2 "catAttrs"
+     @@ strict2
+     @@ fun par ~env:_ ~loc #(name, list) ->
+     let name = Ident.of_string (string_exn par ~loc name) in
+     (* Every element is forced, as they must all be attrsets *)
+     Value.to_list_exn par ~loc list
+     |> Parallel.Arrays.Iarray.of_iarray
+     |> Parallel.Arrays.Iarray.filter_map par ~f:(fun par elt ->
+       let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc elt in
+       Map.find_or_null attrs name)
+     |> Parallel.Arrays.Iarray.to_iarray
+     |> Value.List)
   ; (mk2 "concatMap"
      @@ fun par ~env ~loc #(f, list) ->
      let #((), list) =

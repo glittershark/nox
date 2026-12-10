@@ -424,7 +424,8 @@ let%expect_test "++" =
   test_parse_and_eval {|builtins.length ([ (throw "a") ] ++ [ 1 ])|};
   [%expect {| 2 |}];
   require_does_raise (fun () -> test_parse_and_eval "[ 1 ] ++ 2");
-  [%expect {|
+  [%expect
+    {|
     error: expected a list but found an integer
         ┌─ «string»:1:10
       1 │  [ 1 ] ++ 2
@@ -433,7 +434,8 @@ let%expect_test "++" =
     (Nox.Diagnostic.Error "1:10: expected a list but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|"a" ++ [ ]|});
-  [%expect {|
+  [%expect
+    {|
     error: expected a list but found a string
         ┌─ «string»:1:1
       1 │  "a" ++ [ ]
@@ -1862,14 +1864,6 @@ module%test Lang_tests = struct
         (path     eval-okay-builtins.nix)
         (expected foo)
         (actual   "\"\""))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-catattrs.nix)
-        (err
-         "eval-okay-catattrs.nix:LINE:COL: error: attribute 'catAttrs' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

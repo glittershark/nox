@@ -1236,6 +1236,54 @@ let%expect_test "builtins.split" =
     |}]
 ;;
 
+let%expect_test "builtins.catAttrs" =
+  test_parse_and_eval {|builtins.catAttrs "a" [ { a = 1; } { b = 2; } { a = 3; } ]|};
+  [%expect {| [ 1 3 ] |}];
+  test_parse_and_eval {|builtins.catAttrs "a" [ ]|};
+  [%expect {| [ ] |}];
+  test_parse_and_eval {|builtins.catAttrs "${"a"}" [ { a = 1; } ]|};
+  [%expect {| [ 1 ] |}];
+  (* Values aren't forced *)
+  test_parse_and_eval {|builtins.length (builtins.catAttrs "a" [ { a = throw "x"; } ])|};
+  [%expect {| 1 |}];
+  (* The values are the same objects as in the attrsets *)
+  test_parse_and_eval
+    {|let s = { a = x: x; }; in builtins.catAttrs "a" [ s ] == builtins.attrValues s|};
+  [%expect {| true |}];
+  (* Every element has to be an attrset *)
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.catAttrs "a" [ { a = 1; } 2 ]|});
+  [%expect {|
+    error: expected a set but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.catAttrs "a" [ { a = 1; } 2 ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 2
+        = while calling the 'catAttrs' builtin
+    (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.catAttrs 1 [ ]|});
+  [%expect {|
+    error: expected a string but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.catAttrs 1 [ ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'catAttrs' builtin
+    (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.catAttrs "a" { }|});
+  [%expect {|
+    error: expected a list but found a set
+        ┌─ «string»:1:1
+      1 │  builtins.catAttrs "a" { }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: { }
+        = while calling the 'catAttrs' builtin
+    (Nox.Diagnostic.Error "1:1: expected a list but found a set")
+    |}]
+;;
+
 let%expect_test "builtins.match" =
   test_parse_and_eval {|builtins.match "a(b)c" "abc"|};
   [%expect {| [ "b" ] |}];
