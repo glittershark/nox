@@ -114,7 +114,14 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
                lhs.attrs
                rhs.attrs
          }
-     | Concat -> Diagnostic.raise ~loc "TODO: the '++' operator isn't implemented")
+     | Concat ->
+       let #(lhs, rhs) =
+         Parallel.fork_join2
+           par
+           (fun par -> Value.to_list_exn par ~loc:lhs.loc lhs_v)
+           (fun par -> Value.to_list_exn par ~loc:rhs.loc rhs_v)
+       in
+       List (Iarray.append lhs rhs))
   | Has_attr { scrutinee; attr_path } ->
     let #(scrutinee, attr_path) =
       Parallel.fork_join2

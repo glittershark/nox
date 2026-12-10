@@ -411,6 +411,38 @@ let%expect_test ">=" =
     |}]
 ;;
 
+let%expect_test "++" =
+  test_parse_and_eval "[ 1 2 ] ++ [ 3 ]";
+  [%expect {| [ 1 2 3 ] |}];
+  test_parse_and_eval "[ ] ++ [ ]";
+  [%expect {| [ ] |}];
+  test_parse_and_eval "[ 1 ] ++ [ 2 ] ++ [ 3 ]";
+  [%expect {| [ 1 2 3 ] |}];
+  test_parse_and_eval "let l = [ 1 ]; in l ++ l";
+  [%expect {| [ 1 1 ] |}];
+  (* Elements aren't forced *)
+  test_parse_and_eval {|builtins.length ([ (throw "a") ] ++ [ 1 ])|};
+  [%expect {| 2 |}];
+  require_does_raise (fun () -> test_parse_and_eval "[ 1 ] ++ 2");
+  [%expect {|
+    error: expected a list but found an integer
+        ┌─ «string»:1:10
+      1 │  [ 1 ] ++ 2
+        │           ^
+        = value: 2
+    (Nox.Diagnostic.Error "1:10: expected a list but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|"a" ++ [ ]|});
+  [%expect {|
+    error: expected a list but found a string
+        ┌─ «string»:1:1
+      1 │  "a" ++ [ ]
+        │  ^^^
+        = value: "a"
+    (Nox.Diagnostic.Error "1:1: expected a list but found a string")
+    |}]
+;;
+
 let%expect_test "//" =
   test_parse_and_eval "{} // {x = 4;}";
   [%expect {| { x = 4; } |}];
@@ -1850,25 +1882,9 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-concat.nix)
-        (err
-         "eval-okay-concat.nix:LINE:COL: error: TODO: the '++' operator isn't implemented"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-concatmap.nix)
-        (err
-         "eval-okay-concatmap.nix:LINE:COL: error: TODO: the '++' operator isn't implemented\n = while calling the 'concatMap' builtin"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-context-introspection.nix)
         (err
-         "eval-okay-context-introspection.nix:LINE:COL: error: TODO: the '++' operator isn't implemented"))
+         "eval-okay-context-introspection.nix:LINE:COL: error: attribute 'getContext' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1884,7 +1900,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-convertHash.nix)
         (err
-         "eval-okay-convertHash.nix:LINE:COL: error: TODO: the '++' operator isn't implemented"))
+         "eval-okay-convertHash.nix:LINE:COL: error: attribute 'convertHash' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1952,13 +1968,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-flatten.nix)
-        (err "lib.nix:LINE:COL: error: TODO: the '++' operator isn't implemented"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-float.nix)
         (err "eval-okay-float.nix:LINE:COL: error: attribute 'add' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
@@ -1969,14 +1978,6 @@ module%test Lang_tests = struct
         (path eval-okay-floor-ceil.nix)
         (err
          "eval-okay-floor-ceil.nix:LINE:COL: error: attribute 'floor' missing\n = while calling the 'toString' builtin\n = while calling the 'concatStringsSep' builtin"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-foldlStrict-lazy-elements.nix)
-        (err
-         "eval-okay-foldlStrict-lazy-elements.nix:LINE:COL: error: TODO: the '++' operator isn't implemented\n = while calling the 'foldl'' builtin\n = while calling the 'head' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2115,14 +2116,6 @@ module%test Lang_tests = struct
         (path eval-okay-intersectAttrs.nix)
         (err
          "eval-okay-intersectAttrs.nix:LINE:COL: error: attribute 'intersectAttrs' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-listtoattrs.nix)
-        (err
-         "eval-okay-listtoattrs.nix:LINE:COL: error: TODO: the '++' operator isn't implemented\n = while calling the 'listToAttrs' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
