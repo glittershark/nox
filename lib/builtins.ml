@@ -224,6 +224,13 @@ let builtins =
      Bool
        (Iarray.for_all (Value.to_list_exn par ~loc list) ~f:(fun elt ->
           Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc)))
+  ; (mk2 "any"
+     @@ fun par ~env ~loc #(pred, list) ->
+     Value.check_function_exn par ~loc pred;
+     (* TODO: Parallelism, as for [all] *)
+     Bool
+       (Iarray.exists (Value.to_list_exn par ~loc list) ~f:(fun elt ->
+          Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc)))
   ; (mk1 "concatLists"
      @@ fun par ~env:_ ~loc lists ->
      lists

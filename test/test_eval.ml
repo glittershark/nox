@@ -1626,13 +1626,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-any-all.nix)
-        (err "eval-okay-any-all.nix:LINE:COL: error: undefined variable 'any'"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-arithmetic.nix)
         (err "lib.nix:LINE:COL: error: undefined variable 'foldl''"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.

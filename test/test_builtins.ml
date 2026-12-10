@@ -797,3 +797,66 @@ let%expect_test "builtins.all" =
     (Nox.Diagnostic.Error "1:1: undefined variable 'all'")
     |}]
 ;;
+
+let%expect_test "builtins.any" =
+  test_parse_and_eval "builtins.any (x: x > 1) [ 0 1 ]";
+  test_parse_and_eval "builtins.any (x: x > 1) [ ]";
+  (* Elements after the first true aren't evaluated *)
+  test_parse_and_eval {|builtins.any (x: x > 1) [ 0 2 (throw "later") ]|};
+  test_parse_and_eval {|builtins.any (x: x) [ true (throw "later") ]|};
+  (* Partial application *)
+  test_parse_and_eval "let anyTrue = builtins.any (x: x); in anyTrue [ false true ]";
+  test_parse_and_eval "builtins.any builtins.isList [ 1 [ ] ]";
+  [%expect {|
+    false
+    false
+    true
+    true
+    true
+    true
+    |}];
+  (* The function is checked even if the list is empty *)
+  require_does_raise (fun () -> test_parse_and_eval "builtins.any 1 [ ]");
+  require_does_raise (fun () -> test_parse_and_eval "builtins.any (x: x) 1");
+  require_does_raise (fun () -> test_parse_and_eval "builtins.any (x: 1) [ 1 ]");
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.any (x: x) [ false (throw "x") ]|});
+  require_does_raise (fun () -> test_parse_and_eval "any (x: true) [ ]");
+  [%expect
+    {|
+    error: expected a function but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.any 1 [ ]
+        │  ^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'any' builtin
+    (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
+    error: expected a list but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.any (x: x) 1
+        │  ^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'any' builtin
+    (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
+    error: expected a Boolean but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.any (x: 1) [ 1 ]
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'any' builtin
+    (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer")
+    error: an error was thrown with the following message
+        ┌─ «string»:1:30
+      1 │  builtins.any (x: x) [ false (throw "x") ]
+        │                               ^^^^^^^^^
+        = x
+        = while calling the 'throw' builtin
+        = while calling the 'any' builtin
+    (Nox.Diagnostic.Error "1:30: an error was thrown with the following message")
+    error: undefined variable 'any'
+        ┌─ «string»:1:1
+      1 │  any (x: true) [ ]
+        │  ^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'any'")
+    |}]
+;;
