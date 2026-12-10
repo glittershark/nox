@@ -636,6 +636,31 @@ and coerce_to_string par ~env ~loc ~(kind : Value.Coercion_kind.t) (v : Value.t)
   | Lambda _ | Builtin _ -> cannot_coerce "a function"
   | Thunk _ -> assert false
 
+and coerce_to_path par ~env ~loc (v : Value.t) =
+  match Value.recursive_force par v with
+  | Path p -> p
+  | v ->
+    let s =
+      coerce_to_string par ~env ~loc ~kind:{ strong = false; import_paths = false } v
+    in
+    if not (String.is_prefix s ~prefix:"/")
+    then
+      Diagnostic.raise
+        ~loc
+        [%string "string %{Diagnostic.quote s} doesn't represent an absolute path"];
+    (* [.], [..] and repeated slashes are removed without looking at the filesystem *)
+    let parts =
+      String.split s ~on:'/'
+      |> List.fold ~init:[] ~f:(fun parts part ->
+        match part, parts with
+        | ("" | "."), _ -> parts
+        | "..", [] -> []
+        | "..", _ :: parent -> parent
+        | part, _ -> part :: parts)
+      |> List.rev
+    in
+    File_path.Absolute.of_string ("/" ^ String.concat ~sep:"/" parts)
+
 and thunk ~env expr = Value.thunk (fun par -> eval par ~env expr)
 
 (* Like [thunk], but evaluate [expr] immediately if doing so is cheap and can't raise or

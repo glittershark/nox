@@ -323,6 +323,29 @@ let builtins =
              ; Ident.of_string "wrong", Value.List (extract falses)
              ]
        })
+  ; (mk1 "pathExists"
+     @@ fun par ~env ~loc arg ->
+     let path = Eval.coerce_to_path par ~env ~loc arg in
+     (* A string ending in [/] or [/.] has to be a directory *)
+     let must_be_dir =
+       match Value.recursive_force par arg with
+       | String s -> String.is_suffix s ~suffix:"/" || String.is_suffix s ~suffix:"/."
+       | _ -> false
+     in
+     (* Symlinks are followed only for a directory, so a broken symlink exists *)
+     let path_string = File_path.Absolute.to_string path in
+     match
+       if must_be_dir then Core_unix.stat path_string else Core_unix.lstat path_string
+     with
+     | { st_kind = S_DIR; _ } -> Bool true
+     | _ -> Bool (not must_be_dir)
+     | exception Core_unix.Unix_error ((ENOENT | ENOTDIR), _, _) -> Bool false
+     | exception Core_unix.Unix_error (error, _, _) ->
+       Diagnostic.raise
+         ~loc
+         [%string
+           "getting status of %{Diagnostic.quote path_string}: %{Core_unix.Error.message \
+            error}"])
   ; (mk2 "sub" @@ strict2 @@ fun par ~env:_ ~loc #(a, b) -> Value.minus par ~loc a b)
   ; (mk3 "substring"
      @@ fun par ~env ~loc #(start, len, s) : Value.t ->

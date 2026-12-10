@@ -33,5 +33,16 @@ val coerce_to_string
   -> Value.t
   -> string
 
+(** Coerce a value to an absolute path: a path, or a string (or something that coerces to
+    one without copying anything to the store) that starts with [/]. [.] and [..] in a
+    string are resolved without looking at the filesystem. This is nix's
+    [EvalState::coerceToPath]. *)
+val coerce_to_path
+  :  Parallel.t @ local
+  -> env:Env.t
+  -> loc:Location.t
+  -> Value.t
+  -> File_path.Absolute.t
+
 (** Raise the error for accessing a nonexistent attribute from an attribute set *)
 val raise_attribute_missing : loc:Location.t -> Ident.t -> 'a

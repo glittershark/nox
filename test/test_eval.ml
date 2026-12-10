@@ -2127,7 +2127,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-pathexists.nix)
         (err
-         "eval-okay-pathexists.nix:LINE:COL: error: attribute 'pathExists' missing"))
+         "eval-okay-pathexists.nix:LINE:COL: error: attribute 'toPath' missing\n = while calling the 'pathExists' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
