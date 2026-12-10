@@ -430,6 +430,57 @@ let builtins =
          [%string
            "getting status of %{Diagnostic.quote path_string}: %{Core_unix.Error.message \
             error}"])
+  ; (mk3 "replaceStrings"
+     @@ fun par ~env:_ ~loc #(from, to_, s) ->
+     let #(from, to_, s) =
+       Parallel.fork_join3
+         par
+         (fun par ->
+           Value.to_list_exn par ~loc from
+           |> Parallel.Arrays.Iarray.of_iarray
+           |> Parallel.Arrays.Iarray.map par ~f:(fun par from -> string_exn par ~loc from)
+           |> Parallel.Arrays.Iarray.to_iarray)
+         (fun par -> Value.to_list_exn par ~loc to_)
+         (fun par -> string_exn par ~loc s)
+     in
+     if Iarray.length from <> Iarray.length to_
+     then
+       Diagnostic.raise
+         ~loc
+         "'from' and 'to' arguments passed to builtins.replaceStrings have different \
+          lengths";
+     let length = String.length s in
+     (* The index of the first string in [from] at [pos] *)
+     let rec find_from ~pos i : int or_null =
+       if i = Iarray.length from
+       then Null
+       else if String.is_substring_at s ~pos ~substring:(Iarray.get from i)
+       then This i
+       else find_from ~pos (i + 1)
+     in
+     let buf = Buffer.create length in
+     (* Copies the character at [pos], if there is one, and returns the next position *)
+     let copy_char pos =
+       if pos < length then Buffer.add_char buf (String.get s pos);
+       pos + 1
+     in
+     (* An empty string in [from] matches at every position, including the end *)
+     let rec loop (par : Parallel.t @ local) pos =
+       if pos <= length
+       then (
+         let next =
+           match find_from ~pos 0 with
+           | Null -> copy_char pos
+           | This i ->
+             (* Replacements are only forced if they're used *)
+             Buffer.add_string buf (string_exn par ~loc (Iarray.get to_ i));
+             let from = Iarray.get from i in
+             if String.is_empty from then copy_char pos else pos + String.length from
+         in
+         loop par next)
+     in
+     loop par 0;
+     Value.String (Buffer.contents buf))
   ; (mk2 "seq"
      @@ fun par ~env:_ ~loc:_ #(first, second) ->
      ignore (Value.recursive_force par first : Value.t);

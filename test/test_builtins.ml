@@ -1235,3 +1235,78 @@ let%expect_test "builtins.split" =
     (Nox.Diagnostic.Error "1:1: expected a string but found a path")
     |}]
 ;;
+
+let%expect_test "builtins.replaceStrings" =
+  test_parse_and_eval {|builtins.replaceStrings [ "oo" "a" ] [ "a" "i" ] "foobar"|};
+  [%expect {| "fabir" |}];
+  (* The first string in [from] that matches is used, not the longest *)
+  test_parse_and_eval {|builtins.replaceStrings [ "a" "ab" ] [ "1" "2" ] "abc"|};
+  [%expect {| "1bc" |}];
+  test_parse_and_eval {|builtins.replaceStrings [ "ab" "a" ] [ "1" "2" ] "abc"|};
+  [%expect {| "1c" |}];
+  (* Replacements aren't searched again *)
+  test_parse_and_eval {|builtins.replaceStrings [ "a" "b" ] [ "b" "a" ] "ab"|};
+  [%expect {| "ba" |}];
+  test_parse_and_eval {|builtins.replaceStrings [ "aa" ] [ "b" ] "aaa"|};
+  [%expect {| "ba" |}];
+  (* An empty string matches at every position, including the end *)
+  test_parse_and_eval {|builtins.replaceStrings [ "" ] [ "X" ] "abc"|};
+  [%expect {| "XaXbXcX" |}];
+  test_parse_and_eval {|builtins.replaceStrings [ "" ] [ "X" ] ""|};
+  [%expect {| "X" |}];
+  test_parse_and_eval {|builtins.replaceStrings [ "a" "" ] [ "1" "X" ] "abc"|};
+  [%expect {| "1XbXcX" |}];
+  test_parse_and_eval {|builtins.replaceStrings [ ] [ ] "abc"|};
+  [%expect {| "abc" |}];
+  (* Replacements are only forced if they're used *)
+  test_parse_and_eval {|builtins.replaceStrings [ "x" ] [ (throw "unused") ] "abc"|};
+  [%expect {| "abc" |}];
+  test_parse_and_eval {|builtins.replaceStrings [ "x" "x" ] [ "1" (throw "unused") ] "x"|};
+  [%expect {| "1" |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.replaceStrings [ "a" ] [ (throw "used") ] "abc"|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:36
+      1 │  builtins.replaceStrings [ "a" ] [ (throw "used") ] "abc"
+        │                                     ^^^^^^^^^^^^
+        = used
+        = while calling the 'throw' builtin
+        = while calling the 'replaceStrings' builtin
+    (Nox.Diagnostic.Error "1:36: an error was thrown with the following message")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.replaceStrings [ "a" ] [ ] "abc"|});
+  [%expect
+    {|
+    error: 'from' and 'to' arguments passed to builtins.replaceStrings have different lengths
+        ┌─ «string»:1:1
+      1 │  builtins.replaceStrings [ "a" ] [ ] "abc"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = while calling the 'replaceStrings' builtin
+    (Nox.Diagnostic.Error
+     "1:1: 'from' and 'to' arguments passed to builtins.replaceStrings have different lengths")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.replaceStrings [ "a" ] [ "b" ] ./.|});
+  [%expect
+    {|
+    error: expected a string but found a path
+        ┌─ «string»:1:1
+      1 │  builtins.replaceStrings [ "a" ] [ "b" ] ./.
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: /eval/directory
+        = while calling the 'replaceStrings' builtin
+    (Nox.Diagnostic.Error "1:1: expected a string but found a path")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|replaceStrings [ ] [ ] ""|});
+  [%expect
+    {|
+    error: undefined variable 'replaceStrings'
+        ┌─ «string»:1:1
+      1 │  replaceStrings [ ] [ ] ""
+        │  ^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'replaceStrings'")
+    |}]
+;;

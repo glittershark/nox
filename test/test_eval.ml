@@ -2173,14 +2173,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-replacestrings.nix)
-        (err
-         "eval-okay-replacestrings.nix:LINE:COL: error: undefined variable 'replaceStrings'"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-search-path.nix)
         (err
          "eval-okay-search-path.nix:LINE:COL: error: TODO: the built-in files in <...>, like 'fetchurl.nix', aren't implemented\n = while calling the 'findFile' builtin\n = while calling the 'import' builtin\n = while calling the 'isFunction' builtin"))
