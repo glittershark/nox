@@ -19,7 +19,7 @@ let create ~directory =
 
 let with_toplevel t toplevel = { t with toplevel }
 
-let set t ~ident ~value =
+let[@inline] set t ~ident ~value =
   { t with bindings = Ident.Id_map.set t.bindings ~key:ident ~data:value }
 ;;
 
@@ -33,13 +33,13 @@ let merge t bindings =
   }
 ;;
 
-let find_bound t ~ident =
+let[@inline] find_bound t ~ident =
   match Ident.Id_map.find t.bindings ident with
   | This res -> This res
   | Null -> Ident.Id_table.find t.toplevel ident
 ;;
 
-let find par t ~loc ~ident =
+let[@inline] find par t ~loc ~ident =
   match find_bound t ~ident with
   | This res -> This res
   | Null ->
@@ -52,7 +52,7 @@ let find par t ~loc ~ident =
     [@nontail]
 ;;
 
-let find_exn par t ~loc ~ident =
+let[@inline] find_exn par t ~loc ~ident =
   match find par t ~loc ~ident with
   | Null ->
     Diagnostic.raise

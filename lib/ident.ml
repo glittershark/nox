@@ -120,7 +120,7 @@ module Id_map = struct
       else Branch (prefix', bit, zero, set_id one ~key ~data)
   ;;
 
-  let set t ~key ~data = set_id t ~key:key.id ~data
+  let[@inline] set t ~key ~data = set_id t ~key:key.id ~data
 
   (* Only the leaf's key needs checking: if the key isn't in [t], whichever leaf the key's
      bits lead to has a different key *)
@@ -131,7 +131,7 @@ module Id_map = struct
     | Branch (_, bit, zero, one) -> find_id (if is_clear key ~bit then zero else one) key
   ;;
 
-  let find t key = find_id t key.id
+  let[@inline] find t key = find_id t key.id
 end
 
 module Id_table = struct
@@ -165,7 +165,7 @@ module Id_table = struct
       { min_id = I64.of_int min_id; values }
   ;;
 
-  let find t key =
+  let[@inline] find t key =
     let i = I64.to_int_trunc I64.O.(key.id - t.min_id) in
     if Int.(i < 0 || i >= Iarray.length t.values)
     then Null
