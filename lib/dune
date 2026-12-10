@@ -34,10 +34,7 @@
   core
   parallel
   parallel.scheduler
-  async
-  concurrent
-  concurrent.in_async
-  filesystem.async
+  filesystem.core
   grace
   grace.ansi_renderer
   ox

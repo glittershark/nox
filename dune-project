@@ -26,9 +26,7 @@
    (= 5.4.0))
   (menhir
    (>= 20260209))
-  async
   base_quickcheck
-  concurrent
   core
   core_unix
   filesystem

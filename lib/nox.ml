@@ -1,6 +1,4 @@
 open! Core
-open! Await
-open! Async
 module Ast = Ast
 module Location = Location
 module Ident = Ident
@@ -21,15 +19,6 @@ module Env = struct
 end
 
 let eval par ~env expr = Eval.eval par ~env expr
-
-let with_parallel ~f =
-  Concurrent_in_async.schedule_with_concurrent Terminator.unkillable ~f:(fun conc ->
-    let scheduler =
-      Parallel_scheduler.scheduler ~on_root:(Concurrent.scheduler conc) ()
-    in
-    let conc = Concurrent.create (Concurrent.await conc) ~scheduler in
-    f conc [@nontail])
-;;
 
 module Eval = struct
   module Input = struct
@@ -53,23 +42,22 @@ module Eval = struct
 
     (* Returns the file that the source was read from, if any, and the source *)
     let load = function
-      | Expr expr -> return (Null, expr)
+      | Expr expr -> Null, expr
       | Path path ->
-        let%bind path =
-          if%map Filesystem_async.is_directory_exn path
+        let path =
+          if Filesystem_core.is_directory_exn path
           then File_path.append_part path (File_path.Part.of_string "default.nix")
           else path
         in
-        let%map source = Filesystem_async.read_file path
-        and path = Filesystem_async.realpath_relative_to_cwd path in
-        This path, source
+        let source = Filesystem_core.read_file path in
+        This (Filesystem_core.realpath_relative_to_cwd path), source
     ;;
 
     let directory = function
-      | Expr _ -> Filesystem_async.getcwd ()
+      | Expr _ -> Filesystem_core.getcwd ()
       | Path path ->
-        let%bind path = Filesystem_async.realpath_relative_to_cwd path in
-        if%map Filesystem_async.is_directory_exn (File_path.of_absolute path)
+        let path = Filesystem_core.realpath_relative_to_cwd path in
+        if Filesystem_core.is_directory_exn (File_path.of_absolute path)
         then path
         else File_path.Absolute.dirname_exn path
     ;;
@@ -108,14 +96,14 @@ module Eval = struct
   end
 
   let command =
-    Command.async
+    Command.basic
       ~summary:"Evaluate and print the result of a nix expression"
       (let%map_open.Command () = return ()
        and input = Input.param
        and autocall_args = Autocall_args.param in
        fun () ->
-         let%bind file, input = Input.load input
-         and directory = Input.directory input in
+         let directory = Input.directory input in
+         let file, input = Input.load input in
          let env = Env.create ~directory |> Env.with_builtins in
          (* Errors are returned as [Diagnostic.t]s, which (unlike [exn]) are portable *)
          let to_diagnostic = function
@@ -129,11 +117,11 @@ module Eval = struct
                ~notes:[ Exn.to_string exn ]
                "evaluation failed with an unexpected exception"
          in
-         with_parallel ~f:(fun conc ->
+         let result =
            match Parser.parse_string ?file:(Or_null.to_option file) input with
            | exception exn -> Error (to_diagnostic exn)
            | expr ->
-             Concurrent.spawn_join conc () ~f:(fun _ par _ ->
+             Parallel_scheduler.with_parallel (fun par ->
                match
                  eval par ~env expr
                  |> Eval.maybe_autocall par ~loc:expr.loc ~args:autocall_args
@@ -143,9 +131,10 @@ module Eval = struct
                | res ->
                  Core.print_endline res;
                  Ok ()
-               | exception exn -> Error (to_diagnostic exn)))
-         >>= function
-         | Ok () -> return ()
+               | exception exn -> Error (to_diagnostic exn))
+         in
+         match result with
+         | Ok () -> ()
          | Error diagnostic ->
            (* Locations outside of any file are in the [-expr] input *)
            let string_source =
@@ -159,7 +148,7 @@ module Eval = struct
                 ?string_source
                 ~color:(Stdlib.Out_channel.isatty Stdlib.stderr)
                 diagnostic);
-           exit 1)
+           Stdlib.exit 1)
   ;;
 end
 
