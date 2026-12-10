@@ -1009,3 +1009,66 @@ let%expect_test "builtins.mapAttrs" =
     (Nox.Diagnostic.Error "1:1: undefined variable 'mapAttrs'")
     |}]
 ;;
+
+let%expect_test "builtins.seq" =
+  test_parse_and_eval "builtins.seq 1 2";
+  [%expect {| 2 |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.seq (throw "a") 2|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:15
+      1 │  builtins.seq (throw "a") 2
+        │                ^^^^^^^^^
+        = a
+        = while calling the 'throw' builtin
+        = while calling the 'seq' builtin
+    (Nox.Diagnostic.Error "1:15: an error was thrown with the following message")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.seq (let x = throw "a"; in x) 2|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:23
+      1 │  builtins.seq (let x = throw "a"; in x) 2
+        │                        ^^^^^^^^^
+        = a
+        = while calling the 'throw' builtin
+        = while calling the 'seq' builtin
+    (Nox.Diagnostic.Error "1:23: an error was thrown with the following message")
+    |}];
+  (* The first argument is only evaluated to weak head normal form *)
+  test_parse_and_eval {|builtins.seq [ (throw "a") ] 2|};
+  [%expect {| 2 |}];
+  test_parse_and_eval {|builtins.seq { a = throw "a"; } 2|};
+  [%expect {| 2 |}];
+  (* The second argument is returned as it is *)
+  test_parse_and_eval {|(builtins.seq 1 { a = throw "b"; c = 3; }).c|};
+  [%expect {| 3 |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.seq 1 (throw "b")|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:17
+      1 │  builtins.seq 1 (throw "b")
+        │                  ^^^^^^^^^
+        = b
+        = while calling the 'throw' builtin
+    (Nox.Diagnostic.Error "1:17: an error was thrown with the following message")
+    |}];
+  test_parse_and_eval {|builtins.tryEval (builtins.seq 1 (throw "b"))|};
+  [%expect {| { success = false; value = false; } |}];
+  (* Partial application doesn't evaluate anything *)
+  test_parse_and_eval {|let f = builtins.seq (throw "a"); in 1|};
+  [%expect {| 1 |}];
+  require_does_raise (fun () -> test_parse_and_eval "seq 1 2");
+  [%expect
+    {|
+    error: undefined variable 'seq'
+        ┌─ «string»:1:1
+      1 │  seq 1 2
+        │  ^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'seq'")
+    |}]
+;;

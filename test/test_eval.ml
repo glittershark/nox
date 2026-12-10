@@ -2181,13 +2181,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-seq.nix)
-        (err "eval-okay-seq.nix:LINE:COL: error: attribute 'seq' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-sort.nix)
         (err "eval-okay-sort.nix:LINE:COL: error: undefined variable 'sort'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
@@ -2282,7 +2275,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-tryeval-failed-thunk-reeval.nix)
         (err
-         "eval-okay-tryeval-failed-thunk-reeval.nix:LINE:COL: error: attribute 'seq' missing"))
+         "eval-okay-tryeval-failed-thunk-reeval.nix:LINE:COL: error: attribute 'trace' missing\n = while calling the 'tryEval' builtin\n = while calling the 'seq' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

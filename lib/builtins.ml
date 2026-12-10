@@ -411,6 +411,10 @@ let builtins =
          [%string
            "getting status of %{Diagnostic.quote path_string}: %{Core_unix.Error.message \
             error}"])
+  ; (mk2 "seq"
+     @@ fun par ~env:_ ~loc:_ #(first, second) ->
+     ignore (Value.recursive_force par first : Value.t);
+     second)
   ; (mk2 "sub" @@ strict2 @@ fun par ~env:_ ~loc #(a, b) -> Value.minus par ~loc a b)
   ; (mk3 "substring"
      @@ fun par ~env ~loc #(start, len, s) : Value.t ->
