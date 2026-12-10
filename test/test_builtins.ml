@@ -1236,6 +1236,57 @@ let%expect_test "builtins.split" =
     |}]
 ;;
 
+let%expect_test "baseNameOf" =
+  test_parse_and_eval {|baseNameOf "/a/b/c"|};
+  [%expect {| "c" |}];
+  test_parse_and_eval {|baseNameOf "a"|};
+  [%expect {| "a" |}];
+  test_parse_and_eval {|builtins.baseNameOf "a/b"|};
+  [%expect {| "b" |}];
+  test_parse_and_eval {|baseNameOf ""|};
+  [%expect {| "" |}];
+  (* One trailing slash is removed, but no more *)
+  test_parse_and_eval {|baseNameOf "/a/b/c/"|};
+  [%expect {| "c" |}];
+  test_parse_and_eval {|baseNameOf "/"|};
+  [%expect {| "" |}];
+  test_parse_and_eval {|baseNameOf "//"|};
+  [%expect {| "" |}];
+  test_parse_and_eval {|baseNameOf "a//"|};
+  [%expect {| "" |}];
+  (* Paths aren't imported into the store, so they don't have to exist *)
+  test_parse_and_eval {|baseNameOf ./foo/bar|};
+  [%expect {| "bar" |}];
+  test_parse_and_eval {|baseNameOf /.|};
+  [%expect {| "" |}];
+  (* Attrsets are coerced *)
+  test_parse_and_eval {|baseNameOf { outPath = "/x/y"; }|};
+  [%expect {| "y" |}];
+  test_parse_and_eval {|baseNameOf { __toString = s: "/p/q"; }|};
+  [%expect {| "q" |}];
+  (* Other types aren't *)
+  require_does_raise (fun () -> test_parse_and_eval "baseNameOf 1");
+  [%expect {|
+    error: cannot coerce an integer to a string
+        ┌─ «string»:1:1
+      1 │  baseNameOf 1
+        │  ^^^^^^^^^^^^
+        = value: 1
+        = while calling the 'baseNameOf' builtin
+    (Nox.Diagnostic.Error "1:1: cannot coerce an integer to a string")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|baseNameOf [ "a" ]|});
+  [%expect {|
+    error: cannot coerce a list to a string
+        ┌─ «string»:1:1
+      1 │  baseNameOf [ "a" ]
+        │  ^^^^^^^^^^^^^^^^^^
+        = value: [ «thunk» ]
+        = while calling the 'baseNameOf' builtin
+    (Nox.Diagnostic.Error "1:1: cannot coerce a list to a string")
+    |}]
+;;
+
 let%expect_test "builtins.catAttrs" =
   test_parse_and_eval {|builtins.catAttrs "a" [ { a = 1; } { b = 2; } { a = 3; } ]|};
   [%expect {| [ 1 3 ] |}];
@@ -1253,7 +1304,8 @@ let%expect_test "builtins.catAttrs" =
   (* Every element has to be an attrset *)
   require_does_raise (fun () ->
     test_parse_and_eval {|builtins.catAttrs "a" [ { a = 1; } 2 ]|});
-  [%expect {|
+  [%expect
+    {|
     error: expected a set but found an integer
         ┌─ «string»:1:1
       1 │  builtins.catAttrs "a" [ { a = 1; } 2 ]
@@ -1263,7 +1315,8 @@ let%expect_test "builtins.catAttrs" =
     (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.catAttrs 1 [ ]|});
-  [%expect {|
+  [%expect
+    {|
     error: expected a string but found an integer
         ┌─ «string»:1:1
       1 │  builtins.catAttrs 1 [ ]
@@ -1273,7 +1326,8 @@ let%expect_test "builtins.catAttrs" =
     (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.catAttrs "a" { }|});
-  [%expect {|
+  [%expect
+    {|
     error: expected a list but found a set
         ┌─ «string»:1:1
       1 │  builtins.catAttrs "a" { }

@@ -53,6 +53,19 @@ let string_exn par ~loc (v : Value.t) =
   | v -> Value.type_error ~loc ~expected:"a string" v
 ;;
 
+(* A port of [baseNameOf] from nix's libutil/file-system.cc. Only one trailing slash is
+   removed, so ["a//"] has an empty base name. *)
+let base_name_of s =
+  let len = String.length s in
+  if len = 0
+  then ""
+  else (
+    let last = if len > 1 && Char.equal s.[len - 1] '/' then len - 2 else len - 1 in
+    let rec start i = if i < 0 || Char.equal s.[i] '/' then i + 1 else start (i - 1) in
+    let start = start last in
+    String.sub s ~pos:start ~len:(last - start + 1))
+;;
+
 (* A port of [compareVersions] from nix's libstore/names.cc *)
 module Version = struct
   (* The next component of [s] starting at [pos], and the position after it. Components
@@ -130,7 +143,17 @@ let type_check name (has_type : Value.t -> bool) =
 ;;
 
 let toplevel_builtins =
-  [ (mk1 "abort"
+  [ (mk1 "baseNameOf"
+     @@ fun par ~env ~loc v ->
+     Eval.coerce_to_string
+       par
+       ~env
+       ~loc
+       ~kind:Value.Coercion_kind.without_importing_paths
+       v
+     |> base_name_of
+     |> Value.String)
+  ; (mk1 "abort"
      @@ fun par ~env ~loc msg ->
      let msg =
        msg

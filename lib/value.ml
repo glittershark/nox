@@ -401,6 +401,7 @@ module Coercion_kind = struct
   [@@deriving sexp_of]
 
   let for_string_interpolation = { strong = false; import_paths = true }
+  let without_importing_paths = { strong = false; import_paths = false }
   let for_to_string = { strong = true; import_paths = false }
 end
 

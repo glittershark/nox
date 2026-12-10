@@ -1831,14 +1831,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-baseNameOf.nix)
-        (err
-         "eval-okay-baseNameOf.nix:LINE:COL: error: undefined variable 'baseNameOf'"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-break.nix)
         (err "eval-okay-break.nix:LINE:COL: error: attribute 'break' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
@@ -1886,7 +1878,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-context.nix)
         (err
-         "eval-okay-context.nix:LINE:COL: error: undefined variable 'baseNameOf'\n = while calling the 'substring' builtin"))
+         "eval-okay-context.nix:LINE:COL: error: TODO: importing paths into the store isn't implemented\n = while calling the 'baseNameOf' builtin\n = while calling the 'substring' builtin"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

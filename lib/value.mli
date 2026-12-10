@@ -133,6 +133,10 @@ module Coercion_kind : sig
 
   val for_string_interpolation : t
 
+  (** Like [for_string_interpolation], but paths aren't imported into the store, as for
+      [builtins.baseNameOf] *)
+  val without_importing_paths : t
+
   (** The coercion done by [builtins.toString] *)
   val for_to_string : t
 end
