@@ -507,6 +507,17 @@ let builtins =
               | This s -> String s)))
      |> Iarray.of_list
      |> Value.List)
+  ; (mk1 "stringLength"
+     @@ fun par ~env ~loc s ->
+     Eval.coerce_to_string
+       par
+       ~env
+       ~loc
+       ~kind:Value.Coercion_kind.for_string_interpolation
+       s
+     |> String.length
+     |> I64.of_int
+     |> Value.Integer)
   ; (mk2 "sub" @@ strict2 @@ fun par ~env:_ ~loc #(a, b) -> Value.minus par ~loc a b)
   ; (mk3 "substring"
      @@ fun par ~env ~loc #(start, len, s) : Value.t ->

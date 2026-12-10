@@ -1310,3 +1310,38 @@ let%expect_test "builtins.replaceStrings" =
     (Nox.Diagnostic.Error "1:1: undefined variable 'replaceStrings'")
     |}]
 ;;
+
+let%expect_test "builtins.stringLength" =
+  test_parse_and_eval {|builtins.stringLength ""|};
+  [%expect {| 0 |}];
+  test_parse_and_eval {|builtins.stringLength "abc"|};
+  [%expect {| 3 |}];
+  (* The length is in bytes *)
+  test_parse_and_eval {|builtins.stringLength "é"|};
+  [%expect {| 2 |}];
+  (* The argument is coerced as in string interpolation *)
+  test_parse_and_eval {|builtins.stringLength { __toString = self: "abcd"; }|};
+  [%expect {| 4 |}];
+  test_parse_and_eval {|builtins.stringLength { outPath = "ab"; }|};
+  [%expect {| 2 |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.stringLength 12");
+  [%expect
+    {|
+    error: cannot coerce an integer to a string
+        ┌─ «string»:1:1
+      1 │  builtins.stringLength 12
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 12
+        = while calling the 'stringLength' builtin
+    (Nox.Diagnostic.Error "1:1: cannot coerce an integer to a string")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|stringLength "a"|});
+  [%expect
+    {|
+    error: undefined variable 'stringLength'
+        ┌─ «string»:1:1
+      1 │  stringLength "a"
+        │  ^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'stringLength'")
+    |}]
+;;

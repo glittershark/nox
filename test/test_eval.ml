@@ -2260,14 +2260,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-substring.nix)
-        (err
-         "eval-okay-substring.nix:LINE:COL: error: undefined variable 'stringLength'\n = while calling the 'substring' builtin"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-symlink-resolution.nix)
         (err
          "eval-okay-symlink-resolution.nix:LINE:COL: error: cannot import 'overlay.nix': No such file or directory\n = while calling the 'import' builtin"))
