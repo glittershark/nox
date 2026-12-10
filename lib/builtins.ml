@@ -243,14 +243,12 @@ let builtins =
   ; (mk1 "attrNames"
      @@ fun par ~env:_ ~loc attrs ->
      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
-     (* [Map.keys] is sorted *)
      Map.keys attrs
      |> Iarray.of_list_map ~f:(fun name -> Value.String (name :> string))
      |> Value.List)
   ; (mk1 "attrValues"
      @@ fun par ~env:_ ~loc attrs ->
      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
-     (* In the order of their names, as [Map.data] is *)
      Value.List (Iarray.of_list (Map.data attrs)))
   ; (mk1 "concatLists"
      @@ fun par ~env:_ ~loc lists ->
