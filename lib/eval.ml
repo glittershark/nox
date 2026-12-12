@@ -247,7 +247,7 @@ and apply ?(first_arg = 0) par ~env ~loc func_v args_vs =
   | Lambda lambda -> apply_lambda par ~env ~loc func_v lambda args_vs ~first_arg
   | Builtin builtin -> apply_builtin par ~env ~loc func_v builtin args_vs ~first_arg
   | Attrs { attrs } as v ->
-    (match Map.find_or_null attrs (Ident.of_string "__functor") with
+    (match Map.find_or_null attrs Ident.Predef.functor_ with
      | Null -> not_a_function ~loc v
      | This functor_ ->
        (* [set arg] is [set.__functor set arg] *)
@@ -721,12 +721,12 @@ and coerce_to_string_with_context
         | (_ : Nothing.t) -> .)
      | Path p -> no_context (File_path.Absolute.to_string p)
      | Attrs { attrs } as self ->
-       (match Map.find attrs (Ident.of_string "__toString") with
+       (match Map.find attrs Ident.Predef.to_string with
         | Some to_string ->
           apply par ~env ~loc to_string [: self :]
           |> coerce_to_string_with_context par ~env ~loc ~kind
         | None ->
-          (match Map.find attrs (Ident.of_string "outPath") with
+          (match Map.find attrs Ident.Predef.out_path with
            | Some out_path -> coerce_to_string_with_context par ~env ~loc ~kind out_path
            | None -> cannot_coerce "a set"))
      | Bool true when kind.strong -> no_context "1"

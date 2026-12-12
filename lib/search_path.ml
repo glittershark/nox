@@ -76,7 +76,7 @@ let of_value par ~env ~loc value =
   |> Parallel.Arrays.Iarray.map par ~f:(fun par entry ->
     let entry = Value.to_attrs_exn par ~loc entry in
     let path =
-      Value.Attrs.find_exn entry ~loc (Ident.of_string "path")
+      Value.Attrs.find_exn entry ~loc Ident.Predef.path
       |> Eval.coerce_to_string
            par
            ~env
@@ -84,7 +84,7 @@ let of_value par ~env ~loc value =
            ~kind:{ strong = false; import_paths = false }
     in
     let prefix =
-      match Map.find_or_null entry.attrs (Ident.of_string "prefix") with
+      match Map.find_or_null entry.attrs Ident.Predef.prefix with
       | Null -> ""
       | This prefix -> Value.string_without_context_exn par ~loc prefix
     in
@@ -98,8 +98,8 @@ let to_value entries =
        Value.Attrs
          { attrs =
              Ident.Map.of_alist_exn
-               [ Ident.of_string "path", Value.String path
-               ; Ident.of_string "prefix", Value.String prefix
+               [ Ident.Predef.path, Value.String path
+               ; Ident.Predef.prefix, Value.String prefix
                ]
          }))
 ;;

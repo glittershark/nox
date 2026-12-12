@@ -40,3 +40,21 @@ module Id_table : sig
 
   val find : 'a t -> ident -> 'a or_null
 end
+
+(** Identifiers used by the evaluator, interned once at startup *)
+module Predef : sig
+  val all_outputs : t
+  val functor_ : t
+  val key : t
+  val operator : t
+  val out_path : t
+  val outputs : t
+  val path : t
+  val prefix : t
+  val right : t
+  val start_set : t
+  val success : t
+  val to_string : t
+  val value : t
+  val wrong : t
+end

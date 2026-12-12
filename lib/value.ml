@@ -194,7 +194,7 @@ let type_name : t -> string = function
 
 let is_callable = function
   | Lambda _ | Builtin _ -> true
-  | Attrs { attrs } -> Map.mem attrs (Ident.of_string "__functor")
+  | Attrs { attrs } -> Map.mem attrs Ident.Predef.functor_
   | Null
   | Bool _
   | Integer _

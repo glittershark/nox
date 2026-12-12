@@ -172,3 +172,20 @@ module Id_table = struct
     else Iarray.unsafe_get t.values i
   ;;
 end
+
+module Predef = struct
+  let all_outputs = of_string "allOutputs"
+  let functor_ = of_string "__functor"
+  let key = of_string "key"
+  let operator = of_string "operator"
+  let out_path = of_string "outPath"
+  let outputs = of_string "outputs"
+  let path = of_string "path"
+  let prefix = of_string "prefix"
+  let right = of_string "right"
+  let start_set = of_string "startSet"
+  let success = of_string "success"
+  let to_string = of_string "__toString"
+  let value = of_string "value"
+  let wrong = of_string "wrong"
+end

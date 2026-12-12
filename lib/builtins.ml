@@ -242,11 +242,6 @@ let toplevel_builtins =
   ]
 ;;
 
-(* Attribute names in [getContext]'s result *)
-let path_ident = Ident.of_string "path"
-let all_outputs_ident = Ident.of_string "allOutputs"
-let outputs_ident = Ident.of_string "outputs"
-
 let builtins =
   [ (mk2 "addErrorContext"
      @@ fun par ~env ~loc #(message, v) ->
@@ -324,19 +319,19 @@ let builtins =
          in
          let { Value.Attrs.attrs = info } = Value.to_attrs_exn par ~loc info in
          let opaque =
-           match Map.find_or_null info path_ident with
+           match Map.find_or_null info Ident.Predef.path with
            | This v -> Value.to_bool_exn par ~loc v
            | Null -> false
          in
          let drv_deep =
-           match Map.find_or_null info all_outputs_ident with
+           match Map.find_or_null info Ident.Predef.all_outputs with
            | This v when Value.to_bool_exn par ~loc v ->
              if not (Store_path.is_derivation path) then not_a_derivation "all-outputs";
              true
            | _ -> false
          in
          let outputs =
-           match Map.find_or_null info outputs_ident with
+           match Map.find_or_null info Ident.Predef.outputs with
            | This v ->
              let outputs = Value.to_list_exn par ~loc v in
              if (not (Iarray.is_empty outputs)) && not (Store_path.is_derivation path)
@@ -580,16 +575,15 @@ let builtins =
   ; (mk1 "genericClosure"
      @@ fun par ~env ~loc args ->
      let args = Value.to_attrs_exn par ~loc args in
-     let find_exn name = Value.Attrs.find_exn args ~loc (Ident.of_string name) in
-     let start_set = Value.to_list_exn par ~loc (find_exn "startSet") in
+     let find_exn name = Value.Attrs.find_exn args ~loc name in
+     let start_set = Value.to_list_exn par ~loc (find_exn Ident.Predef.start_set) in
      if Iarray.is_empty start_set
      then List start_set
      else (
-       let operator = find_exn "operator" in
+       let operator = find_exn Ident.Predef.operator in
        Value.check_function_exn par ~loc operator;
-       let key = Ident.of_string "key" in
        let key_of (par : Parallel.t @ local) elt =
-         Value.Attrs.find_exn (Value.to_attrs_exn par ~loc elt) ~loc key
+         Value.Attrs.find_exn (Value.to_attrs_exn par ~loc elt) ~loc Ident.Predef.key
          |> Value.recursive_force par
        in
        let force_keys (par : Parallel.t @ local) elts =
@@ -663,15 +657,15 @@ let builtins =
          in
          let attrs =
            Ident.Map.empty
-           |> set opaque path_ident (Value.Bool true)
-           |> set drv_deep all_outputs_ident (Value.Bool true)
+           |> set opaque Ident.Predef.path (Value.Bool true)
+           |> set drv_deep Ident.Predef.all_outputs (Value.Bool true)
          in
          if Iarray.is_empty outputs
          then attrs
          else
            Map.set
              attrs
-             ~key:outputs_ident
+             ~key:Ident.Predef.outputs
              ~data:
                (Value.List (Iarray.map outputs ~f:(fun output -> Value.String output)))
        in
@@ -839,8 +833,8 @@ let builtins =
      Value.Attrs
        { attrs =
            Ident.Map.of_alist_exn
-             [ Ident.of_string "right", Value.List (extract trues)
-             ; Ident.of_string "wrong", Value.List (extract falses)
+             [ Ident.Predef.right, Value.List (extract trues)
+             ; Ident.Predef.wrong, Value.List (extract falses)
              ]
        })
   ; (mk1 "pathExists"
@@ -1052,9 +1046,7 @@ let builtins =
      Value.Attrs
        { attrs =
            Ident.Map.of_alist_exn
-             [ Ident.of_string "success", Value.Bool success
-             ; Ident.of_string "value", value
-             ]
+             [ Ident.Predef.success, Value.Bool success; Ident.Predef.value, value ]
        })
   ; (mk1 "unsafeDiscardStringContext"
      @@ fun par ~env ~loc s ->
