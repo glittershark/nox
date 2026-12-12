@@ -1623,6 +1623,7 @@ let%expect_test "error messages are one line" =
 
 module%test Lang_tests = struct
   let%expect_test "lang tests" =
+    let () = Dynamic.set_root Nox.Config.print_traces false in
     (* Sorted, since readdir order depends on the filesystem *)
     let files =
       ref (Stdlib.Sys.readdir "lang" |> Array.to_list |> List.sort ~compare:String.compare)
@@ -2084,10 +2085,12 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
+      ("Wrong result"
         (path eval-okay-inherit-from.nix)
-        (err
-         "eval-okay-inherit-from.nix:LINE:COL: error: attribute 'trace' missing"))
+        (expected
+         "[ 1 2 { __overrides = { y = { d = [ ]; }; }; c = [ ]; d = 4; x = { c = [ ]; }; y = \194\171repeated\194\187; } { inner = { c = 3; d = 4; }; } ]")
+        (actual
+         "[ 1 2 { __overrides = { y = { d = [ ]; }; }; c = [ ]; d = 4; x = { c = [ ]; }; } { inner = { c = 3; }; } ]"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2143,7 +2146,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-print.nix)
-        (err "eval-okay-print.nix:LINE:COL: error: undefined variable 'trace'"))
+        (err "eval-okay-print.nix:LINE:COL: error: undefined variable 'deepSeq'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2274,14 +2277,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-toxml2.nix)
         (err "eval-okay-toxml2.nix:LINE:COL: error: attribute 'toXML' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-tryeval-failed-thunk-reeval.nix)
-        (err
-         "eval-okay-tryeval-failed-thunk-reeval.nix:LINE:COL: error: attribute 'trace' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

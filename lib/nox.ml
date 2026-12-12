@@ -18,6 +18,10 @@ module Env = struct
   let with_builtins t = Builtins.add_to_env t
 end
 
+module Config = struct
+  let print_traces = Builtins.print_traces
+end
+
 let eval par ~env expr = Eval.eval par ~env expr
 
 module Eval = struct

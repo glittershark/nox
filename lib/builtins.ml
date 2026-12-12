@@ -2,6 +2,8 @@ open! Core
 open! Ox
 open! Import
 
+let print_traces = Dynamic.make true
+
 let mk1 name impl =
   let name = Ident.of_string name in
   name, Value.Builtin (Builtin.make1 name impl)
@@ -850,6 +852,18 @@ let builtins =
      if Iarray.is_empty list
      then Diagnostic.raise ~loc "'builtins.tail' called on an empty list"
      else List (Iarray.sub list ~pos:1 ~len:(Iarray.length list - 1)))
+  ; (mk2 "trace"
+     @@ fun par ~env:_ ~loc:_ #(message, v) ->
+     let message =
+       match Value.recursive_force par message with
+       | String s -> s
+       | message -> Value.describe message
+     in
+     if Dynamic.get print_traces
+     then (
+       Out_channel.output_string stderr [%string "trace: %{message}\n"];
+       Out_channel.flush stderr);
+     Value.recursive_force par v)
   ; (mk1 "tryEval"
      @@ fun par ~env:_ ~loc:_ v ->
      (* TODO: This doesn't always return when the evaluation would. When a catchable error

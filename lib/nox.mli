@@ -16,5 +16,9 @@ module Env : sig
   val with_builtins : t -> t
 end
 
+module Config : sig
+  val print_traces : bool Dynamic.t
+end
+
 val eval : Parallel.t @ local -> env:Env.t -> Ast.expr -> Value.t
 val command : Command.t @@ nonportable
