@@ -174,16 +174,25 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
       ~init:(source, source_expr.loc)
       ~f:(fun (res, res_loc) (attr : Ast.attr) ->
         let name = eval_attr par ~env attr in
-        let attrs = Value.to_attrs_exn par ~loc:res_loc res in
         let continue value =
           Continue_or_stop.Continue (value, Location.span res_loc attr.loc)
         in
         match default with
-        | Null -> continue (Value.Attrs.find_exn attrs ~loc:attr.loc name)
+        | Null ->
+          continue
+            (Value.Attrs.find_exn
+               (Value.to_attrs_exn par ~loc:res_loc res)
+               ~loc:attr.loc
+               name)
         | This default ->
-          (match Map.find_or_null attrs.attrs name with
-           | This value -> continue value
-           | Null -> Stop (eval par ~env default)))
+          (* The default is used if any step isn't an attrset, as well as if it doesn't
+             have the attribute *)
+          (match Value.recursive_force par res with
+           | Attrs attrs ->
+             (match Map.find_or_null attrs.attrs name with
+              | This value -> continue value
+              | Null -> Stop (eval par ~env default))
+           | _ -> Stop (eval par ~env default)))
       ~finish:fst [@nontail]
   | Path_lit { parts } ->
     let raw = eval_string_parts par ~env parts in

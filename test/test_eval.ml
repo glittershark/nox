@@ -1527,6 +1527,59 @@ let%expect_test "or as an attribute name" =
   [%expect {| { or = 1; } |}]
 ;;
 
+let%expect_test "selection with a default" =
+  test_parse_and_eval "{ a = 1; }.a or 2";
+  [%expect {| 1 |}];
+  test_parse_and_eval "{ a = 1; }.b or 2";
+  [%expect {| 2 |}];
+  test_parse_and_eval "{ a.b = 1; }.a.c or 2";
+  [%expect {| 2 |}];
+  (* The default is used if the value isn't an attrset, at any step *)
+  test_parse_and_eval {|true._type or ""|};
+  [%expect {| "" |}];
+  test_parse_and_eval "{ a = 1; }.a.b or 2";
+  [%expect {| 2 |}];
+  test_parse_and_eval "{ a = true; }.a.b.c or 3";
+  [%expect {| 3 |}];
+  test_parse_and_eval "let x = 1; in x.a.b or (x + 1)";
+  [%expect {| 2 |}];
+  (* The default isn't evaluated unless it's used *)
+  test_parse_and_eval {|{ a = 1; }.a or (throw "unused")|};
+  [%expect {| 1 |}];
+  (* Errors from evaluating the value aren't replaced by the default *)
+  require_does_raise (fun () -> test_parse_and_eval {|(throw "oh no").a or 1|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:2
+      1 │  (throw "oh no").a or 1
+        │   ^^^^^^^^^^^^^
+        = oh no
+    (Nox.Diagnostic.Error "1:2: an error was thrown with the following message")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|{ a = throw "oh no"; }.a.b or 1|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:7
+      1 │  { a = throw "oh no"; }.a.b or 1
+        │        ^^^^^^^^^^^^^
+        = oh no
+    (Nox.Diagnostic.Error "1:7: an error was thrown with the following message")
+    |}];
+  (* Without a default, the value must be an attrset *)
+  require_does_raise (fun () -> test_parse_and_eval "{ a = 1; }.a.b");
+  [%expect
+    {|
+    error: expected a set but found an integer
+        ┌─ «string»:1:1
+      1 │  { a = 1; }.a.b
+        │  ^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
+    |}]
+;;
+
 let%expect_test "error locations" =
   let test expr = require_does_raise (fun () -> test_parse_and_eval expr) in
   (* Selecting from something that isn't a set points at the expression for it *)
@@ -1797,14 +1850,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-attrs2.nix)
         (err "eval-okay-attrs2.nix:LINE:COL: error: attribute 'hasAttr' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-attrs5.nix)
-        (err
-         "eval-okay-attrs5.nix:LINE:COL: error: expected a set but found an integer\n = value: 123"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
