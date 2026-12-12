@@ -28,7 +28,8 @@ end
 
 type t = Types.value =
   | Null
-  | Bool of bool
+  | True
+  | False
   | Integer of i64
   | Float of float
   | String of string
@@ -46,6 +47,9 @@ type t = Types.value =
 
 val thunk : (Parallel.t @ local -> t) @ once portable -> t
 
+(** [True] or [False] *)
+val of_bool : bool -> t
+
 (** Construct a string with context *)
 val create_string_with_context : string -> String_context.t or_null -> t
 
@@ -55,6 +59,9 @@ val context : t -> String_context.t or_null
 (** The string content of a WHNF value, ignoring its context, or [Null] if it isn't a
     string. *)
 val string_or_null : t -> string or_null
+
+(** A WHNF value as a [bool], or [Null] if it isn't a Boolean *)
+val to_bool : t -> bool or_null
 
 (** Whether a value that's been forced is a string, with or without context *)
 val is_string : t -> bool

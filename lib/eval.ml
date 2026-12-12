@@ -111,9 +111,9 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     let lhs_v = eval par ~env lhs in
     (match Value.to_bool_exn par ~loc:lhs.loc lhs_v, op with
      | true, And | false, Or | true, Imply ->
-       Bool (eval par ~env rhs |> Value.to_bool_exn par ~loc:rhs.loc)
-     | res, (And | Or) -> Bool res
-     | false, Imply -> Bool true
+       Value.of_bool (eval par ~env rhs |> Value.to_bool_exn par ~loc:rhs.loc)
+     | res, (And | Or) -> Value.of_bool res
+     | false, Imply -> True
      | _, _ -> assert false)
   | Bin_op { lhs; op; rhs } ->
     (* Only fork when both operands need real work *)
@@ -131,18 +131,18 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     in
     let loc = expr.loc in
     (match op with
-     | Eq -> Bool (Value.equal par ~loc lhs_v rhs_v)
-     | Neq -> Bool (not (Value.equal par ~loc lhs_v rhs_v))
+     | Eq -> Value.of_bool (Value.equal par ~loc lhs_v rhs_v)
+     | Neq -> Value.of_bool (not (Value.equal par ~loc lhs_v rhs_v))
      | Plus -> Value.plus par ~loc lhs_v rhs_v
      | Minus -> Value.minus par ~loc lhs_v rhs_v
      | And | Or | Imply -> assert false
      | Div -> Value.div par ~loc lhs_v rhs_v
      | Mul -> Value.mul par ~loc lhs_v rhs_v
      (* Defined in terms of [<], which matters for NaN *)
-     | Less -> Bool (Value.less_than par ~loc lhs_v rhs_v)
-     | Greater -> Bool (Value.less_than par ~loc rhs_v lhs_v)
-     | Less_equal -> Bool (not (Value.less_than par ~loc rhs_v lhs_v))
-     | Greater_equal -> Bool (not (Value.less_than par ~loc lhs_v rhs_v))
+     | Less -> Value.of_bool (Value.less_than par ~loc lhs_v rhs_v)
+     | Greater -> Value.of_bool (Value.less_than par ~loc rhs_v lhs_v)
+     | Less_equal -> Value.of_bool (not (Value.less_than par ~loc rhs_v lhs_v))
+     | Greater_equal -> Value.of_bool (not (Value.less_than par ~loc lhs_v rhs_v))
      | Update ->
        let #(lhs, rhs) =
          Parallel.fork_join2
@@ -194,10 +194,14 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
               (* Not an attrset, but more attrs in the path *)
               | _ -> false))
        in
-       Bool (has attrs 0)
-     | _ -> Bool false)
+       Value.of_bool (has attrs 0)
+     | _ -> False)
   | Not operand ->
-    operand |> eval par ~env |> Value.to_bool_exn par ~loc:operand.loc |> not |> Bool
+    operand
+    |> eval par ~env
+    |> Value.to_bool_exn par ~loc:operand.loc
+    |> not
+    |> Value.of_bool
   | Negate operand -> operand |> eval par ~env |> Value.negate par ~loc:expr.loc
   | If { cond; then_; else_ } ->
     if eval par ~env cond |> Value.to_bool_exn par ~loc:cond.loc
@@ -752,8 +756,8 @@ and coerce_to_string_with_context
           (match Map.find attrs Ident.Predef.out_path with
            | Some out_path -> coerce_to_string_with_context par ~env ~loc ~kind out_path
            | None -> cannot_coerce "a set"))
-     | Bool true when kind.strong -> no_context "1"
-     | (Bool false | Null) when kind.strong -> no_context ""
+     | True when kind.strong -> no_context "1"
+     | (False | Null) when kind.strong -> no_context ""
      | Integer i when kind.strong -> no_context (I64.to_string i)
      | Float f when kind.strong -> no_context (sprintf "%f" f)
      | List elts when kind.strong ->
@@ -810,7 +814,7 @@ and coerce_to_string_with_context
        in
        #(Bytes.unsafe_to_string ~no_mutation_while_string_reachable:buf, context)
      | Null -> cannot_coerce "null"
-     | Bool _ -> cannot_coerce "a Boolean"
+     | True | False -> cannot_coerce "a Boolean"
      | Integer _ -> cannot_coerce "an integer"
      | Float _ -> cannot_coerce "a float"
      | List _ -> cannot_coerce "a list"

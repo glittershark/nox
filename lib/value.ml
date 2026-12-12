@@ -16,7 +16,8 @@ let quickcheck_shrinker_lambda = Quickcheck.Shrinker.empty ()
 module T = struct
   type t = Types.value =
     | Null
-    | Bool of bool
+    | True
+    | False
     | Integer of i64
     | Float of (float[@quickcheck.generator Float.gen_normal])
     | String of string
@@ -127,6 +128,12 @@ let string_or_null : t -> string or_null = function
   | _ -> Null
 ;;
 
+let to_bool : t -> bool or_null = function
+  | True -> This true
+  | False -> This false
+  | _ -> Null
+;;
+
 let is_string : t -> bool = function
   | String _ | String_with_context _ -> true
   | _ -> false
@@ -135,8 +142,8 @@ let is_string : t -> bool = function
 (* Values that print the same way whether or not we force thunks *)
 let scalar_to_string : t -> string or_null = function
   | Null -> This "null"
-  | Bool true -> This "true"
-  | Bool false -> This "false"
+  | True -> This "true"
+  | False -> This "false"
   | Integer i -> This (I64.to_string i)
   (* Nix uses C++'s default stream formatting: [%g], with 6 significant digits. That
      prints NaN with its sign, which OCaml's [%g] doesn't. *)
@@ -180,7 +187,7 @@ let rec describe t =
 
 let type_name : t -> string = function
   | Null -> "null"
-  | Bool _ -> "a Boolean"
+  | True | False -> "a Boolean"
   | Integer _ -> "an integer"
   | Float _ -> "a float"
   | String _ | String_with_context _ -> "a string"
@@ -196,7 +203,8 @@ let is_callable = function
   | Lambda _ | Builtin _ -> true
   | Attrs { attrs } -> Map.mem attrs Ident.Predef.functor_
   | Null
-  | Bool _
+  | True
+  | False
   | Integer _
   | Float _
   | String _
@@ -397,11 +405,13 @@ let rec compare (par : Parallel.t @ local) ~loc v1 v2 =
 
 let less_than par ~loc v1 v2 = compare par ~loc v1 v2 < 0
 let thunk f : t = Thunk (Parallel.Lazy.from_fun (fun par : t -> f par))
+let of_bool b : t = if b then True else False
 
 module Round_trippable = struct
   type t = T.t =
     | Null
-    | Bool of bool
+    | True
+    | False
     | Integer of i64
     | Float of float
     | String of string
@@ -421,8 +431,16 @@ module Round_trippable = struct
      forces a decision about it, which [Variants.fold] used to do, before [ppx_variants]
      stopped supporting [Integer]'s unboxed argument. *)
   let _generated : t -> bool = function
-    | Null | Bool _ | Integer _ | Float _ | String _ | Path _ | Attrs _ | List _ | Thunk _
-      -> true
+    | Null
+    | True
+    | False
+    | Integer _
+    | Float _
+    | String _
+    | Path _
+    | Attrs _
+    | List _
+    | Thunk _ -> true
     (* Lambdas and builtins print in ways which can't be parsed, and string context isn't
        printed *)
     | String_with_context _ | Lambda _ | Builtin _ -> false
@@ -448,7 +466,7 @@ module Round_trippable = struct
     let open Base_quickcheck.Generator in
     let leaves =
       [ return Null
-      ; map bool ~f:(fun b -> Bool b)
+      ; map bool ~f:of_bool
       ; (* Negative numbers print like [-1], which isn't a literal, so can't be parsed in
            a list *)
         map (Int64.gen_incl 0L Int64.max_value) ~f:(fun i -> Integer (I64.unbox i))
@@ -504,8 +522,8 @@ let rec equal par ~loc a b =
   | _, Thunk t2 -> equal par ~loc a (Parallel.Lazy.force par t2)
   | Null, Null -> true
   | Null, _ -> false
-  | Bool b1, Bool b2 -> [%equal: bool] b1 b2
-  | Bool _, _ -> false
+  | True, True | False, False -> true
+  | (True | False), _ -> false
   | Integer i1, Integer i2 -> I64.equal i1 i2
   (* Integers and floats are compared by value *)
   | Integer i, Float f | Float f, Integer i -> Float.equal (float_of_i64 i) f
@@ -547,9 +565,10 @@ let rec equal par ~loc a b =
 and equal_or_same par ~loc a b = phys_equal a b || equal par ~loc a b
 
 let to_bool_exn par ~loc t =
-  match recursive_force par t with
-  | Bool b -> b
-  | v -> type_error ~loc ~expected:"a Boolean" v
+  let v = recursive_force par t in
+  match to_bool v with
+  | This b -> b
+  | Null -> type_error ~loc ~expected:"a Boolean" v
 ;;
 
 let to_int_exn par ~loc t =

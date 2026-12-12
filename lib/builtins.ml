@@ -221,7 +221,7 @@ let import par path = !(Obj.magic_uncontended import).portable par path
 (* A builtin like [isList], which says whether its argument has a particular type *)
 let type_check name (has_type : Value.t -> bool) =
   mk1 name
-  @@ fun par ~env:_ ~loc:_ v -> Value.Bool (has_type (Value.recursive_force par v))
+  @@ fun par ~env:_ ~loc:_ v -> Value.of_bool (has_type (Value.recursive_force par v))
 ;;
 
 let toplevel_builtins =
@@ -280,8 +280,8 @@ let toplevel_builtins =
          v
      in
      Value.create_string_with_context s context)
-  ; Ident.of_string "true", Value.Bool true
-  ; Ident.of_string "false", Bool false
+  ; Ident.of_string "true", Value.True
+  ; Ident.of_string "false", False
   ; Ident.of_string "null", Null
   ; (mk1 "import"
      @@ fun par ~env ~loc arg ->
@@ -359,14 +359,14 @@ let builtins =
         [false] can loop forever, or force a thunk that's already being forced, and
         evaluation would wait for them. Speculating like this needs cancellation in
         [Parallel]. *)
-     Bool
+     Value.of_bool
        (Iarray.for_all (Value.to_list_exn par ~loc list) ~f:(fun elt ->
           Eval.apply1 par ~env ~loc pred elt |> Value.to_bool_exn par ~loc)))
   ; (mk2 "any"
      @@ fun par ~env ~loc #(pred, list) ->
      Value.check_function_exn par ~loc pred;
      (* TODO: Parallelism, as for [all] *)
-     Bool
+     Value.of_bool
        (Iarray.exists (Value.to_list_exn par ~loc list) ~f:(fun elt ->
           Eval.apply1 par ~env ~loc pred elt |> Value.to_bool_exn par ~loc)))
   ; (mk2 "appendContext"
@@ -577,7 +577,7 @@ let builtins =
   ; (mk2 "elem"
      @@ fun par ~env:_ ~loc #(x, list) ->
      (* TODO: Parallelism, as for [any] *)
-     Bool
+     Value.of_bool
        (Iarray.exists (Value.to_list_exn par ~loc list) ~f:(fun elt ->
           Value.equal_or_same par ~loc x elt)))
   ; (mk2 "elemAt"
@@ -661,7 +661,7 @@ let builtins =
                      Map.set
                        acc.attrs
                        ~key:name
-                       ~data:(Value.Bool (Or_null.is_this default))
+                       ~data:(Value.of_bool (Or_null.is_this default))
                  }))
         | Plain _ -> Attrs Value.Attrs.empty)
        (* TODO: Are there builtins that have formals? *)
@@ -765,8 +765,8 @@ let builtins =
          in
          let attrs =
            Ident.Map.empty
-           |> set opaque Ident.Predef.path (Value.Bool true)
-           |> set drv_deep Ident.Predef.all_outputs (Value.Bool true)
+           |> set opaque Ident.Predef.path Value.True
+           |> set drv_deep Ident.Predef.all_outputs Value.True
          in
          if Iarray.is_empty outputs
          then attrs
@@ -826,12 +826,12 @@ let builtins =
      (* TODO: [Ident.of_string] interns [name] even if it isn't an attribute, so checking
         for many different missing names grows the intern table forever. A lookup that
         doesn't intern would avoid that. *)
-     Value.Bool (Map.mem attrs (Ident.of_string name)))
+     Value.of_bool (Map.mem attrs (Ident.of_string name)))
   ; (mk1 "hasContext"
      @@ fun par ~env:_ ~loc s ->
      let s = Value.recursive_force par s in
      Value.check_string_exn par ~loc s;
-     Value.Bool
+     Value.of_bool
        (match Value.context s with
         | Null -> false
         | This _ -> true))
@@ -854,7 +854,7 @@ let builtins =
       | Attrs _ -> true
       | _ -> false)
   ; type_check "isBool" (function
-      | Bool _ -> true
+      | True | False -> true
       | _ -> false)
   ; type_check "isFloat" (function
       | Float _ -> true
@@ -968,9 +968,9 @@ let builtins =
      match
        if must_be_dir then Core_unix.stat path_string else Core_unix.lstat path_string
      with
-     | { st_kind = S_DIR; _ } -> Bool true
-     | _ -> Bool (not must_be_dir)
-     | exception Core_unix.Unix_error ((ENOENT | ENOTDIR), _, _) -> Bool false
+     | { st_kind = S_DIR; _ } -> True
+     | _ -> Value.of_bool (not must_be_dir)
+     | exception Core_unix.Unix_error ((ENOENT | ENOTDIR), _, _) -> False
      | exception Core_unix.Unix_error (error, _, _) ->
        Diagnostic.raise
          ~loc
@@ -1155,12 +1155,12 @@ let builtins =
      let success, value =
        match Value.recursive_force par v with
        | v -> true, v
-       | exception Diagnostic.Error { catchable = true; _ } -> false, Value.Bool false
+       | exception Diagnostic.Error { catchable = true; _ } -> false, Value.False
      in
      Value.Attrs
        { attrs =
            Ident.Map.of_alist_exn
-             [ Ident.Predef.success, Value.Bool success; Ident.Predef.value, value ]
+             [ Ident.Predef.success, Value.of_bool success; Ident.Predef.value, value ]
        })
   ; (mk1 "unsafeDiscardStringContext"
      @@ fun par ~env ~loc s ->

@@ -6,7 +6,8 @@ open! Import
 
 type value =
   | Null
-  | Bool of bool
+  | True
+  | False
   | Integer of i64
   | Float of float
   | String of string

@@ -75,7 +75,7 @@ module Small_value = struct
       union
         [ return (Nox.Value.Null : Nox.Value.t)
         ; (let%map b = bool in
-           (Nox.Value.Bool b : Nox.Value.t))
+           Nox.Value.of_bool b)
         ; (let%map i = int_inclusive 0 2 in
            (Nox.Value.Integer (I64.of_int i) : Nox.Value.t))
         ; (let%map f = of_list [ 0.; 1. ] in
@@ -168,7 +168,8 @@ let rec thunkify (value : Nox.Value.t) : Nox.Value.t =
     | List l -> List (Iarray.map l ~f:thunkify)
     | Attrs { attrs } -> Attrs { attrs = Map.map attrs ~f:thunkify }
     | ( Null
-      | Bool _
+      | True
+      | False
       | Integer _
       | Float _
       | String _
