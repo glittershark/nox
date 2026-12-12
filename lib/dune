@@ -41,6 +41,9 @@
   portable_lockfree_htbl
   re
   vec)
+ (foreign_stubs
+  (language c)
+  (names nix_string_stubs))
  (preprocess
   (pps ppx_jane))
  (inline_tests))

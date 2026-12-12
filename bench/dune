@@ -1,0 +1,5 @@
+(executable
+ (name string_repr_bench)
+ (libraries core nox)
+ (preprocess
+  (pps ppx_jane)))

@@ -6,6 +6,7 @@ module Value = Value
 module Parser = Parser
 module Diagnostic = Diagnostic
 module Report = Report
+module Nix_string = Nix_string
 
 (* Referring to a value in [Import_cache] makes sure it's linked, so that it registers
    [import] with [Builtins]. A module alias isn't enough: it doesn't count as a dependency

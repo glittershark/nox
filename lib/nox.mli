@@ -8,6 +8,7 @@ module Value = Value
 module Parser = Parser
 module Diagnostic = Diagnostic
 module Report = Report
+module Nix_string = Nix_string
 
 module Env : sig
   type t = Types.env
