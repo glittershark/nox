@@ -24,6 +24,14 @@ val apply
   -> Value.t iarray
   -> Value.t
 
+val apply1
+  :  Parallel.t @ local
+  -> env:Env.t
+  -> loc:Location.t
+  -> Value.t
+  -> Value.t
+  -> Value.t
+
 (** Coerce a value to a string. This is nix's [EvalState::coerceToString]. *)
 val coerce_to_string
   :  Parallel.t @ local

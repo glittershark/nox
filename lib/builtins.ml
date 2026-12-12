@@ -218,7 +218,7 @@ let toplevel_builtins =
      l
      |> Value.to_list_exn par ~loc
      |> Iarray.map ~f:(fun elt ->
-       Value.thunk (fun par -> Eval.apply par ~env ~loc f [: elt :]))
+       Value.thunk (fun par -> Eval.apply1 par ~env ~loc f elt))
      |> Value.List)
   ; (mk2 "removeAttrs"
      @@ fun par ~env ~loc #(set, list) ->
@@ -279,14 +279,14 @@ let builtins =
         [Parallel]. *)
      Bool
        (Iarray.for_all (Value.to_list_exn par ~loc list) ~f:(fun elt ->
-          Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc)))
+          Eval.apply1 par ~env ~loc pred elt |> Value.to_bool_exn par ~loc)))
   ; (mk2 "any"
      @@ fun par ~env ~loc #(pred, list) ->
      Value.check_function_exn par ~loc pred;
      (* TODO: Parallelism, as for [all] *)
      Bool
        (Iarray.exists (Value.to_list_exn par ~loc list) ~f:(fun elt ->
-          Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc)))
+          Eval.apply1 par ~env ~loc pred elt |> Value.to_bool_exn par ~loc)))
   ; (mk1 "attrNames"
      @@ fun par ~env:_ ~loc attrs ->
      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
@@ -331,7 +331,7 @@ let builtins =
      |> Parallel.Sequence.of_iarray
      |> Parallel.Sequence.concat_map ~f:(fun par elt ->
        Parallel.Sequence.globalize
-         (Eval.apply par ~env ~loc f [: elt :]
+         (Eval.apply1 par ~env ~loc f elt
           |> Value.to_list_exn par ~loc
           |> Parallel.Sequence.of_iarray) [@nontail])
      |> Parallel.Sequence.to_iarray par
@@ -401,7 +401,7 @@ let builtins =
        list
        |> Parallel.Arrays.Iarray.of_iarray
        |> Parallel.Arrays.Iarray.filter par ~f:(fun par elt ->
-         Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc)
+         Eval.apply1 par ~env ~loc pred elt |> Value.to_bool_exn par ~loc)
        |> Parallel.Arrays.Iarray.to_iarray
        |> Value.List))
   ; (mk2 "findFile"
@@ -474,8 +474,7 @@ let builtins =
      if length < 0
      then Diagnostic.raise ~loc [%string "cannot create list of size %{length#Int}"];
      Iarray.init length ~f:(fun i ->
-       Value.thunk (fun par ->
-         Eval.apply par ~env ~loc f [: Value.Integer (I64.of_int i) :]))
+       Value.thunk (fun par -> Eval.apply1 par ~env ~loc f (Value.Integer (I64.of_int i))))
      |> Value.List)
   ; (mk1 "genericClosure"
      @@ fun par ~env ~loc args ->
@@ -533,7 +532,7 @@ let builtins =
              |> Parallel.Arrays.Iarray.of_iarray
              |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
                let elts =
-                 Eval.apply par ~env ~loc operator [: elt :] |> Value.to_list_exn par ~loc
+                 Eval.apply1 par ~env ~loc operator elt |> Value.to_list_exn par ~loc
                in
                force_keys par elts;
                elts)
@@ -565,7 +564,7 @@ let builtins =
        list
        |> Parallel.Arrays.Iarray.of_iarray
        |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
-         Eval.apply par ~env ~loc f [: elt :] |> string_exn par ~loc |> Ident.of_string)
+         Eval.apply1 par ~env ~loc f elt |> string_exn par ~loc |> Ident.of_string)
        |> Parallel.Arrays.Iarray.to_iarray
      in
      let groups =
@@ -680,7 +679,7 @@ let builtins =
      let falses = Capsule.Sync.With_mutex.create (fun () -> Vec.create ()) in
      Parallel.for_ par ~start:0 ~stop:length ~f:(fun par i ->
        let elt = Parallel.Arrays.Iarray.get arr i in
-       let res = Eval.apply par ~env ~loc pred [: elt :] |> Value.to_bool_exn par ~loc in
+       let res = Eval.apply1 par ~env ~loc pred elt |> Value.to_bool_exn par ~loc in
        let push_to = if res then trues else falses in
        Capsule.Sync.With_mutex.with_lock (Parallel.sync par) push_to ~f:(fun _sync v ->
          Vec.push_back v elt)
