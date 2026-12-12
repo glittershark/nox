@@ -245,7 +245,29 @@ let toplevel_builtins =
 ;;
 
 let builtins =
-  [ (mk2 "all"
+  [ (mk2 "addErrorContext"
+     @@ fun par ~env ~loc #(message, v) ->
+     (* Only forcing [v] is in the context, and the message is only evaluated if that
+        raises *)
+     match Value.recursive_force par v with
+     | v -> v
+     | exception Diagnostic.Error diagnostic ->
+       let message =
+         try
+           Eval.coerce_to_string
+             par
+             ~env
+             ~loc
+             ~kind:Value.Coercion_kind.without_importing_paths
+             message
+         with
+         | Diagnostic.Error diagnostic ->
+           Diagnostic.raise_with_note
+             diagnostic
+             "while evaluating the error message passed to builtins.addErrorContext"
+       in
+       Diagnostic.raise_with_note diagnostic message)
+  ; (mk2 "all"
      @@ fun par ~env ~loc #(pred, list) ->
      Value.check_function_exn par ~loc pred;
      (* TODO: The elements could be checked in parallel, taking the first [false] or error

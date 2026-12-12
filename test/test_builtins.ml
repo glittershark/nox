@@ -2064,3 +2064,82 @@ let%expect_test "builtins.functionArgs" =
     (Nox.Diagnostic.Error "1:1: 'functionArgs' requires a function")
     |}]
 ;;
+
+let%expect_test "builtins.addErrorContext" =
+  test_parse_and_eval {|builtins.addErrorContext "counting" 1|};
+  [%expect {| 1 |}];
+  (* The message is only evaluated if there's an error *)
+  test_parse_and_eval {|builtins.addErrorContext (throw "message") 1|};
+  [%expect {| 1 |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.addErrorContext "counting" (throw "oh no")|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:38
+      1 │  builtins.addErrorContext "counting" (throw "oh no")
+        │                                       ^^^^^^^^^^^^^
+        = oh no
+        = while calling the 'throw' builtin
+        = counting
+    (Nox.Diagnostic.Error "1:38: an error was thrown with the following message")
+    |}];
+  (* The outermost context comes last *)
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.addErrorContext "outer" (builtins.addErrorContext "inner" (throw "oh no"))|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:69
+      1 │  builtins.addErrorContext "outer" (builtins.addErrorContext "inner" (throw "oh no"))
+        │                                                                      ^^^^^^^^^^^^^
+        = oh no
+        = while calling the 'throw' builtin
+        = inner
+        = outer
+    (Nox.Diagnostic.Error "1:69: an error was thrown with the following message")
+    |}];
+  (* Errors stay catchable *)
+  test_parse_and_eval
+    {|builtins.tryEval (builtins.addErrorContext "counting" (throw "oh no"))|};
+  [%expect {| { success = false; value = false; } |}];
+  (* Only forcing the value is in the context, not forcing what's inside it *)
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.addErrorContext "counting" [ (throw "oh no") ]|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:40
+      1 │  builtins.addErrorContext "counting" [ (throw "oh no") ]
+        │                                         ^^^^^^^^^^^^^
+        = oh no
+        = while calling the 'throw' builtin
+    (Nox.Diagnostic.Error "1:40: an error was thrown with the following message")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.addErrorContext 1 (throw "oh no")|});
+  [%expect
+    {|
+    error: cannot coerce an integer to a string
+        ┌─ «string»:1:1
+      1 │  builtins.addErrorContext 1 (throw "oh no")
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+        = while evaluating the error message passed to builtins.addErrorContext
+    (Nox.Diagnostic.Error "1:1: cannot coerce an integer to a string")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.addErrorContext (throw "message") (throw "oh no")|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:27
+      1 │  builtins.addErrorContext (throw "message") (throw "oh no")
+        │                            ^^^^^^^^^^^^^^^
+        = message
+        = while calling the 'throw' builtin
+        = while evaluating the error message passed to builtins.addErrorContext
+    (Nox.Diagnostic.Error "1:27: an error was thrown with the following message")
+    |}]
+;;

@@ -58,3 +58,4 @@ let quote s =
 ;;
 
 let add_note t note = { t with notes = t.notes @ [ note ] }
+let raise_with_note t note = Stdlib.raise (Error (add_note t note))

@@ -61,6 +61,10 @@ val quote : string -> string
 (** Add a note to the end of [t]'s notes, for context outside of what's already there *)
 val add_note : t -> string -> t
 
+(** [raise_with_note t note] raises [Error] for [t] with [note] added, for re-raising an
+    error with more context *)
+val raise_with_note : t -> string -> 'a
+
 (** A one-line description, like ["1:5: division by zero"], with the file name if the
     location is in a file. Doesn't need the source code. *)
 val to_string_compact : t -> string

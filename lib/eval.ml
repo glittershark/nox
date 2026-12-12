@@ -248,12 +248,9 @@ and apply ?(first_arg = 0) par ~env ~loc func_v args_vs =
              ~first_arg:0
          with
          | Diagnostic.Error diagnostic ->
-           raise
-             (Diagnostic.Error
-                (Diagnostic.add_note
-                   diagnostic
-                   "while calling a functor (an attribute set with a '__functor' \
-                    attribute)"))
+           Diagnostic.raise_with_note
+             diagnostic
+             "while calling a functor (an attribute set with a '__functor' attribute)"
        in
        if first_arg + 1 = Iarray.length args_vs
        then res
@@ -382,12 +379,12 @@ and apply_builtin par ~env ~loc func_v (builtin : Builtin.t) args_vs ~first_arg 
    "while evaluating the attribute 'x'" and "from call site", for lambdas and attributes
    as well as builtins. *)
 and raise_from_builtin builtin diagnostic =
-  let name = Builtin.name builtin in
-  raise
-    (Diagnostic.Error
-       (Diagnostic.add_note
-          diagnostic
-          [%string "while calling the '%{(Ident.name name)}' builtin"]))
+  let name = Ident.name (Builtin.name builtin) in
+  (* [addErrorContext] adds its own context instead *)
+  if String.equal name "addErrorContext"
+  then raise (Diagnostic.Error diagnostic)
+  else
+    Diagnostic.raise_with_note diagnostic [%string "while calling the '%{name}' builtin"]
 
 and eval_attrset par ~env ~loc ~recursive bindings =
   (* The attributes with static names. In a recursive attrset, these are in scope in the
