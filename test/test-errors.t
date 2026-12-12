@@ -24,7 +24,6 @@ Errors from builtins point at the application, and say which builtin it was:
       ┌─ «string»:1:1
     1 │  builtins.head [ ]
       │  ^^^^^^^^^^^^^^^^^ 
-      = while calling the 'head' builtin
   [1]
 
 Parse errors point at the token where parsing failed:
@@ -58,8 +57,6 @@ strict arguments of builtins, are reported in the same way:
       ┌─ «string»:1:31
     1 │  builtins.compareVersions "1" (builtins.head [ ])
       │                                ^^^^^^^^^^^^^^^^^ 
-      = while calling the 'head' builtin
-      = while calling the 'compareVersions' builtin
   [1]
 
 Errors in files show the file's path:
@@ -103,7 +100,6 @@ Errors in imported files point at the imported file:
       ┌─ $TESTCASE_ROOT/imported.nix:1:12
     1 │  { a = 1; }.b
       │             ^ 
-      = while calling the 'import' builtin
   [1]
 
   $ nox eval -expr 'import ./does-not-exist.nix'
@@ -111,7 +107,6 @@ Errors in imported files point at the imported file:
       ┌─ «string»:1:1
     1 │  import ./does-not-exist.nix
       │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
-      = while calling the 'import' builtin
   [1]
 
 Errors that span several lines are shown across them:

@@ -22,7 +22,6 @@ A prefix only matches whole path components:
       ┌─ «string»:1:1
     1 │  <foobar>
       │  ^^^^^^^^ 
-      = while calling the 'findFile' builtin
   [1]
 
 Entries can be relative to the current directory, and entries that don't exist are
@@ -68,7 +67,6 @@ prefix. The path can be a path or a string:
       ┌─ «string»:1:1
     1 │  builtins.findFile [ { prefix = "x"; } ] "a"
       │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
-      = while calling the 'findFile' builtin
   [1]
 
   $ NIX_PATH= nox eval -expr 'builtins.findFile [ 1 ] "a"'
@@ -77,7 +75,6 @@ prefix. The path can be a path or a string:
     1 │  builtins.findFile [ 1 ] "a"
       │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
       = value: 1
-      = while calling the 'findFile' builtin
   [1]
 
   $ NIX_PATH= nox eval -expr 'builtins.findFile [ ] 1'
@@ -86,7 +83,6 @@ prefix. The path can be a path or a string:
     1 │  builtins.findFile [ ] 1
       │  ^^^^^^^^^^^^^^^^^^^^^^^ 
       = value: 1
-      = while calling the 'findFile' builtin
   [1]
 
 Fetching URLs in the search path, and the files in <nix/...>, aren't implemented yet:
@@ -96,7 +92,6 @@ Fetching URLs in the search path, and the files in <nix/...>, aren't implemented
       ┌─ «string»:1:1
     1 │  <x>
       │  ^^^ 
-      = while calling the 'findFile' builtin
   [1]
 
   $ NIX_PATH= nox eval -expr '<nix/fetchurl.nix>'
@@ -104,5 +99,4 @@ Fetching URLs in the search path, and the files in <nix/...>, aren't implemented
       ┌─ «string»:1:1
     1 │  <nix/fetchurl.nix>
       │  ^^^^^^^^^^^^^^^^^^ 
-      = while calling the 'findFile' builtin
   [1]

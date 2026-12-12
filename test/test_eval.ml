@@ -1375,7 +1375,6 @@ let%expect_test "arguments are lazy" =
         ┌─ «string»:1:24
       1 │  builtins.sub 1 (assert false; 2)
         │                         ^^^^^
-        = while calling the 'sub' builtin
     (Nox.Diagnostic.Error "1:24: assertion failed")
     |}];
   require_does_raise (fun () ->
@@ -1386,7 +1385,6 @@ let%expect_test "arguments are lazy" =
         ┌─ «string»:1:30
       1 │  builtins.substring 0 (assert false; 1) "abc"
         │                               ^^^^^
-        = while calling the 'substring' builtin
     (Nox.Diagnostic.Error "1:30: assertion failed")
     |}]
 ;;
@@ -1585,7 +1583,6 @@ let%expect_test "error locations" =
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^
         = line one
           line two
-        = while calling the 'abort' builtin
     (Nox.Diagnostic.Error
      "1:1: evaluation aborted with the following error message")
     |}]
@@ -1619,7 +1616,6 @@ let%expect_test "error messages are one line" =
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^
         = line one
           line two
-        = while calling the 'abort' builtin
     (Nox.Diagnostic.Error
      "1:1: evaluation aborted with the following error message")
     |}]
@@ -1784,8 +1780,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-arithmetic.nix)
-        (err
-         "lib.nix:LINE:COL: error: undefined variable 'add'\n = while calling the 'foldl'' builtin"))
+        (err "lib.nix:LINE:COL: error: undefined variable 'add'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1878,7 +1873,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-context.nix)
         (err
-         "eval-okay-context.nix:LINE:COL: error: TODO: importing paths into the store isn't implemented\n = while calling the 'baseNameOf' builtin\n = while calling the 'substring' builtin"))
+         "eval-okay-context.nix:LINE:COL: error: TODO: importing paths into the store isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -1962,8 +1957,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-floor-ceil.nix)
-        (err
-         "eval-okay-floor-ceil.nix:LINE:COL: error: attribute 'floor' missing\n = while calling the 'toString' builtin\n = while calling the 'concatStringsSep' builtin"))
+        (err "eval-okay-floor-ceil.nix:LINE:COL: error: attribute 'floor' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2035,7 +2029,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-groupBy.nix)
         (err
-         "eval-okay-groupBy.nix:LINE:COL: error: attribute 'hashString' missing\n = while calling the 'substring' builtin\n = while calling the 'groupBy' builtin"))
+         "eval-okay-groupBy.nix:LINE:COL: error: attribute 'hashString' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2043,7 +2037,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-hashfile.nix)
         (err
-         "eval-okay-hashfile.nix:LINE:COL: error: attribute 'hashFile' missing\n = while calling the 'map' builtin\n = while calling the 'concatLists' builtin"))
+         "eval-okay-hashfile.nix:LINE:COL: error: attribute 'hashFile' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2051,7 +2045,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-hashstring.nix)
         (err
-         "eval-okay-hashstring.nix:LINE:COL: error: attribute 'hashString' missing\n = while calling the 'map' builtin\n = while calling the 'concatLists' builtin"))
+         "eval-okay-hashstring.nix:LINE:COL: error: attribute 'hashString' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2142,7 +2136,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-pathexists.nix)
         (err
-         "eval-okay-pathexists.nix:LINE:COL: error: attribute 'toPath' missing\n = while calling the 'pathExists' builtin"))
+         "eval-okay-pathexists.nix:LINE:COL: error: attribute 'toPath' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2196,15 +2190,14 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-search-path.nix)
         (err
-         "eval-okay-search-path.nix:LINE:COL: error: TODO: the built-in files in <...>, like 'fetchurl.nix', aren't implemented\n = while calling the 'findFile' builtin\n = while calling the 'import' builtin\n = while calling the 'isFunction' builtin"))
+         "eval-okay-search-path.nix:LINE:COL: error: TODO: the built-in files in <...>, like 'fetchurl.nix', aren't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-sort.nix)
-        (err
-         "eval-okay-sort.nix:LINE:COL: error: undefined variable 'lessThan'\n = while calling the 'sort' builtin"))
+        (err "eval-okay-sort.nix:LINE:COL: error: undefined variable 'lessThan'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2219,8 +2212,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-string.nix)
-        (err
-         "eval-okay-string.nix:LINE:COL: error: cannot add a path to a path\n = while calling the 'toString' builtin"))
+        (err "eval-okay-string.nix:LINE:COL: error: cannot add a path to a path"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2244,7 +2236,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-symlink-resolution.nix)
         (err
-         "eval-okay-symlink-resolution.nix:LINE:COL: error: cannot import 'overlay.nix': No such file or directory\n = while calling the 'import' builtin"))
+         "eval-okay-symlink-resolution.nix:LINE:COL: error: cannot import 'overlay.nix': No such file or directory"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2289,7 +2281,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-tryeval-failed-thunk-reeval.nix)
         (err
-         "eval-okay-tryeval-failed-thunk-reeval.nix:LINE:COL: error: attribute 'trace' missing\n = while calling the 'tryEval' builtin\n = while calling the 'seq' builtin"))
+         "eval-okay-tryeval-failed-thunk-reeval.nix:LINE:COL: error: attribute 'trace' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

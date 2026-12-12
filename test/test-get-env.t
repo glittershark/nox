@@ -21,5 +21,4 @@ The name has to be a string:
     1 │  builtins.getEnv 1
       │  ^^^^^^^^^^^^^^^^^ 
       = value: 1
-      = while calling the 'getEnv' builtin
   [1]

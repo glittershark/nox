@@ -221,10 +221,7 @@ and apply1 par ~env ~loc func_v arg =
   match Value.recursive_force par func_v with
   | Lambda { args = [: Plain ident :]; body; env = lambda_env; loc = _ } ->
     eval par ~env:(Env.set lambda_env ~ident ~value:arg) body
-  | Builtin (Builtin1 { name = _; impl } as builtin) ->
-    (match impl par ~env ~loc arg with
-     | res -> res
-     | exception Diagnostic.Error diagnostic -> raise_from_builtin builtin diagnostic)
+  | Builtin (Builtin1 { name = _; impl }) -> impl par ~env ~loc arg
   | _ -> apply par ~env ~loc func_v [: arg :] ~first_arg:0
 
 (* Apply [func_v] to the elements of [args_vs] from index [first_arg] onwards *)
@@ -359,14 +356,10 @@ and apply_builtin par ~env ~loc func_v (builtin : Builtin.t) args_vs ~first_arg 
     (* [nargs_in_apply >= arity], so these are in bounds *)
     let arg i = Iarray.unsafe_get args_vs (first_arg + i) in
     let res =
-      match
-        match builtin with
-        | Builtin1 { name = _; impl } -> impl par ~env ~loc (arg 0)
-        | Builtin2 { name = _; impl } -> impl par ~env ~loc #(arg 0, arg 1)
-        | Builtin3 { name = _; impl } -> impl par ~env ~loc #(arg 0, arg 1, arg 2)
-      with
-      | res -> res
-      | exception Diagnostic.Error diagnostic -> raise_from_builtin builtin diagnostic
+      match builtin with
+      | Builtin1 { name = _; impl } -> impl par ~env ~loc (arg 0)
+      | Builtin2 { name = _; impl } -> impl par ~env ~loc #(arg 0, arg 1)
+      | Builtin3 { name = _; impl } -> impl par ~env ~loc #(arg 0, arg 1, arg 2)
     in
     if nargs_in_apply = arity
     then res
@@ -374,17 +367,6 @@ and apply_builtin par ~env ~loc func_v (builtin : Builtin.t) args_vs ~first_arg 
       (* over-application: apply the result to the remaining arguments *)
       apply par ~env ~loc res args_vs ~first_arg:(first_arg + arity))
   else partially_apply ~env ~loc func_v ~arity args_vs ~first_arg
-
-(* TODO: This is the only context we add to errors. Nix's traces also say things like
-   "while evaluating the attribute 'x'" and "from call site", for lambdas and attributes
-   as well as builtins. *)
-and raise_from_builtin builtin diagnostic =
-  let name = Ident.name (Builtin.name builtin) in
-  (* [addErrorContext] adds its own context instead *)
-  if String.equal name "addErrorContext"
-  then raise (Diagnostic.Error diagnostic)
-  else
-    Diagnostic.raise_with_note diagnostic [%string "while calling the '%{name}' builtin"]
 
 and eval_attrset par ~env ~loc ~recursive bindings =
   (* The attributes with static names. In a recursive attrset, these are in scope in the

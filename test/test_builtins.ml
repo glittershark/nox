@@ -21,7 +21,6 @@ let%expect_test "builtins.substring" =
         ┌─ «string»:1:1
       1 │  builtins.substring (-1) 1 "abc"
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        = while calling the 'substring' builtin
     (Nox.Diagnostic.Error "1:1: negative start position in 'substring'")
     |}]
 ;;
@@ -34,7 +33,6 @@ let%expect_test "builtins.head" =
         ┌─ «string»:1:1
       1 │  builtins.head [ ]
         │  ^^^^^^^^^^^^^^^^^
-        = while calling the 'head' builtin
     (Nox.Diagnostic.Error "1:1: 'builtins.head' called on an empty list")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.head 1");
@@ -45,7 +43,6 @@ let%expect_test "builtins.head" =
       1 │  builtins.head 1
         │  ^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'head' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}]
 ;;
@@ -71,7 +68,6 @@ let%expect_test "map" =
       1 │  map (x: x) 1
         │  ^^^^^^^^^^^^
         = value: 1
-        = while calling the 'map' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}];
   require_does_raise (fun () ->
@@ -118,7 +114,6 @@ let%expect_test "builtins.concatLists" =
       1 │  builtins.concatLists 1
         │  ^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'concatLists' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.concatLists [ [ 1 ] 2 ]");
@@ -129,7 +124,6 @@ let%expect_test "builtins.concatLists" =
       1 │  builtins.concatLists [ [ 1 ] 2 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 2
-        = while calling the 'concatLists' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}]
 ;;
@@ -160,7 +154,6 @@ let%expect_test "builtins.partition" =
       1 │  builtins.partition (x: true) 1
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'partition' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.partition (x: 1) [ 1 ]");
@@ -171,7 +164,6 @@ let%expect_test "builtins.partition" =
       1 │  builtins.partition (x: 1) [ 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'partition' builtin
     (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer")
     |}]
 ;;
@@ -208,7 +200,6 @@ let%expect_test "builtins.genList" =
         ┌─ «string»:1:1
       1 │  builtins.genList (x: x) (-1)
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        = while calling the 'genList' builtin
     (Nox.Diagnostic.Error "1:1: cannot create list of size -1")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.genList (x: x) "a"|});
@@ -219,7 +210,6 @@ let%expect_test "builtins.genList" =
       1 │  builtins.genList (x: x) "a"
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: "a"
-        = while calling the 'genList' builtin
     (Nox.Diagnostic.Error "1:1: expected an integer but found a string")
     |}];
   (* The function is checked even if the list is empty *)
@@ -243,7 +233,6 @@ let%expect_test "builtins.genList" =
       1 │  builtins.genList (builtins.head [ ]) "a"
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: "a"
-        = while calling the 'genList' builtin
     (Nox.Diagnostic.Error "1:1: expected an integer but found a string")
     |}]
 ;;
@@ -298,7 +287,6 @@ let%expect_test "builtins.concatStringsSep" =
       1 │  builtins.concatStringsSep 1 { }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'concatStringsSep' builtin
     (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
     |}];
   require_does_raise (fun () ->
@@ -310,7 +298,6 @@ let%expect_test "builtins.concatStringsSep" =
       1 │  builtins.concatStringsSep "foo" { }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: { }
-        = while calling the 'concatStringsSep' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found a set")
     |}];
   require_does_raise (fun () ->
@@ -321,7 +308,6 @@ let%expect_test "builtins.concatStringsSep" =
         ┌─ «string»:1:47
       1 │  builtins.concatStringsSep "foo" [ "a" (assert false; "b") ]
         │                                                ^^^^^
-        = while calling the 'concatStringsSep' builtin
     (Nox.Diagnostic.Error "1:47: assertion failed")
     |}]
 ;;
@@ -376,7 +362,6 @@ let%expect_test "toString of lists" =
       1 │  toString [ 1 { } ]
         │  ^^^^^^^^^^^^^^^^^^
         = value: { }
-        = while calling the 'toString' builtin
     (Nox.Diagnostic.Error "1:1: cannot coerce a set to a string")
     |}]
 ;;
@@ -409,7 +394,6 @@ let%expect_test "toString of attrsets" =
       1 │  toString { a = 1; }
         │  ^^^^^^^^^^^^^^^^^^^
         = value: { a = 1; }
-        = while calling the 'toString' builtin
     (Nox.Diagnostic.Error "1:1: cannot coerce a set to a string")
     |}];
   require_does_raise (fun () ->
@@ -421,7 +405,6 @@ let%expect_test "toString of attrsets" =
       1 │  toString { __toString = "not a function"; }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: "not a function"
-        = while calling the 'toString' builtin
     (Nox.Diagnostic.Error
      "1:1: attempt to call something which is not a function but a string")
     |}]
@@ -436,7 +419,6 @@ let%expect_test "toString errors" =
       1 │  toString (x: x)
         │  ^^^^^^^^^^^^^^^
         = value: <lambda>
-        = while calling the 'toString' builtin
     (Nox.Diagnostic.Error "1:1: cannot coerce a function to a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "toString builtins.head");
@@ -447,7 +429,6 @@ let%expect_test "toString errors" =
       1 │  toString builtins.head
         │  ^^^^^^^^^^^^^^^^^^^^^^
         = value: «primop head»
-        = while calling the 'toString' builtin
     (Nox.Diagnostic.Error "1:1: cannot coerce a function to a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "toString (assert false; 1)");
@@ -457,7 +438,6 @@ let%expect_test "toString errors" =
         ┌─ «string»:1:18
       1 │  toString (assert false; 1)
         │                   ^^^^^
-        = while calling the 'toString' builtin
     (Nox.Diagnostic.Error "1:18: assertion failed")
     |}]
 ;;
@@ -506,7 +486,6 @@ let%expect_test "string interpolation uses weak coercion" =
       1 │  builtins.concatStringsSep "," [ "a" 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'concatStringsSep' builtin
     (Nox.Diagnostic.Error "1:1: cannot coerce an integer to a string")
     |}]
 ;;
@@ -599,7 +578,6 @@ let%expect_test "builtins.compareVersions" =
       1 │  builtins.compareVersions 1 { }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'compareVersions' builtin
     (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
     |}];
   require_does_raise (fun () ->
@@ -611,7 +589,6 @@ let%expect_test "builtins.compareVersions" =
       1 │  builtins.compareVersions "abd" { }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: { }
-        = while calling the 'compareVersions' builtin
     (Nox.Diagnostic.Error "1:1: expected a string but found a set")
     |}];
   (* Strings aren't coerced *)
@@ -624,7 +601,6 @@ let%expect_test "builtins.compareVersions" =
       1 │  builtins.compareVersions "1" { outPath = "1"; }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: { outPath = «thunk»; }
-        = while calling the 'compareVersions' builtin
     (Nox.Diagnostic.Error "1:1: expected a string but found a set")
     |}]
 ;;
@@ -687,8 +663,6 @@ let%expect_test "type checks" =
       1 │  builtins.isInt (throw "x")
         │                  ^^^^^^^^^
         = x
-        = while calling the 'throw' builtin
-        = while calling the 'isInt' builtin
     (Nox.Diagnostic.Error "1:17: an error was thrown with the following message")
     |}];
   (* Only isNull is in scope without [builtins.] *)
@@ -714,7 +688,6 @@ let%expect_test "throw" =
       1 │  throw "oh no"
         │  ^^^^^^^^^^^^^
         = oh no
-        = while calling the 'throw' builtin
     (Nox.Diagnostic.Error "1:1: an error was thrown with the following message")
     |}];
   require_does_raise (fun () ->
@@ -727,7 +700,6 @@ let%expect_test "throw" =
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = line one
           line two
-        = while calling the 'throw' builtin
     (Nox.Diagnostic.Error "1:1: an error was thrown with the following message")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|throw { }|});
@@ -738,7 +710,6 @@ let%expect_test "throw" =
       1 │  throw { }
         │  ^^^^^^^^^
         = value: { }
-        = while calling the 'throw' builtin
     (Nox.Diagnostic.Error "1:1: cannot coerce a set to a string")
     |}]
 ;;
@@ -777,8 +748,6 @@ let%expect_test "builtins.tryEval" =
       1 │  builtins.tryEval (abort "oh no")
         │                    ^^^^^^^^^^^^^
         = oh no
-        = while calling the 'abort' builtin
-        = while calling the 'tryEval' builtin
     (Nox.Diagnostic.Error
      "1:19: evaluation aborted with the following error message")
     |}];
@@ -789,7 +758,6 @@ let%expect_test "builtins.tryEval" =
         ┌─ «string»:1:19
       1 │  builtins.tryEval (1 + "a")
         │                    ^^^^^^^
-        = while calling the 'tryEval' builtin
     (Nox.Diagnostic.Error "1:19: cannot add a string to an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.tryEval { }.a");
@@ -799,7 +767,6 @@ let%expect_test "builtins.tryEval" =
         ┌─ «string»:1:22
       1 │  builtins.tryEval { }.a
         │                       ^
-        = while calling the 'tryEval' builtin
     (Nox.Diagnostic.Error "1:22: attribute 'a' missing")
     |}];
   require_does_raise (fun () ->
@@ -810,8 +777,6 @@ let%expect_test "builtins.tryEval" =
         ┌─ «string»:1:19
       1 │  builtins.tryEval (builtins.head [ ])
         │                    ^^^^^^^^^^^^^^^^^
-        = while calling the 'head' builtin
-        = while calling the 'tryEval' builtin
     (Nox.Diagnostic.Error "1:19: 'builtins.head' called on an empty list")
     |}]
 ;;
@@ -840,7 +805,6 @@ let%expect_test "builtins.all" =
       1 │  builtins.all 1 [ ]
         │  ^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'all' builtin
     (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.all (x: x) 1");
@@ -851,7 +815,6 @@ let%expect_test "builtins.all" =
       1 │  builtins.all (x: x) 1
         │  ^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'all' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.all (x: 1) [ 1 ]");
@@ -862,7 +825,6 @@ let%expect_test "builtins.all" =
       1 │  builtins.all (x: 1) [ 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'all' builtin
     (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer")
     |}];
   require_does_raise (fun () ->
@@ -874,8 +836,6 @@ let%expect_test "builtins.all" =
       1 │  builtins.all (x: x) [ true (throw "x") ]
         │                              ^^^^^^^^^
         = x
-        = while calling the 'throw' builtin
-        = while calling the 'all' builtin
     (Nox.Diagnostic.Error "1:29: an error was thrown with the following message")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "all (x: true) [ ]");
@@ -913,7 +873,6 @@ let%expect_test "builtins.any" =
       1 │  builtins.any 1 [ ]
         │  ^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'any' builtin
     (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.any (x: x) 1");
@@ -924,7 +883,6 @@ let%expect_test "builtins.any" =
       1 │  builtins.any (x: x) 1
         │  ^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'any' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.any (x: 1) [ 1 ]");
@@ -935,7 +893,6 @@ let%expect_test "builtins.any" =
       1 │  builtins.any (x: 1) [ 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'any' builtin
     (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer")
     |}];
   require_does_raise (fun () ->
@@ -947,8 +904,6 @@ let%expect_test "builtins.any" =
       1 │  builtins.any (x: x) [ false (throw "x") ]
         │                               ^^^^^^^^^
         = x
-        = while calling the 'throw' builtin
-        = while calling the 'any' builtin
     (Nox.Diagnostic.Error "1:30: an error was thrown with the following message")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "any (x: true) [ ]");
@@ -985,7 +940,6 @@ let%expect_test "builtins.mapAttrs" =
       1 │  builtins.mapAttrs (n: v: v) 1
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'mapAttrs' builtin
     (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.mapAttrs 1 { a = 1; }");
@@ -1026,7 +980,6 @@ let%expect_test "builtins.length" =
       1 │  builtins.length "abc"
         │  ^^^^^^^^^^^^^^^^^^^^^
         = value: "abc"
-        = while calling the 'length' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "length [ 1 ]");
@@ -1061,7 +1014,6 @@ let%expect_test "builtins.filter" =
       1 │  builtins.filter (x: 1) [ 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'filter' builtin
     (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.filter (x: true) 1");
@@ -1072,7 +1024,6 @@ let%expect_test "builtins.filter" =
       1 │  builtins.filter (x: true) 1
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'filter' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.filter 1 [ 1 ]");
@@ -1083,7 +1034,6 @@ let%expect_test "builtins.filter" =
       1 │  builtins.filter 1 [ 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'filter' builtin
     (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "filter (x: true) [ ]");
@@ -1108,8 +1058,6 @@ let%expect_test "builtins.seq" =
       1 │  builtins.seq (throw "a") 2
         │                ^^^^^^^^^
         = a
-        = while calling the 'throw' builtin
-        = while calling the 'seq' builtin
     (Nox.Diagnostic.Error "1:15: an error was thrown with the following message")
     |}];
   require_does_raise (fun () ->
@@ -1121,8 +1069,6 @@ let%expect_test "builtins.seq" =
       1 │  builtins.seq (let x = throw "a"; in x) 2
         │                        ^^^^^^^^^
         = a
-        = while calling the 'throw' builtin
-        = while calling the 'seq' builtin
     (Nox.Diagnostic.Error "1:23: an error was thrown with the following message")
     |}];
   (* The first argument is only evaluated to weak head normal form *)
@@ -1141,7 +1087,6 @@ let%expect_test "builtins.seq" =
       1 │  builtins.seq 1 (throw "b")
         │                  ^^^^^^^^^
         = b
-        = while calling the 'throw' builtin
     (Nox.Diagnostic.Error "1:17: an error was thrown with the following message")
     |}];
   test_parse_and_eval {|builtins.tryEval (builtins.seq 1 (throw "b"))|};
@@ -1210,7 +1155,6 @@ let%expect_test "builtins.split" =
         ┌─ «string»:1:1
       1 │  builtins.split "(" "a"
         │  ^^^^^^^^^^^^^^^^^^^^^^
-        = while calling the 'split' builtin
     (Nox.Diagnostic.Error "1:1: invalid regular expression '('")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.split "\\d" "1"|});
@@ -1220,7 +1164,6 @@ let%expect_test "builtins.split" =
         ┌─ «string»:1:1
       1 │  builtins.split "\\d" "1"
         │  ^^^^^^^^^^^^^^^^^^^^^^^^
-        = while calling the 'split' builtin
     (Nox.Diagnostic.Error "1:1: invalid regular expression '\\d'")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.split "a" ./.|});
@@ -1231,7 +1174,6 @@ let%expect_test "builtins.split" =
       1 │  builtins.split "a" ./.
         │  ^^^^^^^^^^^^^^^^^^^^^^
         = value: /eval/directory
-        = while calling the 'split' builtin
     (Nox.Diagnostic.Error "1:1: expected a string but found a path")
     |}]
 ;;
@@ -1273,7 +1215,6 @@ let%expect_test "baseNameOf" =
       1 │  baseNameOf 1
         │  ^^^^^^^^^^^^
         = value: 1
-        = while calling the 'baseNameOf' builtin
     (Nox.Diagnostic.Error "1:1: cannot coerce an integer to a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|baseNameOf [ "a" ]|});
@@ -1284,7 +1225,6 @@ let%expect_test "baseNameOf" =
       1 │  baseNameOf [ "a" ]
         │  ^^^^^^^^^^^^^^^^^^
         = value: [ «thunk» ]
-        = while calling the 'baseNameOf' builtin
     (Nox.Diagnostic.Error "1:1: cannot coerce a list to a string")
     |}]
 ;;
@@ -1313,7 +1253,6 @@ let%expect_test "builtins.catAttrs" =
       1 │  builtins.catAttrs "a" [ { a = 1; } 2 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 2
-        = while calling the 'catAttrs' builtin
     (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.catAttrs 1 [ ]|});
@@ -1324,7 +1263,6 @@ let%expect_test "builtins.catAttrs" =
       1 │  builtins.catAttrs 1 [ ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'catAttrs' builtin
     (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.catAttrs "a" { }|});
@@ -1335,7 +1273,6 @@ let%expect_test "builtins.catAttrs" =
       1 │  builtins.catAttrs "a" { }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: { }
-        = while calling the 'catAttrs' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found a set")
     |}]
 ;;
@@ -1381,7 +1318,6 @@ let%expect_test "builtins.genericClosure" =
       1 │  builtins.genericClosure { startSet = [ { key = 1; } { key = "a"; } ]; operator = x: [ ]; }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = values: "a" and 1
-        = while calling the 'genericClosure' builtin
     (Nox.Diagnostic.Error "1:1: cannot compare a string with an integer")
     |}];
   require_does_raise (fun () ->
@@ -1393,7 +1329,6 @@ let%expect_test "builtins.genericClosure" =
         ┌─ «string»:1:1
       1 │  builtins.genericClosure { startSet = [ { k = 1; } ]; operator = x: [ ]; }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        = while calling the 'genericClosure' builtin
     (Nox.Diagnostic.Error "1:1: attribute 'key' missing")
     |}];
   require_does_raise (fun () ->
@@ -1406,7 +1341,6 @@ let%expect_test "builtins.genericClosure" =
       1 │  builtins.genericClosure { startSet = [ 1 ]; operator = x: [ ]; }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'genericClosure' builtin
     (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
     |}];
   require_does_raise (fun () ->
@@ -1419,7 +1353,6 @@ let%expect_test "builtins.genericClosure" =
       1 │  builtins.genericClosure { startSet = [ { key = 1; } ]; operator = 1; }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'genericClosure' builtin
     (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
     |}];
   require_does_raise (fun () ->
@@ -1432,7 +1365,6 @@ let%expect_test "builtins.genericClosure" =
       1 │  builtins.genericClosure { startSet = [ { key = 1; } ]; operator = x: 1; }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'genericClosure' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}];
   require_does_raise (fun () ->
@@ -1443,7 +1375,6 @@ let%expect_test "builtins.genericClosure" =
         ┌─ «string»:1:1
       1 │  builtins.genericClosure { operator = x: [ ]; }
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        = while calling the 'genericClosure' builtin
     (Nox.Diagnostic.Error "1:1: attribute 'startSet' missing")
     |}]
 ;;
@@ -1485,7 +1416,6 @@ b"|};
         ┌─ «string»:1:1
       1 │  builtins.match "(" "a"
         │  ^^^^^^^^^^^^^^^^^^^^^^
-        = while calling the 'match' builtin
     (Nox.Diagnostic.Error "1:1: invalid regular expression '('")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.match 1 "a"|});
@@ -1496,7 +1426,6 @@ b"|};
       1 │  builtins.match 1 "a"
         │  ^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'match' builtin
     (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.match "a" ./.|});
@@ -1507,7 +1436,6 @@ b"|};
       1 │  builtins.match "a" ./.
         │  ^^^^^^^^^^^^^^^^^^^^^^
         = value: /eval/directory
-        = while calling the 'match' builtin
     (Nox.Diagnostic.Error "1:1: expected a string but found a path")
     |}]
 ;;
@@ -1548,8 +1476,6 @@ let%expect_test "builtins.replaceStrings" =
       1 │  builtins.replaceStrings [ "a" ] [ (throw "used") ] "abc"
         │                                     ^^^^^^^^^^^^
         = used
-        = while calling the 'throw' builtin
-        = while calling the 'replaceStrings' builtin
     (Nox.Diagnostic.Error "1:36: an error was thrown with the following message")
     |}];
   require_does_raise (fun () ->
@@ -1560,7 +1486,6 @@ let%expect_test "builtins.replaceStrings" =
         ┌─ «string»:1:1
       1 │  builtins.replaceStrings [ "a" ] [ ] "abc"
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        = while calling the 'replaceStrings' builtin
     (Nox.Diagnostic.Error
      "1:1: 'from' and 'to' arguments passed to builtins.replaceStrings have different lengths")
     |}];
@@ -1573,7 +1498,6 @@ let%expect_test "builtins.replaceStrings" =
       1 │  builtins.replaceStrings [ "a" ] [ "b" ] ./.
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: /eval/directory
-        = while calling the 'replaceStrings' builtin
     (Nox.Diagnostic.Error "1:1: expected a string but found a path")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|replaceStrings [ ] [ ] ""|});
@@ -1608,7 +1532,6 @@ let%expect_test "builtins.stringLength" =
       1 │  builtins.stringLength 12
         │  ^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 12
-        = while calling the 'stringLength' builtin
     (Nox.Diagnostic.Error "1:1: cannot coerce an integer to a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|stringLength "a"|});
@@ -1637,7 +1560,6 @@ let%expect_test "builtins.elemAt" =
         ┌─ «string»:1:1
       1 │  builtins.elemAt [ 1 2 3 ] 3
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        = while calling the 'elemAt' builtin
     (Nox.Diagnostic.Error
      "1:1: 'builtins.elemAt' called with index 3 on a list of size 3")
     |}];
@@ -1648,7 +1570,6 @@ let%expect_test "builtins.elemAt" =
         ┌─ «string»:1:1
       1 │  builtins.elemAt [ 1 2 3 ] (-1)
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        = while calling the 'elemAt' builtin
     (Nox.Diagnostic.Error
      "1:1: 'builtins.elemAt' called with index -1 on a list of size 3")
     |}];
@@ -1660,7 +1581,6 @@ let%expect_test "builtins.elemAt" =
       1 │  builtins.elemAt [ 1 ] "0"
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: "0"
-        = while calling the 'elemAt' builtin
     (Nox.Diagnostic.Error "1:1: expected an integer but found a string")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "elemAt [ 1 ] 0");
@@ -1694,7 +1614,6 @@ let%expect_test "builtins.attrNames" =
       1 │  builtins.attrNames [ ]
         │  ^^^^^^^^^^^^^^^^^^^^^^
         = value: [ ]
-        = while calling the 'attrNames' builtin
     (Nox.Diagnostic.Error "1:1: expected a set but found a list")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "attrNames { }");
@@ -1728,7 +1647,6 @@ let%expect_test "builtins.elem" =
       1 │  builtins.elem 1 "abc"
         │  ^^^^^^^^^^^^^^^^^^^^^
         = value: "abc"
-        = while calling the 'elem' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found a string")
     |}]
 ;;
@@ -1748,7 +1666,6 @@ let%expect_test "builtins.tail" =
         ┌─ «string»:1:1
       1 │  builtins.tail [ ]
         │  ^^^^^^^^^^^^^^^^^
-        = while calling the 'tail' builtin
     (Nox.Diagnostic.Error "1:1: 'builtins.tail' called on an empty list")
     |}]
 ;;
@@ -1778,8 +1695,6 @@ let%expect_test "builtins.foldl'" =
       1 │  builtins.foldl' (a: b: b) 0 [ (throw "a") 1 ]
         │                                 ^^^^^^^^^
         = a
-        = while calling the 'throw' builtin
-        = while calling the 'foldl'' builtin
     (Nox.Diagnostic.Error "1:32: an error was thrown with the following message")
     |}];
   (* So is the initial value, if the list is empty *)
@@ -1792,8 +1707,6 @@ let%expect_test "builtins.foldl'" =
       1 │  builtins.foldl' (a: b: a) (throw "nul") [ ]
         │                             ^^^^^^^^^^^
         = nul
-        = while calling the 'throw' builtin
-        = while calling the 'foldl'' builtin
     (Nox.Diagnostic.Error "1:28: an error was thrown with the following message")
     |}];
   (* The function is checked even if the list is empty *)
@@ -1805,7 +1718,6 @@ let%expect_test "builtins.foldl'" =
       1 │  builtins.foldl' 1 0 [ ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'foldl'' builtin
     (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
     |}]
 ;;
@@ -1826,7 +1738,6 @@ let%expect_test "builtins.concatMap" =
       1 │  builtins.concatMap (x: x) [ 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'concatMap' builtin
     (Nox.Diagnostic.Error "1:1: expected a list but found an integer")
     |}];
   (* The function is checked even if the list is empty *)
@@ -1838,7 +1749,6 @@ let%expect_test "builtins.concatMap" =
       1 │  builtins.concatMap 1 [ ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'concatMap' builtin
     (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
     |}]
 ;;
@@ -1875,7 +1785,6 @@ let%expect_test "builtins.sort" =
       1 │  builtins.sort 1 [ 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'sort' builtin
     (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
     |}];
   (* Every element is forced, even with nothing to compare it to *)
@@ -1888,8 +1797,6 @@ let%expect_test "builtins.sort" =
       1 │  builtins.sort (a: b: a < b) [ (throw "a") ]
         │                                 ^^^^^^^^^
         = a
-        = while calling the 'throw' builtin
-        = while calling the 'sort' builtin
     (Nox.Diagnostic.Error "1:32: an error was thrown with the following message")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.sort (a: b: 1) [ 1 2 ]");
@@ -1900,7 +1807,6 @@ let%expect_test "builtins.sort" =
       1 │  builtins.sort (a: b: 1) [ 1 2 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'sort' builtin
     (Nox.Diagnostic.Error "1:1: expected a Boolean but found an integer")
     |}]
 ;;
@@ -1927,7 +1833,6 @@ let%expect_test "builtins.groupBy" =
       1 │  builtins.groupBy (x: 1) [ 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'groupBy' builtin
     (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "builtins.groupBy 1 [ ]");
@@ -1938,7 +1843,6 @@ let%expect_test "builtins.groupBy" =
       1 │  builtins.groupBy 1 [ ]
         │  ^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'groupBy' builtin
     (Nox.Diagnostic.Error "1:1: expected a function but found an integer")
     |}]
 ;;
@@ -1971,7 +1875,6 @@ let%expect_test "builtins.listToAttrs" =
       1 │  builtins.listToAttrs [ { name = "a"; } ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = in a {name=...; value=...;} pair
-        = while calling the 'listToAttrs' builtin
     (Nox.Diagnostic.Error "1:1: attribute 'value' missing")
     |}];
   require_does_raise (fun () ->
@@ -1983,7 +1886,6 @@ let%expect_test "builtins.listToAttrs" =
       1 │  builtins.listToAttrs [ { value = 1; } ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = in a {name=...; value=...;} pair
-        = while calling the 'listToAttrs' builtin
     (Nox.Diagnostic.Error "1:1: attribute 'name' missing")
     |}];
   require_does_raise (fun () ->
@@ -1995,7 +1897,6 @@ let%expect_test "builtins.listToAttrs" =
       1 │  builtins.listToAttrs [ { name = 1; value = 1; } ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'listToAttrs' builtin
     (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
     |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.listToAttrs [ 1 ]|});
@@ -2006,7 +1907,6 @@ let%expect_test "builtins.listToAttrs" =
       1 │  builtins.listToAttrs [ 1 ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
-        = while calling the 'listToAttrs' builtin
     (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
     |}]
 ;;
@@ -2028,7 +1928,6 @@ let%expect_test "builtins.attrValues" =
       1 │  builtins.attrValues [ ]
         │  ^^^^^^^^^^^^^^^^^^^^^^^
         = value: [ ]
-        = while calling the 'attrValues' builtin
     (Nox.Diagnostic.Error "1:1: expected a set but found a list")
     |}];
   require_does_raise (fun () -> test_parse_and_eval "attrValues { }");
@@ -2060,7 +1959,6 @@ let%expect_test "builtins.functionArgs" =
         ┌─ «string»:1:1
       1 │  builtins.functionArgs 4
         │  ^^^^^^^^^^^^^^^^^^^^^^^
-        = while calling the 'functionArgs' builtin
     (Nox.Diagnostic.Error "1:1: 'functionArgs' requires a function")
     |}]
 ;;
@@ -2080,7 +1978,6 @@ let%expect_test "builtins.addErrorContext" =
       1 │  builtins.addErrorContext "counting" (throw "oh no")
         │                                       ^^^^^^^^^^^^^
         = oh no
-        = while calling the 'throw' builtin
         = counting
     (Nox.Diagnostic.Error "1:38: an error was thrown with the following message")
     |}];
@@ -2095,7 +1992,6 @@ let%expect_test "builtins.addErrorContext" =
       1 │  builtins.addErrorContext "outer" (builtins.addErrorContext "inner" (throw "oh no"))
         │                                                                      ^^^^^^^^^^^^^
         = oh no
-        = while calling the 'throw' builtin
         = inner
         = outer
     (Nox.Diagnostic.Error "1:69: an error was thrown with the following message")
@@ -2114,7 +2010,6 @@ let%expect_test "builtins.addErrorContext" =
       1 │  builtins.addErrorContext "counting" [ (throw "oh no") ]
         │                                         ^^^^^^^^^^^^^
         = oh no
-        = while calling the 'throw' builtin
     (Nox.Diagnostic.Error "1:40: an error was thrown with the following message")
     |}];
   require_does_raise (fun () ->
@@ -2138,7 +2033,6 @@ let%expect_test "builtins.addErrorContext" =
       1 │  builtins.addErrorContext (throw "message") (throw "oh no")
         │                            ^^^^^^^^^^^^^^^
         = message
-        = while calling the 'throw' builtin
         = while evaluating the error message passed to builtins.addErrorContext
     (Nox.Diagnostic.Error "1:27: an error was thrown with the following message")
     |}]

@@ -45,7 +45,6 @@ Strings that aren't absolute paths, and values that aren't strings, are errors:
       ┌─ «string»:1:1
     1 │  builtins.pathExists "relative"
       │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
-      = while calling the 'pathExists' builtin
   [1]
 
   $ nox eval -expr 'builtins.pathExists ""'
@@ -53,7 +52,6 @@ Strings that aren't absolute paths, and values that aren't strings, are errors:
       ┌─ «string»:1:1
     1 │  builtins.pathExists ""
       │  ^^^^^^^^^^^^^^^^^^^^^^ 
-      = while calling the 'pathExists' builtin
   [1]
 
   $ nox eval -expr 'builtins.pathExists [ ]'
@@ -62,7 +60,6 @@ Strings that aren't absolute paths, and values that aren't strings, are errors:
     1 │  builtins.pathExists [ ]
       │  ^^^^^^^^^^^^^^^^^^^^^^^ 
       = value: [ ]
-      = while calling the 'pathExists' builtin
   [1]
 
 So is not being able to check:
@@ -74,6 +71,5 @@ So is not being able to check:
       ┌─ «string»:1:1
     1 │  builtins.pathExists ./noperm/x
       │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
-      = while calling the 'pathExists' builtin
   [1]
   $ chmod 755 noperm

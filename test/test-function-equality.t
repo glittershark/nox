@@ -21,7 +21,6 @@ With -error-on-function-equality, comparing two different functions is an error 
       │                          ^^^^^^^^^^^^^^^^^^^^^ 
       = value: <lambda>
       = value: <lambda>
-      = while calling the 'elem' builtin
   [1]
   $ nox eval -error-on-function-equality -expr 'let f = x: x; g = f; in { a = f; } != { a = g; }'
   error: comparing functions for equality, which can give a different result than nix
