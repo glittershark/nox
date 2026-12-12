@@ -54,7 +54,9 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   match expr.desc with
   | Lit v -> v
   | Ident ident -> Env.find_exn par env ~loc:expr.loc ~ident
-  | String_lit { parts } -> String (eval_string_parts par ~env parts)
+  | String_lit { parts } ->
+    let #(s, context) = eval_string_parts par ~env parts in
+    Value.create_string_with_context s context
   (* short-circuiting binops *)
   | Bin_op { lhs; op = (And | Or | Imply) as op; rhs } ->
     let lhs_v = eval par ~env lhs in
@@ -195,7 +197,13 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
            | _ -> Stop (eval par ~env default)))
       ~finish:fst [@nontail]
   | Path_lit { parts } ->
-    let raw = eval_string_parts par ~env parts in
+    let #(raw, context) = eval_string_parts par ~env parts in
+    (match context with
+     | Null -> ()
+     | This _ ->
+       Diagnostic.raise
+         ~loc:expr.loc
+         "a string that refers to a store path cannot be appended to a path");
     let path = File_path.of_string raw in
     let path =
       File_path.make_absolute ~under:(Env.directory env) path
@@ -590,94 +598,201 @@ and eval_binding_name par ~env (attr : Ast.attr) : Ident.t or_null =
     (match Value.recursive_force par (eval par ~env expr) with
      | Null -> Null
      | v ->
-       This
-         (Ident.of_string
-            (coerce_to_string
-               par
-               ~env
-               ~loc:expr.loc
-               ~kind:Value.Coercion_kind.for_string_interpolation
-               v)))
+       let #(s, context) =
+         coerce_to_string_with_context
+           par
+           ~env
+           ~loc:expr.loc
+           ~kind:Value.Coercion_kind.for_string_interpolation
+           v
+       in
+       Value.check_no_context ~loc:expr.loc s context;
+       This (Ident.of_string s))
   | _ -> This (eval_attr par ~env attr)
 
 and eval_attr par ~env (attr : Ast.attr) =
   match attr.name with
   | Ident_attr i -> i
-  | String_attr parts -> Ident.of_string (eval_string_parts par ~env parts)
+  | String_attr parts ->
+    let #(s, context) = eval_string_parts par ~env parts in
+    (* Attribute names can't refer to store paths *)
+    Value.check_no_context ~loc:attr.loc s context;
+    Ident.of_string s
 
-and eval_string_parts par ~env parts =
-  Parallel.Arrays.Iarray.fold
-    par
-    (Parallel.Arrays.Iarray.of_iarray parts)
-    ~init:(fun () -> "")
-    ~f:(fun par acc part ->
-      acc
-      ^
-      match part with
-      | Lit s -> s
-      | Interp expr ->
-        expr
-        |> eval ~env par
-        |> coerce_to_string
-             par
-             ~env
-             ~loc:expr.loc
-             ~kind:Value.Coercion_kind.for_string_interpolation)
-    ~combine:(fun par s1 s2 -> s1 ^ s2)
-
-(* Nix's [EvalState::coerceToString] *)
-and coerce_to_string par ~env ~loc ~(kind : Value.Coercion_kind.t) (v : Value.t) =
-  let v = Value.recursive_force par v in
-  let cannot_coerce what =
-    Diagnostic.raise
-      ~loc
-      ~notes:[ Value.describe_for_note v ]
-      [%string "cannot coerce %{what} to a string"]
+and eval_string_parts par ~env parts : #(string * String_context.t or_null) =
+  let eval_part par (part : Ast.string_part) : Value.t =
+    match part with
+    | Lit _ -> Null
+    | Interp expr ->
+      eval ~env par expr
+      |> coerce_to_string_value
+           par
+           ~env
+           ~loc:expr.loc
+           ~kind:Value.Coercion_kind.for_string_interpolation
   in
-  match v with
-  | String s -> s
-  | Path _ when kind.import_paths ->
-    Diagnostic.raise ~loc "TODO: importing paths into the store isn't implemented"
-  | Path p -> File_path.Absolute.to_string p
-  | Attrs { attrs } as self ->
-    (match Map.find attrs (Ident.of_string "__toString") with
-     | Some to_string ->
-       apply par ~env ~loc to_string [: self :] |> coerce_to_string par ~env ~loc ~kind
-     | None ->
-       (match Map.find attrs (Ident.of_string "outPath") with
-        | Some out_path -> coerce_to_string par ~env ~loc ~kind out_path
-        | None -> cannot_coerce "a set"))
-  | Bool true when kind.strong -> "1"
-  | (Bool false | Null) when kind.strong -> ""
-  | Integer i when kind.strong -> I64.to_string i
-  (* Like C++'s [std::to_string] *)
-  | Float f when kind.strong -> sprintf "%f" f
-  | List elts when kind.strong ->
-    let strings =
-      elts
+  let values =
+    (* Forking only helps with more than one interpolation *)
+    if Iarray.count parts ~f:(function
+         | Ast.Interp _ -> true
+         | Lit _ -> false)
+       <= 1
+    then Iarray.map parts ~f:(fun part -> eval_part par part)
+    else
+      parts
       |> Parallel.Arrays.Iarray.of_iarray
-      |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
-        coerce_to_string par ~env ~loc ~kind elt)
+      |> Parallel.Arrays.Iarray.map par ~f:eval_part
       |> Parallel.Arrays.Iarray.to_iarray
-    in
-    let buf = Buffer.create 16 in
-    Iarray.iteri strings ~f:(fun i s ->
-      Buffer.add_string buf s;
-      (* Elements are separated by spaces, except after empty lists *)
-      let is_empty_list =
-        match Value.recursive_force par (Iarray.get elts i) with
-        | List l -> Iarray.is_empty l
-        | _ -> false
-      in
-      if i < Iarray.length strings - 1 && not is_empty_list then Buffer.add_char buf ' ');
-    Buffer.contents buf
-  | Null -> cannot_coerce "null"
-  | Bool _ -> cannot_coerce "a Boolean"
-  | Integer _ -> cannot_coerce "an integer"
-  | Float _ -> cannot_coerce "a float"
-  | List _ -> cannot_coerce "a list"
-  | Lambda _ | Builtin _ -> cannot_coerce "a function"
-  | Thunk _ -> assert false
+  in
+  let part_string i : string =
+    match Iarray.unsafe_get parts i with
+    | Lit s -> s
+    | Interp _ ->
+      (match Value.string_or_null (Iarray.unsafe_get values i) with
+       | This s -> s
+       | Null -> assert false)
+  in
+  let context =
+    Iarray.fold values ~init:Null ~f:(fun acc v ->
+      String_context.union_or_null acc (Value.context v))
+  in
+  let n = Iarray.length parts in
+  if n = 1
+  then #(part_string 0, context)
+  else (
+    (* Copy the parts into the result once *)
+    let mutable length = 0 in
+    for i = 0 to n - 1 do
+      length <- length + String.length (part_string i)
+    done;
+    let buf = Bytes.create length in
+    let mutable pos = 0 in
+    for i = 0 to n - 1 do
+      let s = part_string i in
+      Bytes.From_string.blit
+        ~src:s
+        ~src_pos:0
+        ~dst:buf
+        ~dst_pos:pos
+        ~len:(String.length s);
+      pos <- pos + String.length s
+    done;
+    #(Bytes.unsafe_to_string ~no_mutation_while_string_reachable:buf, context))
+
+and coerce_to_string_value par ~env ~loc ~kind v : Value.t =
+  let v = Value.recursive_force par v in
+  if Value.is_string v
+  then v
+  else (
+    let #(s, context) = coerce_to_string_with_context par ~env ~loc ~kind v in
+    Value.create_string_with_context s context)
+
+and coerce_to_string par ~env ~loc ~kind v =
+  let #(s, _context) = coerce_to_string_with_context par ~env ~loc ~kind v in
+  s
+
+and coerce_to_string_with_context
+  par
+  ~env
+  ~loc
+  ~(kind : Value.Coercion_kind.t)
+  (v : Value.t)
+  : #(string * String_context.t or_null)
+  =
+  let v = Value.recursive_force par v in
+  let no_context s = #(s, Null) in
+  let cannot_coerce what =
+    match
+      Diagnostic.raise
+        ~loc
+        ~notes:[ Value.describe_for_note v ]
+        [%string "cannot coerce %{what} to a string"]
+    with
+    | (_ : Nothing.t) -> .
+  in
+  match Value.string_or_null v with
+  | This s -> #(s, Value.context v)
+  | Null ->
+    (match v with
+     | Path _ when kind.import_paths ->
+       (match
+          Diagnostic.raise ~loc "TODO: importing paths into the store isn't implemented"
+        with
+        | (_ : Nothing.t) -> .)
+     | Path p -> no_context (File_path.Absolute.to_string p)
+     | Attrs { attrs } as self ->
+       (match Map.find attrs (Ident.of_string "__toString") with
+        | Some to_string ->
+          apply par ~env ~loc to_string [: self :]
+          |> coerce_to_string_with_context par ~env ~loc ~kind
+        | None ->
+          (match Map.find attrs (Ident.of_string "outPath") with
+           | Some out_path -> coerce_to_string_with_context par ~env ~loc ~kind out_path
+           | None -> cannot_coerce "a set"))
+     | Bool true when kind.strong -> no_context "1"
+     | (Bool false | Null) when kind.strong -> no_context ""
+     | Integer i when kind.strong -> no_context (I64.to_string i)
+     | Float f when kind.strong -> no_context (sprintf "%f" f)
+     | List elts when kind.strong ->
+       (* Each element as a string value, except that empty lists are kept as they are,
+          since no space follows them. A non-empty list is coerced to a string, so a list
+          in [values] is empty. *)
+       let values =
+         elts
+         |> Parallel.Arrays.Iarray.of_iarray
+         |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
+           match Value.recursive_force par elt with
+           | List l as empty when Iarray.is_empty l -> empty
+           | elt -> coerce_to_string_value par ~env ~loc ~kind elt)
+         |> Parallel.Arrays.Iarray.to_iarray
+       in
+       let n = Iarray.length values in
+       let chars (v : Value.t) =
+         match Value.string_or_null v with
+         | This s -> s
+         | Null -> ""
+       in
+       (* Elements are separated by spaces, except after empty lists *)
+       let has_space_after i =
+         i < n - 1
+         &&
+         match Iarray.unsafe_get values i with
+         | List _ -> false
+         | _ -> true
+       in
+       let length =
+         Iarray.foldi values ~init:0 ~f:(fun i length v ->
+           length + String.length (chars v) + Bool.to_int (has_space_after i))
+       in
+       let buf = Bytes.create length in
+       let (_ : int) =
+         Iarray.foldi values ~init:0 ~f:(fun i pos v ->
+           let s = chars v in
+           Bytes.From_string.blit
+             ~src:s
+             ~src_pos:0
+             ~dst:buf
+             ~dst_pos:pos
+             ~len:(String.length s);
+           let pos = pos + String.length s in
+           if has_space_after i
+           then (
+             Bytes.set buf pos ' ';
+             pos + 1)
+           else pos)
+       in
+       let context =
+         Iarray.fold values ~init:Null ~f:(fun context v ->
+           String_context.union_or_null context (Value.context v))
+       in
+       #(Bytes.unsafe_to_string ~no_mutation_while_string_reachable:buf, context)
+     | Null -> cannot_coerce "null"
+     | Bool _ -> cannot_coerce "a Boolean"
+     | Integer _ -> cannot_coerce "an integer"
+     | Float _ -> cannot_coerce "a float"
+     | List _ -> cannot_coerce "a list"
+     | Lambda _ | Builtin _ -> cannot_coerce "a function"
+     | String _ | String_with_context _ | Thunk _ -> assert false)
 
 and coerce_to_path par ~env ~loc (v : Value.t) =
   match Value.recursive_force par v with

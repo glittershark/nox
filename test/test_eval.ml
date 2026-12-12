@@ -1911,7 +1911,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-context-introspection.nix)
         (err
-         "eval-okay-context-introspection.nix:LINE:COL: error: attribute 'getContext' missing"))
+         "eval-okay-context-introspection.nix:LINE:COL: error: TODO: importing paths into the store isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2276,7 +2276,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-substring-context.nix)
         (err
-         "eval-okay-substring-context.nix:LINE:COL: error: undefined variable 'getContext'"))
+         "eval-okay-substring-context.nix:LINE:COL: error: attribute 'derivation' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

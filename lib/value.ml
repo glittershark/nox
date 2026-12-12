@@ -19,7 +19,11 @@ module T = struct
     | Bool of bool
     | Integer of i64
     | Float of (float[@quickcheck.generator Float.gen_normal])
-    | String of string (* TODO: context *)
+    | String of string
+    | String_with_context of
+        { s : string
+        ; context : String_context.t
+        }
     | Path of File_path.Absolute.t
     | Attrs of attrs
     | List of t iarray
@@ -107,6 +111,27 @@ let escape_string s =
   Buffer.contents out
 ;;
 
+let create_string_with_context s (context : String_context.t or_null) : t =
+  match context with
+  | Null -> String s
+  | This context -> String_with_context { s; context }
+;;
+
+let context : t -> String_context.t or_null = function
+  | String_with_context { s = _; context } -> This context
+  | _ -> Null
+;;
+
+let string_or_null : t -> string or_null = function
+  | String s | String_with_context { s; context = _ } -> This s
+  | _ -> Null
+;;
+
+let is_string : t -> bool = function
+  | String _ | String_with_context _ -> true
+  | _ -> false
+;;
+
 (* Values that print the same way whether or not we force thunks *)
 let scalar_to_string : t -> string or_null = function
   | Null -> This "null"
@@ -117,7 +142,7 @@ let scalar_to_string : t -> string or_null = function
      prints NaN with its sign, which OCaml's [%g] doesn't. *)
   | Float f when Float.is_nan f -> This (if Float.ieee_negative f then "-nan" else "nan")
   | Float f -> This (sprintf "%g" f)
-  | String s ->
+  | String s | String_with_context { s; context = _ } ->
     let escaped = escape_string s in
     This [%string {|"%{escaped}"|}]
   | Path p -> This (File_path.Absolute.to_string p)
@@ -158,7 +183,7 @@ let type_name : t -> string = function
   | Bool _ -> "a Boolean"
   | Integer _ -> "an integer"
   | Float _ -> "a float"
-  | String _ -> "a string"
+  | String _ | String_with_context _ -> "a string"
   | Path _ -> "a path"
   | Attrs _ -> "a set"
   | List _ -> "a list"
@@ -170,7 +195,15 @@ let type_name : t -> string = function
 let is_callable = function
   | Lambda _ | Builtin _ -> true
   | Attrs { attrs } -> Map.mem attrs (Ident.of_string "__functor")
-  | Null | Bool _ | Integer _ | Float _ | String _ | Path _ | List _ | Thunk _ -> false
+  | Null
+  | Bool _
+  | Integer _
+  | Float _
+  | String _
+  | String_with_context _
+  | Path _
+  | List _
+  | Thunk _ -> false
 ;;
 
 let describe_for_note v = "value: " ^ describe v
@@ -181,6 +214,34 @@ let type_error ?labels ~loc ~expected v =
     ~loc
     ~notes:[ describe_for_note v ]
     [%string "expected %{expected} but found %{type_name v}"]
+;;
+
+let string_exn par ~loc v =
+  match recursive_force par v with
+  | String s | String_with_context { s; context = _ } -> s
+  | v -> type_error ~loc ~expected:"a string" v
+;;
+
+let raise_context ~loc s context =
+  Diagnostic.raise
+    ~loc
+    [%string
+      "the string %{Diagnostic.quote s} is not allowed to refer to a store path (such as \
+       %{Diagnostic.quote (String_context.Element.to_string (String_context.first \
+       context))})"]
+;;
+
+let check_no_context ~loc s (context : String_context.t or_null) =
+  match context with
+  | Null -> ()
+  | This context -> raise_context ~loc s context
+;;
+
+let string_without_context_exn par ~loc v =
+  match recursive_force par v with
+  | String s -> s
+  | String_with_context { s; context } -> raise_context ~loc s context
+  | v -> type_error ~loc ~expected:"a string" v
 ;;
 
 let overflow ~loc ~verb ~op i1 i2 : unit =
@@ -253,8 +314,15 @@ let arith par ~loc v1 v2 ~op ~int ~float =
 ;;
 
 let plus par ~loc v1 v2 =
-  match #(recursive_force par v1, recursive_force par v2) with
+  let v1 = recursive_force par v1 in
+  let v2 = recursive_force par v2 in
+  match #(v1, v2) with
   | #(String s1, String s2) -> String (s1 ^ s2)
+  | #( (String s1 | String_with_context { s = s1; context = _ })
+     , (String s2 | String_with_context { s = s2; context = _ }) ) ->
+    create_string_with_context
+      (s1 ^ s2)
+      (String_context.union_or_null (context v1) (context v2))
   | #(v1, v2) -> arith_forced ~loc v1 v2 ~op:"+" ~int:Checked.add ~float:Float.( + )
 ;;
 
@@ -295,7 +363,8 @@ let rec compare (par : Parallel.t @ local) ~loc v1 v2 =
   | #(Float f1, Float f2) -> compare_float f1 f2
   | #(Integer i1, Float f2) -> compare_float (float_of_i64 i1) f2
   | #(Float f1, Integer i2) -> compare_float f1 (float_of_i64 i2)
-  | #(String s1, String s2) -> String.compare s1 s2
+  | #( (String s1 | String_with_context { s = s1; context = _ })
+     , (String s2 | String_with_context { s = s2; context = _ }) ) -> String.compare s1 s2
   | #(Path p1, Path p2) ->
     String.compare (File_path.Absolute.to_string p1) (File_path.Absolute.to_string p2)
   | #(List l1, List l2) ->
@@ -336,6 +405,10 @@ module Round_trippable = struct
     | Integer of i64
     | Float of float
     | String of string
+    | String_with_context of
+        { s : string
+        ; context : String_context.t
+        }
     | Path of File_path.Absolute.t
     | Attrs of attrs
     | List of T.t iarray
@@ -350,8 +423,9 @@ module Round_trippable = struct
   let _generated : t -> bool = function
     | Null | Bool _ | Integer _ | Float _ | String _ | Path _ | Attrs _ | List _ | Thunk _
       -> true
-    (* Lambdas and builtins print in ways which can't be parsed *)
-    | Lambda _ | Builtin _ -> false
+    (* Lambdas and builtins print in ways which can't be parsed, and string context isn't
+       printed *)
+    | String_with_context _ | Lambda _ | Builtin _ -> false
   ;;
 
   let quickcheck_shrinker = Base_quickcheck.Shrinker.atomic
@@ -438,8 +512,10 @@ let rec equal par ~loc a b =
   | Integer _, _ -> false
   | Float f1, Float f2 -> [%equal: float] f1 f2
   | Float _, _ -> false
-  | String s1, String s2 -> [%equal: string] s1 s2
-  | String _, _ -> false
+  | ( (String s1 | String_with_context { s = s1; context = _ })
+    , (String s2 | String_with_context { s = s2; context = _ }) ) ->
+    [%equal: string] s1 s2
+  | (String _ | String_with_context _), _ -> false
   | Path p1, Path p2 -> File_path.Absolute.equal p1 p2
   | Path _, _ -> false
   | Attrs a1, Attrs a2 ->
@@ -508,3 +584,5 @@ let check_function_exn par ~loc t =
   let v = recursive_force par t in
   if not (is_callable v) then type_error ~loc ~expected:"a function" v
 ;;
+
+let check_string_exn par ~loc t = ignore (string_exn par ~loc t : string)

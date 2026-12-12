@@ -2,10 +2,16 @@ open! Core
 module Ast = Ast
 module Location = Location
 module Ident = Ident
-module Value = Value
+
+module Value = struct
+  include Value
+  module String_context = String_context
+end
+
 module Parser = Parser
 module Diagnostic = Diagnostic
 module Report = Report
+module Store_path = Store_path
 
 (* Referring to a value in [Import_cache] makes sure it's linked, so that it registers
    [import] with [Builtins]. A module alias isn't enough: it doesn't count as a dependency

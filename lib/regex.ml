@@ -17,11 +17,7 @@ let of_string pattern =
 ;;
 
 let of_value_exn par ~loc v =
-  let pattern =
-    match Value.recursive_force par v with
-    | String s -> s
-    | v -> Value.type_error ~loc ~expected:"a string" v
-  in
+  let pattern = Value.string_without_context_exn par ~loc v in
   match of_string pattern with
   | This t -> t
   | Null ->

@@ -32,7 +32,8 @@ val apply1
   -> Value.t
   -> Value.t
 
-(** Coerce a value to a string. This is nix's [EvalState::coerceToString]. *)
+(** Coerce a value to a string, ignoring its context. This is nix's
+    [EvalState::coerceToString]. *)
 val coerce_to_string
   :  Parallel.t @ local
   -> env:Env.t
@@ -40,6 +41,25 @@ val coerce_to_string
   -> kind:Value.Coercion_kind.t
   -> Value.t
   -> string
+
+(** Like [coerce_to_string], but returns a string value, [String] or
+    [String_with_context]. A string is returned as it is, without allocating. *)
+val coerce_to_string_value
+  :  Parallel.t @ local
+  -> env:Env.t
+  -> loc:Location.t
+  -> kind:Value.Coercion_kind.t
+  -> Value.t
+  -> Value.t
+
+(** Like [coerce_to_string], but also returns the string's context *)
+val coerce_to_string_with_context
+  :  Parallel.t @ local
+  -> env:Env.t
+  -> loc:Location.t
+  -> kind:Value.Coercion_kind.t
+  -> Value.t
+  -> #(string * String_context.t or_null)
 
 (** Coerce a value to an absolute path: a path, or a string (or something that coerces to
     one without copying anything to the store) that starts with [/]. [.] and [..] in a

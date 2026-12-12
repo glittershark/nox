@@ -9,7 +9,11 @@ type value =
   | Bool of bool
   | Integer of i64
   | Float of float
-  | String of string (* TODO: context *)
+  | String of string
+  | String_with_context of
+      { s : string
+      ; context : String_context.t
+      }
   | Path of File_path.Absolute.t
   | Attrs of attrs
   | List of value iarray

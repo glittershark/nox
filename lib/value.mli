@@ -31,7 +31,11 @@ type t = Types.value =
   | Bool of bool
   | Integer of i64
   | Float of float
-  | String of string (* TODO: context *)
+  | String of string
+  | String_with_context of
+      { s : string
+      ; context : String_context.t
+      }
   | Path of File_path.Absolute.t
   | Attrs of Attrs.t
   | List of t iarray
@@ -41,6 +45,19 @@ type t = Types.value =
 [@@deriving sexp_of, quickcheck]
 
 val thunk : (Parallel.t @ local -> t) @ once portable -> t
+
+(** Construct a string with context *)
+val create_string_with_context : string -> String_context.t or_null -> t
+
+(** The context of a WHNF value. Returns [Null] unless [t] is a [String_with_context] *)
+val context : t -> String_context.t or_null
+
+(** The string content of a WHNF value, ignoring its context, or [Null] if it isn't a
+    string. *)
+val string_or_null : t -> string or_null
+
+(** Whether a value that's been forced is a string, with or without context *)
+val is_string : t -> bool
 
 module (Round_trippable @@ nonportable) : sig @@ portable
   type nonrec t = t [@@deriving sexp_of]
@@ -105,6 +122,16 @@ val type_error
   -> t
   -> 'a
 
+(** The string context of a value, ignoring its context. Raises if [t] isn't a string. *)
+val string_exn : Parallel.t @ local -> loc:Location.t -> t -> string
+
+(** Like [string_exn], but also raises if the string has context, for strings that can't
+    refer to store paths, like attribute names *)
+val string_without_context_exn : Parallel.t @ local -> loc:Location.t -> t -> string
+
+(** Raise if [context] isn't [Null], for a string [s] that can't refer to store paths *)
+val check_no_context : loc:Location.t -> string -> String_context.t or_null -> unit
+
 (** Whether comparing two different functions for equality is an error, rather than
     [false]. Which functions count as the same (see [equal]) isn't always the same as in
     Nix, so this finds comparisons whose results could differ. *)
@@ -163,3 +190,5 @@ val to_path_exn : Parallel.t @ local -> loc:Location.t -> t -> File_path.Absolut
 
 (** Check that the value [is_callable], after forcing it *)
 val check_function_exn : Parallel.t @ local -> loc:Location.t -> t -> unit
+
+val check_string_exn : Parallel.t @ local -> loc:Location.t -> t -> unit

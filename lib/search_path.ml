@@ -86,10 +86,7 @@ let of_value par ~env ~loc value =
     let prefix =
       match Map.find_or_null entry.attrs (Ident.of_string "prefix") with
       | Null -> ""
-      | This prefix ->
-        (match Value.recursive_force par prefix with
-         | String prefix -> prefix
-         | v -> Value.type_error ~loc ~expected:"a string" v)
+      | This prefix -> Value.string_without_context_exn par ~loc prefix
     in
     { Entry.prefix; path })
   |> Parallel.Arrays.Iarray.to_iarray

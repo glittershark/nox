@@ -352,6 +352,11 @@ let%expect_test "toString of lists" =
   (* ...but is added after other elements that are empty strings *)
   test_parse_and_eval {|toString [ "" null false "" ]|};
   [%expect {| "   " |}];
+  (* ...including a list that isn't empty, but is an empty string *)
+  test_parse_and_eval "toString [ [ [ ] ] 1 ]";
+  [%expect {| " 1" |}];
+  test_parse_and_eval "toString [ 1 [ ] ]";
+  [%expect {| "1 " |}];
   test_parse_and_eval "toString (builtins.genList (x: x) 10)";
   [%expect {| "0 1 2 3 4 5 6 7 8 9" |}];
   require_does_raise (fun () -> test_parse_and_eval "toString [ 1 { } ]");
@@ -2069,5 +2074,273 @@ let%expect_test "builtins.hasAttr" =
         │  ^^^^^^^^^^^^^^^^^^^^^^
         = value: 1
     (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
+    |}]
+;;
+
+(* [s] refers to a store path, and [t] to a derivation's outputs *)
+let with_contexts expr =
+  test_parse_and_eval
+    ({|let
+         b = builtins;
+         s = b.appendContext "s" { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; };
+         t = b.appendContext "t" { "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bar.drv" = { outputs = [ "out" "dev" ]; allOutputs = true; }; };
+       in |}
+     ^ expr)
+;;
+
+let%expect_test "builtins.appendContext and builtins.getContext" =
+  with_contexts "b.getContext s";
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; } |}];
+  with_contexts "b.getContext t";
+  [%expect
+    {| { "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bar.drv" = { allOutputs = true; outputs = [ "dev" "out" ]; }; } |}];
+  test_parse_and_eval {|builtins.getContext "plain"|};
+  [%expect {| { } |}];
+  (* Contexts are merged *)
+  with_contexts
+    {|b.getContext (b.appendContext t { "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bar.drv" = { path = true; outputs = [ "lib" ]; }; })|};
+  [%expect
+    {| { "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bar.drv" = { allOutputs = true; outputs = [ "dev" "lib" "out" ]; path = true; }; } |}];
+  (* Store paths are canonicalized *)
+  test_parse_and_eval
+    {|builtins.getContext (builtins.appendContext "" { "/nix//store/./aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo/" = { path = true; }; })|};
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; } |}];
+  (* Paths with different kinds of elements, interleaved *)
+  test_parse_and_eval
+    {|builtins.getContext (builtins.appendContext "" {
+        "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-a.drv" = { allOutputs = true; };
+        "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-b" = { path = true; };
+        "/nix/store/cccccccccccccccccccccccccccccccc-c.drv" = { outputs = [ "out" ]; };
+        "/nix/store/dddddddddddddddddddddddddddddddd-d.drv" = { path = true; outputs = [ "out" "dev" ]; };
+      })|};
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-a.drv" = { allOutputs = true; }; "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-b" = { path = true; }; "/nix/store/cccccccccccccccccccccccccccccccc-c.drv" = { outputs = [ "out" ]; }; "/nix/store/dddddddddddddddddddddddddddddddd-d.drv" = { outputs = [ "dev" "out" ]; path = true; }; } |}];
+  (* Nothing is added for a path with none of [path], [allOutputs] or [outputs] *)
+  test_parse_and_eval
+    {|builtins.hasContext (builtins.appendContext "" { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = false; }; })|};
+  [%expect {| false |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.appendContext "" { "/tmp/foo" = { path = true; }; }|});
+  [%expect
+    {|
+    error: context key '/tmp/foo' is not a store path
+        ┌─ «string»:1:1
+      1 │  builtins.appendContext "" { "/tmp/foo" = { path = true; }; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: context key '/tmp/foo' is not a store path")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.appendContext "" { "/nix/store/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-foo" = { path = true; }; }|});
+  [%expect
+    {|
+    error: context key '/nix/store/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-foo' is not a store path
+        ┌─ «string»:1:1
+      1 │  builtins.appendContext "" { "/nix/store/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-foo" = { path = true; }; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: context key '/nix/store/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-foo' is not a store path")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.appendContext "" { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { outputs = [ "out" ]; }; }|});
+  [%expect
+    {|
+    error: tried to add derivation output context of /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo, which is not a derivation, to a string
+        ┌─ «string»:1:1
+      1 │  builtins.appendContext "" { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { outputs = [ "out" ]; }; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: tried to add derivation output context of /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo, which is not a derivation, to a string")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.appendContext "" { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { allOutputs = true; }; }|});
+  [%expect
+    {|
+    error: tried to add all-outputs context of /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo, which is not a derivation, to a string
+        ┌─ «string»:1:1
+      1 │  builtins.appendContext "" { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { allOutputs = true; }; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: tried to add all-outputs context of /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo, which is not a derivation, to a string")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.getContext ./foo");
+  [%expect
+    {|
+    error: expected a string but found a path
+        ┌─ «string»:1:1
+      1 │  builtins.getContext ./foo
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: /eval/directory/foo
+    (Nox.Diagnostic.Error "1:1: expected a string but found a path")
+    |}]
+;;
+
+let%expect_test "builtins.hasContext and builtins.unsafeDiscardStringContext" =
+  with_contexts "[ (b.hasContext s) (b.hasContext \"s\") ]";
+  [%expect {| [ true false ] |}];
+  with_contexts "b.getContext (b.unsafeDiscardStringContext s)";
+  [%expect {| { } |}];
+  with_contexts "b.unsafeDiscardStringContext s";
+  [%expect {| "s" |}]
+;;
+
+let%expect_test "string operations keep context" =
+  with_contexts "b.getContext (s + t)";
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bar.drv" = { allOutputs = true; outputs = [ "dev" "out" ]; }; } |}];
+  with_contexts {|b.getContext "${s}-${t}"|};
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bar.drv" = { allOutputs = true; outputs = [ "dev" "out" ]; }; } |}];
+  with_contexts "b.getContext (b.toString [ s t ])";
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bar.drv" = { allOutputs = true; outputs = [ "dev" "out" ]; }; } |}];
+  with_contexts "b.getContext (b.toString { outPath = s; })";
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; } |}];
+  (* The separator's context too *)
+  with_contexts {|b.getContext (b.concatStringsSep t [ s "q" ])|};
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bar.drv" = { allOutputs = true; outputs = [ "dev" "out" ]; }; } |}];
+  (* Only replacements that are used *)
+  with_contexts {|b.getContext (b.replaceStrings [ "s" "z" ] [ t "unused" ] s)|};
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bar.drv" = { allOutputs = true; outputs = [ "dev" "out" ]; }; } |}];
+  with_contexts {|b.getContext (b.replaceStrings [ "z" ] [ t ] s)|};
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; } |}];
+  (* Even if the result is empty *)
+  with_contexts "b.getContext (b.substring 5 1 s)";
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; } |}];
+  with_contexts "b.getContext (b.baseNameOf s)";
+  [%expect
+    {| { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; } |}];
+  (* But not the strings that [match] and [split] return *)
+  with_contexts {|b.getContext (b.head (b.split "s" ("a" + s + "b")))|};
+  [%expect {| { } |}];
+  with_contexts {|b.getContext (b.head (b.match "(.*)" s))|};
+  [%expect {| { } |}]
+;;
+
+let%expect_test "context is ignored when comparing strings" =
+  with_contexts {|[ (s == "s") (s < "t") (b.elem s [ "s" ]) (b.stringLength t) ]|};
+  [%expect {| [ true true true 1 ] |}]
+;;
+
+let%expect_test "strings that can't have context" =
+  require_does_raise (fun () -> with_contexts "{ ${s} = 1; }");
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:15
+      5 │         in { ${s} = 1; }
+        │                ^
+    (Nox.Diagnostic.Error
+     "5:15: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () -> with_contexts "{ s = 1; }.${s}");
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:22
+      5 │         in { s = 1; }.${s}
+        │                       ^^^^
+    (Nox.Diagnostic.Error
+     "5:22: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () -> with_contexts "b.hasAttr s { }");
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:11
+      5 │         in b.hasAttr s { }
+        │            ^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () -> with_contexts "b.getEnv s");
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:11
+      5 │         in b.getEnv s
+        │            ^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () -> with_contexts "b.removeAttrs { } [ s ]");
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:11
+      5 │         in b.removeAttrs { } [ s ]
+        │            ^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () -> with_contexts "b.catAttrs s [ ]");
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:11
+      5 │         in b.catAttrs s [ ]
+        │            ^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () ->
+    with_contexts "b.listToAttrs [ { name = s; value = 1; } ]");
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:11
+      5 │         in b.listToAttrs [ { name = s; value = 1; } ]
+        │            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () -> with_contexts "b.groupBy (x: s) [ 1 ]");
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:11
+      5 │         in b.groupBy (x: s) [ 1 ]
+        │            ^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () -> with_contexts {|b.compareVersions s "1"|});
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:11
+      5 │         in b.compareVersions s "1"
+        │            ^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () -> with_contexts {|b.match s "s"|});
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:11
+      5 │         in b.match s "s"
+        │            ^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () -> with_contexts "./a/${s}");
+  [%expect
+    {|
+    error: a string that refers to a store path cannot be appended to a path
+        ┌─ «string»:5:11
+      5 │         in ./a/${s}
+        │            ^^^^^^^^
+    (Nox.Diagnostic.Error
+     "5:11: a string that refers to a store path cannot be appended to a path")
     |}]
 ;;

@@ -172,6 +172,7 @@ let rec thunkify (value : Nox.Value.t) : Nox.Value.t =
       | Integer _
       | Float _
       | String _
+      | String_with_context _
       | Path _
       | Lambda _
       | Thunk _

@@ -4,10 +4,19 @@ open! Core
 module Ast = Ast
 module Location = Location
 module Ident = Ident
-module Value = Value
+
+module Value : sig
+  include module type of struct
+    include Value
+  end
+
+  module String_context = String_context
+end
+
 module Parser = Parser
 module Diagnostic = Diagnostic
 module Report = Report
+module Store_path = Store_path
 
 module Env : sig
   type t = Types.env

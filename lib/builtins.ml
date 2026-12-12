@@ -49,12 +49,6 @@ let strict3
   impl par ~env ~loc #(a, b, c)
 ;;
 
-let string_exn par ~loc (v : Value.t) =
-  match Value.recursive_force par v with
-  | String s -> s
-  | v -> Value.type_error ~loc ~expected:"a string" v
-;;
-
 (* A port of [baseNameOf] from nix's libutil/file-system.cc. Only one trailing slash is
    removed, so ["a//"] has an empty base name. *)
 let base_name_of s =
@@ -147,14 +141,15 @@ let type_check name (has_type : Value.t -> bool) =
 let toplevel_builtins =
   [ (mk1 "baseNameOf"
      @@ fun par ~env ~loc v ->
-     Eval.coerce_to_string
-       par
-       ~env
-       ~loc
-       ~kind:Value.Coercion_kind.without_importing_paths
-       v
-     |> base_name_of
-     |> Value.String)
+     let #(s, context) =
+       Eval.coerce_to_string_with_context
+         par
+         ~env
+         ~loc
+         ~kind:Value.Coercion_kind.without_importing_paths
+         v
+     in
+     Value.create_string_with_context (base_name_of s) context)
   ; (mk1 "abort"
      @@ fun par ~env ~loc msg ->
      let msg =
@@ -190,8 +185,15 @@ let toplevel_builtins =
        "an error was thrown with the following message")
   ; (mk1 "toString"
      @@ fun par ~env ~loc v ->
-     Value.String
-       (Eval.coerce_to_string par ~env ~loc ~kind:Value.Coercion_kind.for_to_string v))
+     let #(s, context) =
+       Eval.coerce_to_string_with_context
+         par
+         ~env
+         ~loc
+         ~kind:Value.Coercion_kind.for_to_string
+         v
+     in
+     Value.create_string_with_context s context)
   ; Ident.of_string "true", Value.Bool true
   ; Ident.of_string "false", Bool false
   ; Ident.of_string "null", Null
@@ -230,13 +232,7 @@ let toplevel_builtins =
            Value.to_list_exn par ~loc list
            |> Parallel.Arrays.Iarray.of_iarray
            |> Parallel.Arrays.Iarray.map par ~f:(fun par v ->
-             Eval.coerce_to_string
-               par
-               ~env
-               ~loc
-               ~kind:{ strong = false; import_paths = false }
-               v
-             |> Ident.of_string)
+             Ident.of_string (Value.string_without_context_exn par ~loc v))
            |> Parallel.Arrays.Iarray.to_iarray)
      in
      Attrs
@@ -245,6 +241,11 @@ let toplevel_builtins =
        })
   ]
 ;;
+
+(* Attribute names in [getContext]'s result *)
+let path_ident = Ident.of_string "path"
+let all_outputs_ident = Ident.of_string "allOutputs"
+let outputs_ident = Ident.of_string "outputs"
 
 let builtins =
   [ (mk2 "addErrorContext"
@@ -287,6 +288,71 @@ let builtins =
      Bool
        (Iarray.exists (Value.to_list_exn par ~loc list) ~f:(fun elt ->
           Eval.apply1 par ~env ~loc pred elt |> Value.to_bool_exn par ~loc)))
+  ; (mk2 "appendContext"
+     @@ fun par ~env:_ ~loc #(s, contexts) ->
+     let s = Value.recursive_force par s in
+     let string = Value.string_exn par ~loc s in
+     let { Value.Attrs.attrs = contexts } = Value.to_attrs_exn par ~loc contexts in
+     (* The elements for each key. Keys are in order, and are usually canonical store
+        paths, so the paths are usually in order already. *)
+     let paths =
+       Array.create
+         ~len:(Map.length contexts)
+         { String_context.By_path.path = ""
+         ; opaque = false
+         ; drv_deep = false
+         ; outputs = [::]
+         }
+     in
+     let (_ : int) =
+       Map.fold contexts ~init:0 ~f:(fun ~key ~data:info i ->
+         let key = Ident.name key in
+         let path =
+           match Store_path.parse key with
+           | This path -> path
+           | Null ->
+             Diagnostic.raise
+               ~loc
+               [%string "context key %{Diagnostic.quote key} is not a store path"]
+         in
+         let not_a_derivation what =
+           Diagnostic.raise
+             ~loc
+             [%string
+               "tried to add %{what} context of %{key}, which is not a derivation, to a \
+                string"]
+         in
+         let { Value.Attrs.attrs = info } = Value.to_attrs_exn par ~loc info in
+         let opaque =
+           match Map.find_or_null info path_ident with
+           | This v -> Value.to_bool_exn par ~loc v
+           | Null -> false
+         in
+         let drv_deep =
+           match Map.find_or_null info all_outputs_ident with
+           | This v when Value.to_bool_exn par ~loc v ->
+             if not (Store_path.is_derivation path) then not_a_derivation "all-outputs";
+             true
+           | _ -> false
+         in
+         let outputs =
+           match Map.find_or_null info outputs_ident with
+           | This v ->
+             let outputs = Value.to_list_exn par ~loc v in
+             if (not (Iarray.is_empty outputs)) && not (Store_path.is_derivation path)
+             then not_a_derivation "derivation output";
+             Iarray.map outputs ~f:(Value.string_without_context_exn par ~loc)
+           | Null -> [::]
+         in
+         Array.unsafe_set paths i { path; opaque; drv_deep; outputs };
+         i + 1)
+     in
+     Value.create_string_with_context
+       string
+       (String_context.union_or_null
+          (Value.context s)
+          (String_context.of_by_path (Iarray.unsafe_of_array__promise_no_mutation paths)))
+    )
   ; (mk1 "attrNames"
      @@ fun par ~env:_ ~loc attrs ->
      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
@@ -310,7 +376,7 @@ let builtins =
   ; (mk2 "catAttrs"
      @@ strict2
      @@ fun par ~env:_ ~loc #(name, list) ->
-     let name = Ident.of_string (string_exn par ~loc name) in
+     let name = Ident.of_string (Value.string_without_context_exn par ~loc name) in
      (* Every element is forced, as they must all be attrsets *)
      Value.to_list_exn par ~loc list
      |> Parallel.Arrays.Iarray.of_iarray
@@ -340,27 +406,62 @@ let builtins =
      @@ strict2
      @@ fun par ~env:_ ~loc #(v1, v2) ->
      (* In order, so that the first argument's error takes precedence *)
-     let v1 = string_exn par ~loc v1 in
-     let v2 = string_exn par ~loc v2 in
+     let v1 = Value.string_without_context_exn par ~loc v1 in
+     let v2 = Value.string_without_context_exn par ~loc v2 in
      Value.Integer (I64.of_int (Version.compare v1 v2)))
   ; (mk2 "concatStringsSep"
      @@ strict2
      @@ fun par ~env ~loc #(sep, list) ->
-     let sep = string_exn par ~loc sep in
-     list
-     |> Value.to_list_exn par ~loc
-     |> Parallel.Arrays.Iarray.of_iarray
-     |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
-       Eval.coerce_to_string
-         par
-         ~env
-         ~loc
-         ~kind:Value.Coercion_kind.for_string_interpolation
-         elt)
-     |> Parallel.Arrays.Iarray.to_iarray
-     |> Iarray.to_list
-     |> String.concat ~sep
-     |> Value.String)
+     (* The separator's context is included even if it isn't used *)
+     let sep_context = Value.context sep in
+     let sep = Value.string_exn par ~loc sep in
+     let strings =
+       list
+       |> Value.to_list_exn par ~loc
+       |> Parallel.Arrays.Iarray.of_iarray
+       |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
+         Eval.coerce_to_string_value
+           par
+           ~env
+           ~loc
+           ~kind:Value.Coercion_kind.for_string_interpolation
+           elt)
+       |> Parallel.Arrays.Iarray.to_iarray
+     in
+     let context =
+       Iarray.fold strings ~init:sep_context ~f:(fun acc s ->
+         String_context.union_or_null acc (Value.context s))
+     in
+     (* Copy the strings and separators into the result once *)
+     let chars (v : Value.t) =
+       match Value.string_or_null v with
+       | This s -> s
+       | Null -> assert false
+     in
+     let n = Iarray.length strings in
+     let length =
+       Iarray.fold
+         strings
+         ~init:(String.length sep * Int.max 0 (n - 1))
+         ~f:(fun acc v -> acc + String.length (chars v))
+     in
+     let buf = Bytes.create length in
+     let pos = ref 0 in
+     let add s =
+       Bytes.From_string.blit
+         ~src:s
+         ~src_pos:0
+         ~dst:buf
+         ~dst_pos:!pos
+         ~len:(String.length s);
+       pos := !pos + String.length s
+     in
+     Iarray.iteri strings ~f:(fun i v ->
+       if i > 0 then add sep;
+       add (chars v));
+     Value.create_string_with_context
+       (Bytes.unsafe_to_string ~no_mutation_while_string_reachable:buf)
+       context)
   ; ( Ident.of_string "currentSystem"
     , match Config.current_system with
       | This system -> String system
@@ -407,7 +508,7 @@ let builtins =
   ; (mk2 "findFile"
      @@ fun par ~env ~loc #(search_path, path) ->
      let entries = Search_path.of_value par ~env ~loc search_path in
-     let path = string_exn par ~loc path in
+     let path = Value.string_without_context_exn par ~loc path in
      match Search_path.lookup entries path with
      | Found path -> Value.Path path
      | Url { prefix = _; path = url } ->
@@ -548,10 +649,47 @@ let builtins =
        add_new par start_set;
        loop par ~level_start:0;
        List (Vec.to_iarray found)))
+  ; (mk1 "getContext"
+     @@ fun par ~env:_ ~loc s ->
+     let s = Value.recursive_force par s in
+     let (_ : string) = Value.string_exn par ~loc s in
+     match Value.context s with
+     | Null -> Value.Attrs Value.Attrs.empty
+     | This context ->
+       let paths = String_context.by_path context in
+       let info ({ path = _; opaque; drv_deep; outputs } : String_context.By_path.t) =
+         let set present key data attrs =
+           if present then Map.set attrs ~key ~data else attrs
+         in
+         let attrs =
+           Ident.Map.empty
+           |> set opaque path_ident (Value.Bool true)
+           |> set drv_deep all_outputs_ident (Value.Bool true)
+         in
+         if Iarray.is_empty outputs
+         then attrs
+         else
+           Map.set
+             attrs
+             ~key:outputs_ident
+             ~data:
+               (Value.List (Iarray.map outputs ~f:(fun output -> Value.String output)))
+       in
+       (* Paths are in order, so the result is built from them directly *)
+       Value.Attrs
+         { attrs =
+             Ident.Map.of_increasing_iterator_unchecked
+               ~len:(Iarray.length paths)
+               ~f:(fun n ->
+                 let (by_path : String_context.By_path.t) = Iarray.get paths n in
+                 Ident.of_string by_path.path, Value.Attrs { attrs = info by_path })
+         })
   ; (mk1 "getEnv"
      @@ fun par ~env:_ ~loc name ->
      (* An unset variable is the same as an empty one *)
-     Value.String (Sys.getenv (string_exn par ~loc name) |> Option.value ~default:""))
+     Value.String
+       (Sys.getenv (Value.string_without_context_exn par ~loc name)
+        |> Option.value ~default:""))
   ; (mk2 "groupBy"
      @@ fun par ~env ~loc #(f, list) ->
      let #((), list) =
@@ -564,7 +702,9 @@ let builtins =
        list
        |> Parallel.Arrays.Iarray.of_iarray
        |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
-         Eval.apply1 par ~env ~loc f elt |> string_exn par ~loc |> Ident.of_string)
+         Eval.apply1 par ~env ~loc f elt
+         |> Value.string_without_context_exn par ~loc
+         |> Ident.of_string)
        |> Parallel.Arrays.Iarray.to_iarray
      in
      let groups =
@@ -579,12 +719,20 @@ let builtins =
   ; (mk2 "hasAttr"
      @@ strict2
      @@ fun par ~env:_ ~loc #(name, attrs) ->
-     let name = string_exn par ~loc name in
+     let name = Value.string_without_context_exn par ~loc name in
      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
      (* TODO: [Ident.of_string] interns [name] even if it isn't an attribute, so checking
         for many different missing names grows the intern table forever. A lookup that
         doesn't intern would avoid that. *)
      Value.Bool (Map.mem attrs (Ident.of_string name)))
+  ; (mk1 "hasContext"
+     @@ fun par ~env:_ ~loc s ->
+     let s = Value.recursive_force par s in
+     Value.check_string_exn par ~loc s;
+     Value.Bool
+       (match Value.context s with
+        | Null -> false
+        | This _ -> true))
   ; (mk1 "head"
      @@ fun par ~env:_ ~loc list ->
      let list = Value.to_list_exn par ~loc list in
@@ -614,9 +762,7 @@ let builtins =
   ; type_check "isPath" (function
       | Path _ -> true
       | _ -> false)
-  ; type_check "isString" (function
-      | String _ -> true
-      | _ -> false)
+  ; type_check "isString" Value.is_string
   ; (mk1 "length"
      @@ fun par ~env:_ ~loc list ->
      Value.Integer (I64.of_int (Iarray.length (Value.to_list_exn par ~loc list))))
@@ -636,7 +782,10 @@ let builtins =
        |> Parallel.Arrays.Iarray.of_iarray
        |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
          Ident.of_string
-           (string_exn par ~loc (attr_exn (Value.to_attrs_exn par ~loc elt) "name")))
+           (Value.string_without_context_exn
+              par
+              ~loc
+              (attr_exn (Value.to_attrs_exn par ~loc elt) "name")))
        |> Parallel.Arrays.Iarray.to_iarray
      in
      (* The first element with a name wins, and later ones don't need a value *)
@@ -699,9 +848,9 @@ let builtins =
      let path = Eval.coerce_to_path par ~env ~loc arg in
      (* A string ending in [/] or [/.] has to be a directory *)
      let must_be_dir =
-       match Value.recursive_force par arg with
-       | String s -> String.is_suffix s ~suffix:"/" || String.is_suffix s ~suffix:"/."
-       | _ -> false
+       match Value.string_or_null (Value.recursive_force par arg) with
+       | This s -> String.is_suffix s ~suffix:"/" || String.is_suffix s ~suffix:"/."
+       | Null -> false
      in
      (* Symlinks are followed only for a directory, so a broken symlink exists *)
      let path_string = File_path.Absolute.to_string path in
@@ -725,11 +874,14 @@ let builtins =
          (fun par ->
            Value.to_list_exn par ~loc from
            |> Parallel.Arrays.Iarray.of_iarray
-           |> Parallel.Arrays.Iarray.map par ~f:(fun par from -> string_exn par ~loc from)
+           |> Parallel.Arrays.Iarray.map par ~f:(fun par from ->
+             Value.string_exn par ~loc from)
            |> Parallel.Arrays.Iarray.to_iarray)
          (fun par -> Value.to_list_exn par ~loc to_)
-         (fun par -> string_exn par ~loc s)
+         (fun par -> Value.recursive_force par s)
      in
+     let s_context = Value.context s in
+     let s = Value.string_exn par ~loc s in
      if Iarray.length from <> Iarray.length to_
      then
        Diagnostic.raise
@@ -752,22 +904,29 @@ let builtins =
        pos + 1
      in
      (* An empty string in [from] matches at every position, including the end *)
-     let rec loop (par : Parallel.t @ local) pos =
+     let rec loop (par : Parallel.t @ local) pos context =
        if pos <= length
        then (
-         let next =
+         let #(next, context) =
            match find_from ~pos 0 with
-           | Null -> copy_char pos
+           | Null -> #(copy_char pos, context)
            | This i ->
              (* Replacements are only forced if they're used *)
-             Buffer.add_string buf (string_exn par ~loc (Iarray.get to_ i));
+             let replacement = Value.recursive_force par (Iarray.get to_ i) in
+             Buffer.add_string buf (Value.string_exn par ~loc replacement);
+             let context =
+               String_context.union_or_null context (Value.context replacement)
+             in
              let from = Iarray.get from i in
-             if String.is_empty from then copy_char pos else pos + String.length from
+             #( (if String.is_empty from then copy_char pos else pos + String.length from)
+              , context )
          in
-         loop par next)
+         loop par next context)
+       else context
      in
-     loop par 0;
-     Value.String (Buffer.contents buf))
+     (* The result's context is the string's, and those of the replacements used *)
+     let context = loop par 0 s_context in
+     Value.create_string_with_context (Buffer.contents buf) context)
   ; (mk2 "seq"
      @@ fun par ~env:_ ~loc:_ #(first, second) ->
      ignore (Value.recursive_force par first : Value.t);
@@ -804,13 +963,13 @@ let builtins =
      @@ strict2
      @@ fun par ~env:_ ~loc #(regex, s) ->
      let regex = Regex.of_value_exn par ~loc regex in
-     match Regex.match_whole regex (string_exn par ~loc s) with
+     match Regex.match_whole regex (Value.string_exn par ~loc s) with
      | Null -> Value.Null
      | This groups -> Regex.groups_to_value groups)
   ; (mk2 "split"
      @@ fun par ~env:_ ~loc #(regex, s) ->
      let regex = Regex.of_value_exn par ~loc regex in
-     Regex.split regex (string_exn par ~loc s)
+     Regex.split regex (Value.string_exn par ~loc s)
      |> List.map ~f:(function
        | Regex.Split_part.Unmatched s -> Value.String s
        | Match groups -> Regex.groups_to_value groups)
@@ -840,20 +999,25 @@ let builtins =
            start)
          (fun par -> Value.to_int_exn par ~loc len)
          (fun par ->
-           Eval.coerce_to_string
-             par
-             ~env
-             ~loc
-             ~kind:Value.Coercion_kind.for_string_interpolation
-             s)
+           let #(s, context) =
+             Eval.coerce_to_string_with_context
+               par
+               ~env
+               ~loc
+               ~kind:Value.Coercion_kind.for_string_interpolation
+               s
+           in
+           ((s, context) : string * String_context.t or_null))
      in
+     let s, context = s in
+     (* The context is kept, even if the result is empty *)
      if start >= String.length s
-     then String ""
+     then Value.create_string_with_context "" context
      else (
        (* A negative length means "to the end of the string" *)
        let rest = String.length s - start in
        let len = if len < 0 then rest else Int.min len rest in
-       String (String.sub s ~pos:start ~len)))
+       Value.create_string_with_context (String.sub s ~pos:start ~len) context))
   ; (mk1 "tail"
      @@ fun par ~env:_ ~loc list ->
      let list = Value.to_list_exn par ~loc list in
@@ -863,9 +1027,10 @@ let builtins =
   ; (mk2 "trace"
      @@ fun par ~env:_ ~loc:_ #(message, v) ->
      let message =
-       match Value.recursive_force par message with
-       | String s -> s
-       | message -> Value.describe message
+       let message = Value.recursive_force par message in
+       match Value.string_or_null message with
+       | This s -> s
+       | Null -> Value.describe message
      in
      if Dynamic.get print_traces
      then (
@@ -891,6 +1056,15 @@ let builtins =
              ; Ident.of_string "value", value
              ]
        })
+  ; (mk1 "unsafeDiscardStringContext"
+     @@ fun par ~env ~loc s ->
+     Value.String
+       (Eval.coerce_to_string
+          par
+          ~env
+          ~loc
+          ~kind:Value.Coercion_kind.for_string_interpolation
+          s))
   ]
   @ toplevel_builtins
   |> Value.Attrs.of_alist_exn
