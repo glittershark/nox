@@ -5,11 +5,6 @@ promote:
   dune promote || true
   dune fmt
 
-# Run the benchmarks in bench/. Arguments go to the core_bench runner, e.g.
-# `just bench -matching Union -quota 5`. The runner refuses to run without
-# BENCHMARKS_RUNNER. Outside Jane Street it always thinks that libraries aren't inlined
-# into each other, so it needs -run-without-cross-library-inlining, but they are in the
-# release profile.
 bench *args="-quota 2":
   BENCHMARKS_RUNNER=TRUE dune exec --profile release bench/main.exe -- \
     -run-without-cross-library-inlining {{args}}
