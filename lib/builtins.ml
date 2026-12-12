@@ -577,6 +577,15 @@ let builtins =
      (* [add_multi] puts each element at the front of its group *)
      Value.Attrs
        { attrs = Map.map groups ~f:(fun elts -> Value.List (Iarray.of_list_rev elts)) })
+  ; (mk2 "hasAttr"
+     @@ strict2
+     @@ fun par ~env:_ ~loc #(name, attrs) ->
+     let name = string_exn par ~loc name in
+     let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
+     (* TODO: [Ident.of_string] interns [name] even if it isn't an attribute, so checking
+        for many different missing names grows the intern table forever. A lookup that
+        doesn't intern would avoid that. *)
+     Value.Bool (Map.mem attrs (Ident.of_string name)))
   ; (mk1 "head"
      @@ fun par ~env:_ ~loc list ->
      let list = Value.to_list_exn par ~loc list in

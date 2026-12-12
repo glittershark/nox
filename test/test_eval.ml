@@ -1849,7 +1849,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-attrs2.nix)
-        (err "eval-okay-attrs2.nix:LINE:COL: error: attribute 'hasAttr' missing"))
+        (err "eval-okay-attrs2.nix:LINE:COL: error: attribute 'getAttr' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

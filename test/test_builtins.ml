@@ -2037,3 +2037,37 @@ let%expect_test "builtins.addErrorContext" =
     (Nox.Diagnostic.Error "1:27: an error was thrown with the following message")
     |}]
 ;;
+
+let%expect_test "builtins.hasAttr" =
+  test_parse_and_eval {|builtins.hasAttr "a" { a = 1; }|};
+  [%expect {| true |}];
+  test_parse_and_eval {|builtins.hasAttr "b" { a = 1; }|};
+  [%expect {| false |}];
+  (* The attribute's value isn't evaluated *)
+  test_parse_and_eval {|builtins.hasAttr "a" { a = throw "oh no"; }|};
+  [%expect {| true |}];
+  test_parse_and_eval {|builtins.hasAttr "${"a"}" { a = 1; }|};
+  [%expect {| true |}];
+  test_parse_and_eval {|builtins.hasAttr "or" { or = 1; }|};
+  [%expect {| true |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.hasAttr 1 { }|});
+  [%expect
+    {|
+    error: expected a string but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.hasAttr 1 { }
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.hasAttr "a" 1|});
+  [%expect
+    {|
+    error: expected a set but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.hasAttr "a" 1
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
+    |}]
+;;
