@@ -2041,3 +2041,26 @@ let%expect_test "builtins.attrValues" =
     (Nox.Diagnostic.Error "1:1: undefined variable 'attrValues'")
     |}]
 ;;
+
+let%expect_test "builtins.functionArgs" =
+  test_parse_and_eval {|builtins.functionArgs (x: x)|};
+  [%expect {| { } |}];
+  test_parse_and_eval {|builtins.functionArgs ({ x, y }: x + y)|};
+  [%expect {| { x = false; y = false; } |}];
+  test_parse_and_eval {|builtins.functionArgs ({ x, y ? 7 }: x + y)|};
+  [%expect {| { x = false; y = true; } |}];
+  test_parse_and_eval {|builtins.functionArgs ({ x, y ? 7 }: z: x + y + z)|};
+  [%expect {| { x = false; y = true; } |}];
+  test_parse_and_eval {|builtins.functionArgs builtins.map|};
+  [%expect {| { } |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.functionArgs 4|});
+  [%expect
+    {|
+    error: 'functionArgs' requires a function
+        ┌─ «string»:1:1
+      1 │  builtins.functionArgs 4
+        │  ^^^^^^^^^^^^^^^^^^^^^^^
+        = while calling the 'functionArgs' builtin
+    (Nox.Diagnostic.Error "1:1: 'functionArgs' requires a function")
+    |}]
+;;

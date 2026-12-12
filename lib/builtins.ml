@@ -418,6 +418,27 @@ let builtins =
      Iarray.fold list ~init:nul ~f:(fun acc elt ->
        Eval.apply par ~env ~loc op [: acc; elt :] |> Value.recursive_force par)
      |> Value.recursive_force par)
+  ; (mk1 "functionArgs"
+     @@ fun par ~env ~loc arg ->
+     match Value.recursive_force par arg with
+     | Lambda { args; _ } ->
+       (match Iarray.get args 0 with
+        | Formals { formals; _ } ->
+          Attrs
+            (Iarray.fold
+               formals
+               ~init:(Value.Attrs.get_empty ())
+               ~f:(fun acc { name; default } ->
+                 { attrs =
+                     Map.set
+                       acc.attrs
+                       ~key:name
+                       ~data:(Value.Bool (Or_null.is_this default))
+                 }))
+        | Plain _ -> Attrs Value.Attrs.empty)
+       (* TODO: Are there builtins that have formals? *)
+     | Builtin _ -> Attrs Value.Attrs.empty
+     | _ -> Diagnostic.raise ~loc "'functionArgs' requires a function")
   ; (mk2 "genList"
      @@ fun par ~env ~loc #(f, length) ->
      let #(length, f) =

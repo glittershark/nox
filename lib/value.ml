@@ -39,6 +39,12 @@ module Attrs = struct
   [@@unboxed] [@@deriving sexp_of ~portable, quickcheck ~portable]
 
   let empty = { attrs = Ident.Map.empty }
+
+  let get_empty () =
+    Portability_hacks.magic_uncontended__promise_deeply_immutable
+      { attrs = Ident.Map.empty }
+  ;;
+
   let of_alist_exn alist = { attrs = Ident.Map.of_alist_exn alist }
 
   let find_exn ?notes { attrs } ~loc ident =

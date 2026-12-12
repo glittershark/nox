@@ -19,6 +19,7 @@ module Attrs : sig
   [@@unboxed] [@@deriving sexp_of, quickcheck]
 
   val empty : t
+  val get_empty : unit -> t
   val of_alist_exn : (Ident.t * Types.value) list -> t
 
   (** The value of the attribute [ident], raising an error at [loc] if there isn't one *)
