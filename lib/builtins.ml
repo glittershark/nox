@@ -62,48 +62,128 @@ let base_name_of s =
     String.sub s ~pos:start ~len:(last - start + 1))
 ;;
 
-(* A port of [compareVersions] from nix's libstore/names.cc *)
+(* [replaceStrings]'s loop, as top-level functions so that it doesn't allocate closures *)
+module Replace_strings = struct
+  (* The index of the first string in [from] at [pos] in [s] *)
+  let rec find_from s ~from ~pos i : int or_null =
+    if i = Iarray.length from
+    then Null
+    else if String.is_substring_at s ~pos ~substring:(Iarray.get from i)
+    then This i
+    else find_from s ~from ~pos (i + 1)
+  ;;
+
+  (* Copies the character of [s] at [pos] to [buf], if there is one, and returns the next
+     position *)
+  let copy_char s buf pos =
+    if pos < String.length s then Buffer.add_char buf (String.unsafe_get s pos);
+    pos + 1
+  ;;
+
+  (* Replaces from [pos] in [s] into [buf], and returns [context] with the contexts of the
+     replacements used. An empty string in [from] matches at every position, including the
+     end. *)
+  let rec loop (par : Parallel.t @ local) ~loc s ~from ~to_ buf pos context =
+    if pos <= String.length s
+    then (
+      let #(next, context) =
+        match find_from s ~from ~pos 0 with
+        | Null -> #(copy_char s buf pos, context)
+        | This i ->
+          (* Replacements are only forced if they're used *)
+          let replacement = Value.recursive_force par (Iarray.get to_ i) in
+          Buffer.add_string buf (Value.string_exn par ~loc replacement);
+          let context =
+            String_context.union_or_null context (Value.context replacement)
+          in
+          let from_i = Iarray.get from i in
+          #( (if String.is_empty from_i
+              then copy_char s buf pos
+              else pos + String.length from_i)
+           , context )
+      in
+      loop par ~loc s ~from ~to_ buf next context)
+    else context
+  ;;
+end
+
+(* A port of [compareVersions] from nix's libstore/names.cc. Components are compared in
+   place, as spans of the version strings, so comparing doesn't allocate. *)
 module Version = struct
-  (* The next component of [s] starting at [pos], and the position after it. Components
-     are separated by [.] and [-], and also split between digits and non-digits. *)
+  let is_sep c = Char.equal c '.' || Char.equal c '-'
+  let is_other c = not (Char.is_digit c || is_sep c)
+
+  let rec skip_while s pos ~f =
+    if pos < String.length s && f (String.unsafe_get s pos)
+    then skip_while s (pos + 1) ~f
+    else pos
+  ;;
+
+  (* The start and stop of the next component of [s] from [pos]. Components are separated
+     by [.] and [-], and also split between digits and non-digits. *)
   let next_component s pos =
-    let len = String.length s in
-    let is_sep c = Char.equal c '.' || Char.equal c '-' in
-    let rec skip_while pos ~f =
-      if pos < len && f s.[pos] then skip_while (pos + 1) ~f else pos
-    in
-    let start = skip_while pos ~f:is_sep in
+    let start = skip_while s pos ~f:is_sep in
     let stop =
-      if start >= len
+      if start >= String.length s
       then start
-      else if Char.is_digit s.[start]
-      then skip_while start ~f:Char.is_digit
-      else skip_while start ~f:(fun c -> not (Char.is_digit c || is_sep c))
+      else if Char.is_digit (String.unsafe_get s start)
+      then skip_while s start ~f:Char.is_digit
+      else skip_while s start ~f:is_other
     in
-    String.sub s ~pos:start ~len:(stop - start), stop
+    #(start, stop)
   ;;
 
   (* Nix parses numeric components as a C++ [int], so ones which don't fit are compared as
      strings *)
-  let to_number c =
-    if String.is_empty c || not (String.for_all c ~f:Char.is_digit)
-    then None
+  let max_number = Int32.(to_int_exn max_value)
+
+  let rec parse_number s ~pos ~stop n : int or_null =
+    if pos = stop
+    then This n
     else (
-      match Int.of_string_opt c with
-      | Some n when n <= Int32.(to_int_exn max_value) -> Some n
-      | _ -> None)
+      let n = (n * 10) + Char.get_digit_exn (String.unsafe_get s pos) in
+      if n > max_number then Null else parse_number s ~pos:(pos + 1) ~stop n)
   ;;
 
-  let component_less c1 c2 =
-    match to_number c1, to_number c2 with
-    | Some n1, Some n2 -> n1 < n2
-    | _, Some _ when String.is_empty c1 -> true
-    | _ when String.equal c1 "pre" && not (String.equal c2 "pre") -> true
-    | _ when String.equal c2 "pre" -> false
+  (* A component is all digits or has none *)
+  let to_number s ~start ~stop =
+    if start = stop || not (Char.is_digit (String.unsafe_get s start))
+    then Null
+    else parse_number s ~pos:start ~stop 0
+  ;;
+
+  let is_pre s ~start ~stop =
+    stop - start = 3 && String.is_substring_at s ~pos:start ~substring:"pre"
+  ;;
+
+  (* Whether the span of [s1] is less than the span of [s2], bytewise *)
+  let rec span_less s1 ~pos1 ~stop1 s2 ~pos2 ~stop2 =
+    if pos2 = stop2
+    then false
+    else if pos1 = stop1
+    then true
+    else (
+      let c1 = String.unsafe_get s1 pos1 in
+      let c2 = String.unsafe_get s2 pos2 in
+      if Char.equal c1 c2
+      then span_less s1 ~pos1:(pos1 + 1) ~stop1 s2 ~pos2:(pos2 + 1) ~stop2
+      else Char.( < ) c1 c2)
+  ;;
+
+  let component_less s1 ~start1 ~stop1 s2 ~start2 ~stop2 =
+    let pre1 = is_pre s1 ~start:start1 ~stop:stop1 in
+    let pre2 = is_pre s2 ~start:start2 ~stop:stop2 in
+    match
+      to_number s1 ~start:start1 ~stop:stop1, to_number s2 ~start:start2 ~stop:stop2
+    with
+    | This n1, This n2 -> n1 < n2
+    | _, This _ when start1 = stop1 -> true
+    | _ when pre1 && not pre2 -> true
+    | _ when pre2 -> false
     (* Assume that [2.3a] < [2.3.1] *)
-    | _, Some _ -> true
-    | Some _, _ -> false
-    | None, None -> String.( < ) c1 c2
+    | _, This _ -> true
+    | This _, _ -> false
+    | Null, Null -> span_less s1 ~pos1:start1 ~stop1 s2 ~pos2:start2 ~stop2
   ;;
 
   let compare v1 v2 =
@@ -111,13 +191,19 @@ module Version = struct
       if p1 >= String.length v1 && p2 >= String.length v2
       then 0
       else (
-        let c1, p1 = next_component v1 p1 in
-        let c2, p2 = next_component v2 p2 in
-        if component_less c1 c2
+        let #(start1, stop1) = next_component v1 p1 in
+        let #(start2, stop2) = next_component v2 p2 in
+        if component_less v1 ~start1 ~stop1 v2 ~start2 ~stop2
         then -1
-        else if component_less c2 c1
+        else if component_less
+                  v2
+                  ~start1:start2
+                  ~stop1:stop2
+                  v1
+                  ~start2:start1
+                  ~stop2:stop1
         then 1
-        else loop p1 p2)
+        else loop stop1 stop2)
     in
     loop 0 0
   ;;
@@ -913,44 +999,9 @@ let builtins =
          ~loc
          "'from' and 'to' arguments passed to builtins.replaceStrings have different \
           lengths";
-     let length = String.length s in
-     (* The index of the first string in [from] at [pos] *)
-     let rec find_from ~pos i : int or_null =
-       if i = Iarray.length from
-       then Null
-       else if String.is_substring_at s ~pos ~substring:(Iarray.get from i)
-       then This i
-       else find_from ~pos (i + 1)
-     in
-     let buf = Buffer.create length in
-     (* Copies the character at [pos], if there is one, and returns the next position *)
-     let copy_char pos =
-       if pos < length then Buffer.add_char buf (String.get s pos);
-       pos + 1
-     in
-     (* An empty string in [from] matches at every position, including the end *)
-     let rec loop (par : Parallel.t @ local) pos context =
-       if pos <= length
-       then (
-         let #(next, context) =
-           match find_from ~pos 0 with
-           | Null -> #(copy_char pos, context)
-           | This i ->
-             (* Replacements are only forced if they're used *)
-             let replacement = Value.recursive_force par (Iarray.get to_ i) in
-             Buffer.add_string buf (Value.string_exn par ~loc replacement);
-             let context =
-               String_context.union_or_null context (Value.context replacement)
-             in
-             let from = Iarray.get from i in
-             #( (if String.is_empty from then copy_char pos else pos + String.length from)
-              , context )
-         in
-         loop par next context)
-       else context
-     in
+     let buf = Buffer.create (String.length s) in
      (* The result's context is the string's, and those of the replacements used *)
-     let context = loop par 0 s_context in
+     let context = Replace_strings.loop par ~loc s ~from ~to_ buf 0 s_context in
      Value.create_string_with_context (Buffer.contents buf) context)
   ; (mk2 "seq"
      @@ fun par ~env:_ ~loc:_ #(first, second) ->
@@ -994,12 +1045,7 @@ let builtins =
   ; (mk2 "split"
      @@ fun par ~env:_ ~loc #(regex, s) ->
      let regex = Regex.of_value_exn par ~loc regex in
-     Regex.split regex (Value.string_exn par ~loc s)
-     |> List.map ~f:(function
-       | Regex.Split_part.Unmatched s -> Value.String s
-       | Match groups -> Regex.groups_to_value groups)
-     |> Iarray.of_list
-     |> Value.List)
+     Regex.split regex (Value.string_exn par ~loc s))
   ; (mk1 "stringLength"
      @@ fun par ~env ~loc s ->
      Eval.coerce_to_string

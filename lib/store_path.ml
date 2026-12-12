@@ -127,21 +127,31 @@ let base_name path = String.chop_prefix_if_exists path ~prefix:store_dir_prefix
 (* Nix's [StoreDirConfig::makeStorePath] *)
 let make ~type_ ~hash ~name =
   let fingerprint =
-    [%string
-      "%{type_}:%{Nix_hash.to_string ~include_algorithm:true hash \
-       Base16}:%{store_dir}:%{name}"]
+    (String.concat [@alloc stack])
+      [ type_
+      ; ":"
+      ; (Nix_hash.to_string [@alloc stack]) ~include_algorithm:true hash Base16
+      ; ":"
+      ; store_dir
+      ; ":"
+      ; name
+      ]
   in
-  let hash = Nix_hash.compress (Nix_hash.digest_string Sha256 fingerprint) ~size:20 in
-  [%string "%{store_dir_prefix}%{Nix_hash.nix32 hash}-%{name}"]
+  let hash =
+    (Nix_hash.compress [@alloc stack])
+      (Nix_hash.digest_string Sha256 fingerprint)
+      ~size:20
+  in
+  String.concat
+    [ store_dir_prefix; (Nix_hash.nix32 [@alloc stack]) hash; "-"; name ] [@nontail]
 ;;
 
 (* Nix's [StoreDirConfig::makeTextPath]. The type includes the references, in order. *)
 let make_text ~name ~contents ~references =
   let type_ =
-    List.dedup_and_sort references ~compare:String.compare
-    |> List.map ~f:(fun reference -> ":" ^ reference)
-    |> String.concat ~sep:""
-    |> String.( ^ ) "text"
+    (String.concat [@alloc stack])
+      ~sep:":"
+      ("text" :: List.dedup_and_sort references ~compare:String.compare)
   in
   make ~type_ ~hash:(Nix_hash.digest_string Sha256 contents) ~name [@nontail]
 ;;

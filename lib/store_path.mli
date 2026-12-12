@@ -23,7 +23,11 @@ end
 val base_name : string -> string
 
 (** Nix's [makeStorePath]: the store path for [name], made from [type_] and [hash] *)
-val make : type_:string -> hash:Nix_hash.t @ local -> name:string -> string
+val make
+  :  type_:string @ local
+  -> hash:Nix_hash.t @ local
+  -> name:string @ local
+  -> string
 
 (** Nix's [makeTextPath]: the store path of a text file named [name], with [contents],
     which refers to the store paths in [references] *)

@@ -16,14 +16,25 @@ let of_string pattern =
       }
 ;;
 
+(* Compiled regular expressions by pattern. Compiling is much slower than matching, and
+   programs use few distinct patterns, often many times. *)
+let cache : (string, t) Portable_lockfree_htbl.t =
+  Portable_lockfree_htbl.create ~shrinking_allowed:false (module String)
+;;
+
 let of_value_exn par ~loc v =
   let pattern = Value.string_without_context_exn par ~loc v in
-  match of_string pattern with
+  match Portable_lockfree_htbl.find cache pattern with
   | This t -> t
   | Null ->
-    Diagnostic.raise
-      ~loc
-      [%string "invalid regular expression %{Diagnostic.quote pattern}"]
+    (match of_string pattern with
+     | This t ->
+       ignore (Portable_lockfree_htbl.add cache ~key:pattern ~data:t : t or_null);
+       t
+     | Null ->
+       Diagnostic.raise
+         ~loc
+         [%string "invalid regular expression %{Diagnostic.quote pattern}"])
 ;;
 
 let groups_to_value groups : Value.t =
@@ -34,17 +45,11 @@ let groups_to_value groups : Value.t =
        | This s -> String s))
 ;;
 
-module Split_part = struct
-  type t =
-    | Unmatched of string
-    | Match of string or_null iarray
-end
-
 (* The groups of [t] matching the whole of [s] from [start] to [stop] *)
 let match_span t s ~start ~stop =
-  match Re.exec ~pos:start ~len:(stop - start) t.groups s with
-  | exception Stdlib.Not_found -> Null
-  | g ->
+  match Re.exec_opt ~pos:start ~len:(stop - start) t.groups s with
+  | None -> Null
+  | Some g ->
     (* Group 0 is the whole match *)
     This
       (Iarray.init
@@ -70,21 +75,21 @@ let groups t s ~start ~stop =
 
 let split t s =
   let length = String.length s in
+  (* [acc] is the parts so far, in reverse *)
   let rec loop ~search_from ~unmatched_from acc =
-    let unmatched ~until =
-      Split_part.Unmatched
-        (String.sub s ~pos:unmatched_from ~len:(until - unmatched_from))
+    let unmatched ~until : Value.t =
+      String (String.sub s ~pos:unmatched_from ~len:(until - unmatched_from))
     in
-    let done_ () = List.rev (unmatched ~until:length :: acc) in
+    let done_ () = Iarray.of_list_rev (unmatched ~until:length :: acc) in
     if search_from > length
     then done_ ()
     else (
-      match Re.exec ~pos:search_from t.find s with
-      | exception Stdlib.Not_found -> done_ ()
-      | m ->
+      match Re.exec_opt ~pos:search_from t.find s with
+      | None -> done_ ()
+      | Some m ->
         let start, stop = Re.Group.offset m 0 in
         let acc =
-          Split_part.Match (groups t s ~start ~stop) :: unmatched ~until:start :: acc
+          groups_to_value (groups t s ~start ~stop) :: unmatched ~until:start :: acc
         in
         (* An empty match was the longest one at [start], so there's no non-empty one
            there either, and the next match starts later *)
@@ -93,5 +98,5 @@ let split t s =
           ~unmatched_from:stop
           acc)
   in
-  loop ~search_from:0 ~unmatched_from:0 []
+  Value.List (loop ~search_from:0 ~unmatched_from:0 [])
 ;;

@@ -50,6 +50,55 @@ let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
     }
 ;;
 
+let is_interp : Ast.string_part -> bool = function
+  | Interp _ -> true
+  | Lit _ -> false
+;;
+
+(* The first interpolated expression in [parts] from [i] *)
+let rec first_interp parts i : Ast.expr or_null =
+  if i = Iarray.length parts
+  then Null
+  else (
+    match (Iarray.unsafe_get parts i : Ast.string_part) with
+    | Interp expr -> This expr
+    | Lit _ -> first_interp parts (i + 1))
+;;
+
+(* [parts] concatenated, where [value_at i] is the string value of the interpolation at
+   [i]. The parts are copied into the result once. *)
+let concat_parts parts ~(value_at : (int -> Value.t) @ local) =
+  let part_string i : string =
+    match Iarray.unsafe_get parts i with
+    | Ast.Lit s -> s
+    | Interp _ ->
+      (match Value.string_or_null (value_at i) with
+       | This s -> s
+       | Null -> assert false)
+  in
+  let n = Iarray.length parts in
+  if n = 1
+  then part_string 0 [@nontail]
+  else (
+    let mutable length = 0 in
+    for i = 0 to n - 1 do
+      length <- length + String.length (part_string i)
+    done;
+    let buf = Bytes.create length in
+    let mutable pos = 0 in
+    for i = 0 to n - 1 do
+      let s = part_string i in
+      Bytes.From_string.blit
+        ~src:s
+        ~src_pos:0
+        ~dst:buf
+        ~dst_pos:pos
+        ~len:(String.length s);
+      pos <- pos + String.length s
+    done;
+    Bytes.unsafe_to_string ~no_mutation_while_string_reachable:buf)
+;;
+
 let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   match expr.desc with
   | Lit v -> v
@@ -619,65 +668,39 @@ and eval_attr par ~env (attr : Ast.attr) =
     Value.check_no_context ~loc:attr.loc s context;
     Ident.of_string s
 
+and eval_interp par ~env (expr : Ast.expr) : Value.t =
+  eval ~env par expr
+  |> coerce_to_string_value
+       par
+       ~env
+       ~loc:expr.loc
+       ~kind:Value.Coercion_kind.for_string_interpolation
+
 and eval_string_parts par ~env parts : #(string * String_context.t or_null) =
-  let eval_part par (part : Ast.string_part) : Value.t =
-    match part with
-    | Lit _ -> Null
-    | Interp expr ->
-      eval ~env par expr
-      |> coerce_to_string_value
-           par
-           ~env
-           ~loc:expr.loc
-           ~kind:Value.Coercion_kind.for_string_interpolation
-  in
-  let values =
-    (* Forking only helps with more than one interpolation *)
-    if Iarray.count parts ~f:(function
-         | Ast.Interp _ -> true
-         | Lit _ -> false)
-       <= 1
-    then Iarray.map parts ~f:(fun part -> eval_part par part)
-    else
+  (* Forking only helps with more than one interpolation *)
+  if Iarray.count parts ~f:is_interp <= 1
+  then (
+    let value =
+      match first_interp parts 0 with
+      | Null -> Value.Null
+      | This expr -> eval_interp par ~env expr
+    in
+    #(concat_parts parts ~value_at:(fun _ -> value), Value.context value))
+  else (
+    let values =
       parts
       |> Parallel.Arrays.Iarray.of_iarray
-      |> Parallel.Arrays.Iarray.map par ~f:eval_part
+      |> Parallel.Arrays.Iarray.map par ~f:(fun par (part : Ast.string_part) ->
+        match part with
+        | Lit _ -> Value.Null
+        | Interp expr -> eval_interp par ~env expr)
       |> Parallel.Arrays.Iarray.to_iarray
-  in
-  let part_string i : string =
-    match Iarray.unsafe_get parts i with
-    | Lit s -> s
-    | Interp _ ->
-      (match Value.string_or_null (Iarray.unsafe_get values i) with
-       | This s -> s
-       | Null -> assert false)
-  in
-  let context =
-    Iarray.fold values ~init:Null ~f:(fun acc v ->
-      String_context.union_or_null acc (Value.context v))
-  in
-  let n = Iarray.length parts in
-  if n = 1
-  then #(part_string 0, context)
-  else (
-    (* Copy the parts into the result once *)
-    let mutable length = 0 in
-    for i = 0 to n - 1 do
-      length <- length + String.length (part_string i)
-    done;
-    let buf = Bytes.create length in
-    let mutable pos = 0 in
-    for i = 0 to n - 1 do
-      let s = part_string i in
-      Bytes.From_string.blit
-        ~src:s
-        ~src_pos:0
-        ~dst:buf
-        ~dst_pos:pos
-        ~len:(String.length s);
-      pos <- pos + String.length s
-    done;
-    #(Bytes.unsafe_to_string ~no_mutation_while_string_reachable:buf, context))
+    in
+    let context =
+      Iarray.fold values ~init:Null ~f:(fun acc v ->
+        String_context.union_or_null acc (Value.context v))
+    in
+    #(concat_parts parts ~value_at:(fun i -> Iarray.unsafe_get values i), context))
 
 and coerce_to_string_value par ~env ~loc ~kind v : Value.t =
   let v = Value.recursive_force par v in

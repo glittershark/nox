@@ -45,7 +45,8 @@ val digest_string : Algorithm.t -> string @ local -> t @ local
 
 (** The hash in [format]. Only [Sri] includes the algorithm, unless
     [~include_algorithm:true], which prefixes the others with the algorithm and a [:]. *)
-val to_string : ?include_algorithm:bool -> t @ local -> Format.t -> string
+val%template to_string : ?include_algorithm:bool -> t @ local -> Format.t -> string @ l
+[@@alloc a @ l = (heap_global, stack_local)]
 
 (** Nix's [Hash::parseAny]. Parses a hash in any format. The algorithm can be a prefix,
     ["<algorithm>:"] or (for base 64) ["<algorithm>-"], or [algorithm]. If both are given,
@@ -53,7 +54,9 @@ val to_string : ?include_algorithm:bool -> t @ local -> Format.t -> string
 val parse_exn : loc:Location.t -> string -> algorithm:Algorithm.t or_null -> t @ local
 
 (** Nix's [compressHash]: [hash] folded into [size] bytes with xor *)
-val compress : t @ local -> size:int -> string
+val%template compress : t @ local -> size:int -> string @ l
+[@@alloc a @ l = (heap_global, stack_local)]
 
 (** Nix's base 32 encoding of bytes, which is used for store paths *)
-val nix32 : string -> string
+val%template nix32 : string @ local -> string @ l
+[@@alloc a @ l = (heap_global, stack_local)]

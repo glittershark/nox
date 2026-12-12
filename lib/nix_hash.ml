@@ -351,14 +351,18 @@ module Base64 = struct
   ;;
 end
 
-let to_string ?(include_algorithm = false) t (format : Format.t) =
-  let algorithm_then sep = Algorithm.to_string t.algorithm ^ sep in
-  let prefix = if include_algorithm then algorithm_then ":" else "" in
-  match format with
-  | Base16 -> Base16.encode ~prefix t.raw
-  | Nix32 -> Nix32.encode ~prefix t.raw
-  | Base64 -> Base64.encode ~prefix t.raw
-  | Sri -> Base64.encode ~prefix:(algorithm_then "-") t.raw
+let%template to_string ?(include_algorithm = false) t (format : Format.t) =
+  (let algorithm_then sep = exclave_
+     (String.append [@alloc stack]) (Algorithm.to_string t.algorithm) sep
+   in
+   let prefix = if include_algorithm then algorithm_then ":" else "" in
+   match format with
+   | Base16 -> (Base16.encode [@alloc a]) ~prefix t.raw [@nontail]
+   | Nix32 -> (Nix32.encode [@alloc a]) ~prefix t.raw [@nontail]
+   | Base64 -> (Base64.encode [@alloc a]) ~prefix t.raw [@nontail]
+   | Sri -> (Base64.encode [@alloc a]) ~prefix:(algorithm_then "-") t.raw [@nontail])
+  [@exclave_if_stack a]
+[@@alloc a @ l = (heap_global, stack_local)]
 ;;
 
 let parse_exn ~loc original ~(algorithm : Algorithm.t or_null) =
@@ -410,16 +414,20 @@ let parse_exn ~loc original ~(algorithm : Algorithm.t or_null) =
          algorithm}'"]
 ;;
 
-let compress t ~size =
-  let out = Bytes.make size '\000' in
-  for i = 0 to String.length t.raw - 1 do
-    let j = i % size in
-    Bytes.unsafe_set
-      out
-      j
-      (Char.unsafe_of_int (Char.to_int (Bytes.unsafe_get out j) lxor byte t.raw i))
-  done;
-  Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out
+let%template compress t ~size =
+  (let out = (Bytes.make [@alloc a]) size '\000' in
+   for i = 0 to String.length t.raw - 1 do
+     let j = i % size in
+     Bytes.unsafe_set
+       out
+       j
+       (Char.unsafe_of_int (Char.to_int (Bytes.unsafe_get out j) lxor byte t.raw i))
+   done;
+   Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out)
+  [@exclave_if_stack a]
+[@@alloc a @ l = (heap_global, stack_local)]
 ;;
 
-let nix32 raw = Nix32.encode ~prefix:"" raw
+let%template nix32 raw = (Nix32.encode [@alloc a]) ~prefix:"" raw [@exclave_if_stack a]
+[@@alloc a @ l = (heap_global, stack_local)]
+;;

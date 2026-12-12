@@ -23,17 +23,11 @@ val of_value_exn : Parallel.t @ local -> loc:Location.t -> Value.t -> t
 (** A match's groups as a Nix list, with [null] for a group that didn't participate *)
 val groups_to_value : string or_null iarray -> Value.t
 
-module Split_part : sig
-  type t =
-    | Unmatched of string
-    | Match of string or_null iarray
-    (** A match's groups, [Null] for a group that didn't participate *)
-end
-
 (** If [t] matches the whole of [s], the match's groups, [Null] for a group that didn't
     participate *)
 val match_whole : t -> string -> string or_null iarray or_null
 
-(** The parts of [s] between the matches of [t], interleaved with the matches. It starts
-    and ends with an [Unmatched] part, which can be empty. *)
-val split : t -> string -> Split_part.t list
+(** A Nix list of the parts of [s] between the matches of [t], as strings, interleaved
+    with the matches' groups, as lists. It starts and ends with a string, which can be
+    empty. *)
+val split : t -> string -> Value.t
