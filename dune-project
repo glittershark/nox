@@ -30,7 +30,7 @@
   core
   core_bench
   core_unix
-  digestif
+  conf-openssl
   filesystem
   (grace
    (>= 0.4.1))

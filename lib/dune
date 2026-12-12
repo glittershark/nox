@@ -32,7 +32,6 @@
  (name nox)
  (libraries
   core
-  digestif.c
   parallel
   parallel.scheduler
   filesystem.core
@@ -42,6 +41,10 @@
   portable_lockfree_htbl
   re
   vec)
+ (foreign_stubs
+  (language c)
+  (names nix_hash_stubs))
+ (c_library_flags -lcrypto)
  (preprocess
   (pps ppx_jane))
  (inline_tests))

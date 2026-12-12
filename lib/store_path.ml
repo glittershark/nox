@@ -143,7 +143,7 @@ let make_text ~name ~contents ~references =
     |> String.concat ~sep:""
     |> String.( ^ ) "text"
   in
-  make ~type_ ~hash:(Nix_hash.digest_string Sha256 contents) ~name
+  make ~type_ ~hash:(Nix_hash.digest_string Sha256 contents) ~name [@nontail]
 ;;
 
 let is_derivation path = String.is_suffix path ~suffix:".drv"

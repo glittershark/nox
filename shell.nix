@@ -7,6 +7,8 @@ with pkgs;
 mkShell {
   buildInputs = [
     gmp
+    # For libcrypto's hashes
+    openssl
     pkg-config
     just
     # For `just switch`

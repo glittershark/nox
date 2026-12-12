@@ -5,8 +5,8 @@ let string len = String.init len ~f:(fun i -> Char.of_int_exn (i % 256))
 let small = string 32
 let page = string 4096
 let large = string 1_000_000
-let sha256 = Nix_hash.digest_string Sha256 small
-let sha512 = Nix_hash.digest_string Sha512 small
+let sha256 = Nix_hash.digest_string Sha256 small |> [%globalize: Nix_hash.t]
+let sha512 = Nix_hash.digest_string Sha512 small |> [%globalize: Nix_hash.t]
 
 module%bench Digest = struct
   let%bench "sha256 of 32 bytes" = Nix_hash.digest_string Sha256 small

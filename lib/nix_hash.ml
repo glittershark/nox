@@ -7,7 +7,7 @@ module Algorithm = struct
     | Sha1
     | Sha256
     | Sha512
-  [@@deriving compare, equal, sexp_of, enumerate]
+  [@@deriving compare, equal, sexp_of, enumerate, globalize]
 
   (* Nix's [parseHashAlgo]. Nix also has BLAKE3, behind an experimental feature. *)
   let parse_exn ~loc = function
@@ -64,155 +64,44 @@ type t =
   { algorithm : Algorithm.t
   ; raw : string
   }
-[@@deriving compare, equal, sexp_of]
+[@@deriving compare, equal, sexp_of, globalize]
 
 let algorithm t = t.algorithm
 let to_raw_string t = t.raw
 
-(* digestif's C implementations, which hash into a context in a [bytes] *)
+(* libcrypto's hashes, from nix_hash_stubs.c, which hash a string into bytes of the
+   algorithm's size *)
 module Stubs = struct
-  external md5_ctx_size : unit -> int @@ portable = "caml_digestif_md5_ctx_size"
+  external md5 : string @ local -> bytes @ local -> unit @@ portable = "caml_nox_md5"
   [@@noalloc]
 
-  external md5_init : bytes @ local -> unit @@ portable = "caml_digestif_md5_st_init"
+  external sha1 : string @ local -> bytes @ local -> unit @@ portable = "caml_nox_sha1"
   [@@noalloc]
 
-  external md5_update
-    :  bytes @ local
-    -> bytes
-    -> int
-    -> int
+  external sha256
+    :  string @ local
+    -> bytes @ local
     -> unit
     @@ portable
-    = "caml_digestif_md5_st_update"
+    = "caml_nox_sha256"
   [@@noalloc]
 
-  external md5_finalize
-    :  bytes @ local
-    -> bytes
-    -> int
+  external sha512
+    :  string @ local
+    -> bytes @ local
     -> unit
     @@ portable
-    = "caml_digestif_md5_st_finalize"
-  [@@noalloc]
-
-  external sha1_ctx_size : unit -> int @@ portable = "caml_digestif_sha1_ctx_size"
-  [@@noalloc]
-
-  external sha1_init : bytes @ local -> unit @@ portable = "caml_digestif_sha1_st_init"
-  [@@noalloc]
-
-  external sha1_update
-    :  bytes @ local
-    -> bytes
-    -> int
-    -> int
-    -> unit
-    @@ portable
-    = "caml_digestif_sha1_st_update"
-  [@@noalloc]
-
-  external sha1_finalize
-    :  bytes @ local
-    -> bytes
-    -> int
-    -> unit
-    @@ portable
-    = "caml_digestif_sha1_st_finalize"
-  [@@noalloc]
-
-  external sha256_ctx_size : unit -> int @@ portable = "caml_digestif_sha256_ctx_size"
-  [@@noalloc]
-
-  external sha256_init
-    :  bytes @ local
-    -> unit
-    @@ portable
-    = "caml_digestif_sha256_st_init"
-  [@@noalloc]
-
-  external sha256_update
-    :  bytes @ local
-    -> bytes
-    -> int
-    -> int
-    -> unit
-    @@ portable
-    = "caml_digestif_sha256_st_update"
-  [@@noalloc]
-
-  external sha256_finalize
-    :  bytes @ local
-    -> bytes
-    -> int
-    -> unit
-    @@ portable
-    = "caml_digestif_sha256_st_finalize"
-  [@@noalloc]
-
-  external sha512_ctx_size : unit -> int @@ portable = "caml_digestif_sha512_ctx_size"
-  [@@noalloc]
-
-  external sha512_init
-    :  bytes @ local
-    -> unit
-    @@ portable
-    = "caml_digestif_sha512_st_init"
-  [@@noalloc]
-
-  external sha512_update
-    :  bytes @ local
-    -> bytes
-    -> int
-    -> int
-    -> unit
-    @@ portable
-    = "caml_digestif_sha512_st_update"
-  [@@noalloc]
-
-  external sha512_finalize
-    :  bytes @ local
-    -> bytes
-    -> int
-    -> unit
-    @@ portable
-    = "caml_digestif_sha512_st_finalize"
+    = "caml_nox_sha512"
   [@@noalloc]
 end
 
-(* The contexts' sizes are fixed, so they're looked up once *)
-let md5_ctx_size = Stubs.md5_ctx_size ()
-let sha1_ctx_size = Stubs.sha1_ctx_size ()
-let sha256_ctx_size = Stubs.sha256_ctx_size ()
-let sha512_ctx_size = Stubs.sha512_ctx_size ()
-
-let digest_string (algorithm : Algorithm.t) s =
-  (* The stubs only read the input *)
-  let input = Bytes.unsafe_of_string_promise_no_mutation s in
-  let len = String.length s in
-  let out = Bytes.create (Algorithm.size algorithm) in
-  (* The context is only used here, so it's on the stack *)
+let digest_string (algorithm : Algorithm.t) s = exclave_
+  let out = (Bytes.create [@alloc stack]) (Algorithm.size algorithm) in
   (match algorithm with
-   | Md5 ->
-     let ctx = Bytes.create_local md5_ctx_size in
-     Stubs.md5_init ctx;
-     Stubs.md5_update ctx input 0 len;
-     Stubs.md5_finalize ctx out 0
-   | Sha1 ->
-     let ctx = Bytes.create_local sha1_ctx_size in
-     Stubs.sha1_init ctx;
-     Stubs.sha1_update ctx input 0 len;
-     Stubs.sha1_finalize ctx out 0
-   | Sha256 ->
-     let ctx = Bytes.create_local sha256_ctx_size in
-     Stubs.sha256_init ctx;
-     Stubs.sha256_update ctx input 0 len;
-     Stubs.sha256_finalize ctx out 0
-   | Sha512 ->
-     let ctx = Bytes.create_local sha512_ctx_size in
-     Stubs.sha512_init ctx;
-     Stubs.sha512_update ctx input 0 len;
-     Stubs.sha512_finalize ctx out 0);
+   | Md5 -> Stubs.md5 s out
+   | Sha1 -> Stubs.sha1 s out
+   | Sha256 -> Stubs.sha256 s out
+   | Sha512 -> Stubs.sha512 s out);
   { algorithm; raw = Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out }
 ;;
 
@@ -238,15 +127,17 @@ let alphabet_digits chars =
 ;;
 
 (* A buffer for [len] encoded characters after [prefix] *)
-let create_with_prefix ~prefix len =
-  let out = Bytes.create (String.length prefix + len) in
-  Bytes.From_string.blit
-    ~src:prefix
-    ~src_pos:0
-    ~dst:out
-    ~dst_pos:0
-    ~len:(String.length prefix);
-  out
+let%template create_with_prefix ~prefix len =
+  (let out = (Bytes.create [@alloc a]) (String.length prefix + len) in
+   Bytes.From_string.blit
+     ~src:prefix
+     ~src_pos:0
+     ~dst:out
+     ~dst_pos:0
+     ~len:(String.length prefix);
+   out)
+  [@exclave_if_stack a]
+[@@alloc a @ l = (heap_global, stack_local)]
 ;;
 
 let digit table c = Char.to_int (String.unsafe_get table (Char.to_int c))
@@ -267,21 +158,25 @@ module Base16 = struct
 
   let length ~size = size * 2
 
+  [%%template
+  [@@@alloc.default a @ l = (heap_global, stack_local)]
+
   let encode ~prefix raw =
     let size = String.length raw in
-    let out = create_with_prefix ~prefix (length ~size) in
     let offset = String.length prefix in
-    for i = 0 to size - 1 do
-      let b = byte raw i in
-      Bytes.unsafe_set out (offset + (2 * i)) (String.unsafe_get chars (b lsr 4));
-      Bytes.unsafe_set out (offset + (2 * i) + 1) (String.unsafe_get chars (b land 0xf))
-    done;
-    Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out
+    (let out = (create_with_prefix [@alloc a]) ~prefix (length ~size) in
+     for i = 0 to size - 1 do
+       let b = byte raw i in
+       Bytes.unsafe_set out (offset + (2 * i)) (String.unsafe_get chars (b lsr 4));
+       Bytes.unsafe_set out (offset + (2 * i) + 1) (String.unsafe_get chars (b land 0xf))
+     done;
+     Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out)
+    [@exclave_if_stack a]
   ;;
 
   let rec decode_from s out i =
     if i = Bytes.length out
-    then This (Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out)
+    then exclave_ This (Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out)
     else (
       let hi = digit digits (String.unsafe_get s (2 * i)) in
       let lo = digit digits (String.unsafe_get s ((2 * i) + 1)) in
@@ -289,10 +184,12 @@ module Base16 = struct
       then Null
       else (
         Bytes.unsafe_set out i (Char.unsafe_of_int ((hi lsl 4) lor lo));
-        decode_from s out (i + 1)))
+        exclave_ decode_from s out (i + 1)))
   ;;
 
-  let decode s = decode_from s (Bytes.create (String.length s / 2)) 0
+  let decode s = exclave_
+    decode_from s ((Bytes.create [@alloc a]) (String.length s / 2)) 0
+  ;;]
 end
 
 (* Nix's base 32, from libutil/hash.cc. The first character encodes the last bits. *)
@@ -301,21 +198,23 @@ module Nix32 = struct
   let digits = alphabet_digits chars
   let length ~size = (((size * 8) - 1) / 5) + 1
 
-  let encode ~prefix raw =
+  let%template encode ~prefix raw =
     let size = String.length raw in
     let len = length ~size in
-    let out = create_with_prefix ~prefix len in
     let offset = String.length prefix in
-    for k = 0 to len - 1 do
-      let b = (len - 1 - k) * 5 in
-      let i = b lsr 3 in
-      let j = b land 7 in
-      let c =
-        (byte raw i lsr j) lor if i >= size - 1 then 0 else byte raw (i + 1) lsl (8 - j)
-      in
-      Bytes.unsafe_set out (offset + k) (String.unsafe_get chars (c land 0x1f))
-    done;
-    Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out
+    (let out = (create_with_prefix [@alloc a]) ~prefix len in
+     for k = 0 to len - 1 do
+       let b = (len - 1 - k) * 5 in
+       let i = b lsr 3 in
+       let j = b land 7 in
+       let c =
+         (byte raw i lsr j) lor if i >= size - 1 then 0 else byte raw (i + 1) lsl (8 - j)
+       in
+       Bytes.unsafe_set out (offset + k) (String.unsafe_get chars (c land 0x1f))
+     done;
+     Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out)
+    [@exclave_if_stack a]
+  [@@alloc a @ l = (heap_global, stack_local)]
   ;;
 
   let or_byte raw i x =
@@ -326,33 +225,37 @@ module Nix32 = struct
   ;;
 
   (* [length ~size] characters always fit in [size] bytes, so [i] is in bounds *)
-  let rec decode_from s raw k =
-    let len = String.length s in
-    let size = Bytes.length raw in
-    if k = len
-    then This (Bytes.unsafe_to_string ~no_mutation_while_string_reachable:raw)
-    else (
-      let digit = digit digits (String.unsafe_get s k) in
-      let b = (len - 1 - k) * 5 in
-      let i = b lsr 3 in
-      let j = b land 7 in
-      if digit = no_digit
-      then Null
-      else (
-        or_byte raw i (digit lsl j);
-        if i < size - 1
-        then (
-          or_byte raw (i + 1) (digit lsr (8 - j));
-          decode_from s raw (k + 1))
-        else if digit lsr (8 - j) <> 0
-        then Null
-        else decode_from s raw (k + 1)))
+  let%template rec decode_from s (raw @ l) k =
+    (let len = String.length s in
+     let size = Bytes.length raw in
+     if k = len
+     then This (Bytes.unsafe_to_string ~no_mutation_while_string_reachable:raw)
+     else (
+       let digit = digit digits (String.unsafe_get s k) in
+       let b = (len - 1 - k) * 5 in
+       let i = b lsr 3 in
+       let j = b land 7 in
+       if digit = no_digit
+       then Null
+       else (
+         or_byte raw i (digit lsl j);
+         if i < size - 1
+         then (
+           or_byte raw (i + 1) (digit lsr (8 - j));
+           (decode_from [@mode l]) s raw (k + 1))
+         else if digit lsr (8 - j) <> 0
+         then Null
+         else (decode_from [@mode l]) s raw (k + 1))))
+    [@exclave_if_local l ~reasons:[ May_return_regional ]]
+  [@@mode l = (local, global)]
   ;;
 
-  let decode s ~size =
-    if String.length s <> length ~size
-    then Null
-    else decode_from s (Bytes.make size '\000') 0
+  let%template decode s ~size =
+    (if String.length s <> length ~size
+     then Null
+     else (decode_from [@mode l]) s ((Bytes.make [@alloc a]) size '\000') 0 [@nontail])
+    [@exclave_if_stack a]
+  [@@alloc a @ l = (heap_global, stack_local)]
   ;;
 end
 
@@ -375,51 +278,55 @@ module Base64 = struct
     Bytes.unsafe_set out (pos + 3) (char 3)
   ;;
 
-  let encode ~prefix raw =
+  let%template encode ~prefix raw =
     let size = String.length raw in
-    let out = create_with_prefix ~prefix (length ~size) in
     let offset = String.length prefix in
     let full_groups = size / 3 in
-    for group = 0 to full_groups - 1 do
-      let i = 3 * group in
-      write_group
-        out
-        ~pos:(offset + (4 * group))
-        ((byte raw i lsl 16) lor (byte raw (i + 1) lsl 8) lor byte raw (i + 2))
-        ~n:3
-    done;
-    (* The last 1 or 2 bytes, if [size] isn't a multiple of 3 *)
-    let i = 3 * full_groups in
-    (match size - i with
-     | 1 -> write_group out ~pos:(offset + (4 * full_groups)) (byte raw i lsl 16) ~n:1
-     | 2 ->
+    (let out = (create_with_prefix [@alloc a]) ~prefix (length ~size) in
+     for group = 0 to full_groups - 1 do
+       let i = 3 * group in
        write_group
          out
-         ~pos:(offset + (4 * full_groups))
-         ((byte raw i lsl 16) lor (byte raw (i + 1) lsl 8))
-         ~n:2
-     | _ -> ());
-    Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out
+         ~pos:(offset + (4 * group))
+         ((byte raw i lsl 16) lor (byte raw (i + 1) lsl 8) lor byte raw (i + 2))
+         ~n:3
+     done;
+     (* The last 1 or 2 bytes, if [size] isn't a multiple of 3 *)
+     let i = 3 * full_groups in
+     (match size - i with
+      | 1 -> write_group out ~pos:(offset + (4 * full_groups)) (byte raw i lsl 16) ~n:1
+      | 2 ->
+        write_group
+          out
+          ~pos:(offset + (4 * full_groups))
+          ((byte raw i lsl 16) lor (byte raw (i + 1) lsl 8))
+          ~n:2
+      | _ -> ());
+     Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out)
+    [@exclave_if_stack a]
+  [@@alloc a @ l = (heap_global, stack_local)]
   ;;
 
   (* Decodes [s] up to [stop] into [out], from character [k] and byte [i], with [count]
      bits left over in [bits] *)
-  let rec decode_from s ~stop out ~k ~i ~bits ~count =
-    if k = stop
-    then This (Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out)
-    else (
-      let digit = digit digits (String.unsafe_get s k) in
-      if digit = no_digit
-      then Null
-      else (
-        let bits = (bits lsl 6) lor digit land 0xffff in
-        let count = count + 6 in
-        if count >= 8
-        then (
-          let count = count - 8 in
-          Bytes.unsafe_set out i (Char.unsafe_of_int ((bits lsr count) land 0xff));
-          decode_from s ~stop out ~k:(k + 1) ~i:(i + 1) ~bits ~count)
-        else decode_from s ~stop out ~k:(k + 1) ~i ~bits ~count))
+  let%template rec decode_from s ~stop (out @ l) ~k ~i ~bits ~count =
+    (if k = stop
+     then This (Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out)
+     else (
+       let digit = digit digits (String.unsafe_get s k) in
+       if digit = no_digit
+       then Null
+       else (
+         let bits = (bits lsl 6) lor digit land 0xffff in
+         let count = count + 6 in
+         if count >= 8
+         then (
+           let count = count - 8 in
+           Bytes.unsafe_set out i (Char.unsafe_of_int ((bits lsr count) land 0xff));
+           (decode_from [@mode l]) s ~stop out ~k:(k + 1) ~i:(i + 1) ~bits ~count)
+         else (decode_from [@mode l]) s ~stop out ~k:(k + 1) ~i ~bits ~count)))
+    [@exclave_if_local l ~reasons:[ May_return_regional ]]
+  [@@mode l = (local, global)]
   ;;
 
   (* Trailing ['='] is padding *)
@@ -429,9 +336,18 @@ module Base64 = struct
     else len
   ;;
 
-  let decode s =
-    let stop = unpadded_length s (String.length s) in
-    decode_from s ~stop (Bytes.create (stop * 6 / 8)) ~k:0 ~i:0 ~bits:0 ~count:0
+  let%template decode s =
+    (let stop = unpadded_length s (String.length s) in
+     (decode_from [@mode l])
+       s
+       ~stop
+       ((Bytes.create [@alloc a]) (stop * 6 / 8))
+       ~k:0
+       ~i:0
+       ~bits:0
+       ~count:0 [@nontail])
+    [@exclave_if_stack a]
+  [@@alloc a @ l = (heap_global, stack_local)]
   ;;
 end
 
@@ -471,17 +387,21 @@ let parse_exn ~loc original ~(algorithm : Algorithm.t or_null) =
   in
   let size = Algorithm.size algorithm in
   let len = String.length rest in
-  let decoded ~what decoded =
+  let decoded ~what (decoded @ local) = exclave_
     match decoded with
-    | This raw when String.length raw = size -> { algorithm; raw }
+    | This raw when String.length raw = size -> stack_ { algorithm; raw }
     | _ -> Diagnostic.raise ~loc [%string "invalid %{what} hash '%{rest}'"]
   in
+  exclave_
   if (not is_sri) && len = Base16.length ~size
-  then decoded ~what:"base-16" (Base16.decode rest)
+  then decoded ~what:"base-16" ((Base16.decode [@alloc stack]) rest) [@nontail]
   else if (not is_sri) && len = Nix32.length ~size
-  then decoded ~what:"base-32" (Nix32.decode rest ~size)
+  then decoded ~what:"base-32" ((Nix32.decode [@alloc stack]) rest ~size)
   else if is_sri || len = Base64.length ~size
-  then decoded ~what:(if is_sri then "SRI" else "base-64") (Base64.decode rest)
+  then
+    decoded
+      ~what:(if is_sri then "SRI" else "base-64")
+      ((Base64.decode [@alloc stack]) rest)
   else
     Diagnostic.raise
       ~loc

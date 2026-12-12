@@ -33,7 +33,7 @@ module Format : sig
   val parse_exn : loc:Location.t -> string -> t
 end
 
-type t [@@deriving compare, equal, sexp_of]
+type t : immutable_data [@@deriving compare, equal, sexp_of, globalize]
 
 val algorithm : t -> Algorithm.t
 
@@ -41,19 +41,19 @@ val algorithm : t -> Algorithm.t
 val to_raw_string : t -> string
 
 (** The hash of a string *)
-val digest_string : Algorithm.t -> string -> t
+val digest_string : Algorithm.t -> string @ local -> t @ local
 
 (** The hash in [format]. Only [Sri] includes the algorithm, unless
     [~include_algorithm:true], which prefixes the others with the algorithm and a [:]. *)
-val to_string : ?include_algorithm:bool -> t -> Format.t -> string
+val to_string : ?include_algorithm:bool -> t @ local -> Format.t -> string
 
 (** Nix's [Hash::parseAny]. Parses a hash in any format. The algorithm can be a prefix,
     ["<algorithm>:"] or (for base 64) ["<algorithm>-"], or [algorithm]. If both are given,
     they have to be the same. *)
-val parse_exn : loc:Location.t -> string -> algorithm:Algorithm.t or_null -> t
+val parse_exn : loc:Location.t -> string -> algorithm:Algorithm.t or_null -> t @ local
 
 (** Nix's [compressHash]: [hash] folded into [size] bytes with xor *)
-val compress : t -> size:int -> string
+val compress : t @ local -> size:int -> string
 
 (** Nix's base 32 encoding of bytes, which is used for store paths *)
 val nix32 : string -> string
