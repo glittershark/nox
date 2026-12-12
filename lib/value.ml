@@ -404,7 +404,7 @@ let rec compare (par : Parallel.t @ local) ~loc v1 v2 =
 ;;
 
 let less_than par ~loc v1 v2 = compare par ~loc v1 v2 < 0
-let thunk f : t = Thunk (Parallel.Lazy.from_fun (fun par : t -> f par))
+let thunk f : t = Thunk (Parallel.Lazy.from_fun f)
 let of_bool b : t = if b then True else False
 
 module Round_trippable = struct

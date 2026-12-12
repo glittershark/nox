@@ -50,6 +50,15 @@ let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
     }
 ;;
 
+(* A label for errors about the arguments of the function at [lambda_loc], which are
+   reported at the call site [loc]. Unless the call site is the function itself, as when
+   autocalling a file's function. *)
+let defined_here ~(loc : Location.t) ~(lambda_loc : Location.t) : Diagnostic.Label.t list =
+  if lambda_loc.start.pos_cnum = loc.start.pos_cnum
+  then []
+  else [ { loc = lambda_loc; message = "the function is defined here" } ]
+;;
+
 let is_interp : Ast.string_part -> bool = function
   | Interp _ -> true
   | Lit _ -> false
@@ -339,29 +348,28 @@ and apply_lambda
   args_vs
   ~first_arg
   =
-  (* For errors about the arguments, which are reported at the call site. Unless the call
-     site is the function itself, as when autocalling a file's function. *)
-  let defined_here : Diagnostic.Label.t list =
-    if lambda_loc.start.pos_cnum = loc.start.pos_cnum
-    then []
-    else [ { loc = lambda_loc; message = "the function is defined here" } ]
-  in
   let nargs_in_lambda = Iarray.length arg_names in
   let nargs_in_apply = Iarray.length args_vs - first_arg in
   if nargs_in_apply >= nargs_in_lambda
   then (
     let lambda_env =
-      let mutable env' = lambda_env in
+      (* The bindings are added to the map, and the environment is made once at the end *)
+      let mutable bindings = Env.bindings lambda_env in
       (* TODO: do this in parallel? *)
       for i = 0 to nargs_in_lambda - 1 do
         let value = Iarray.unsafe_get args_vs (first_arg + i) in
         match Iarray.unsafe_get arg_names i with
-        | Plain ident -> env' <- Env.set env' ~ident ~value
+        | Plain ident -> bindings <- Ident.Id_map.set bindings ~key:ident ~data:value
         | Formals { formals; ellipsis; as_ } ->
           let%tydi { attrs } =
             match Value.recursive_force par value with
             | Attrs attrs -> attrs
-            | v -> Value.type_error ~loc ~labels:defined_here ~expected:"a set" v
+            | v ->
+              Value.type_error
+                ~loc
+                ~labels:(defined_here ~loc ~lambda_loc)
+                ~expected:"a set"
+                v
           in
           (* Defaults can refer to any of the formals, and to [as_], so they're evaluated
              in the environment with all of those bound *)
@@ -374,7 +382,7 @@ and apply_lambda
               then
                 Diagnostic.raise
                   ~loc
-                  ~labels:defined_here
+                  ~labels:(defined_here ~loc ~lambda_loc)
                   ("function called with unexpected argument "
                    ^ Diagnostic.quote (Ident.name name)));
           for f_idx = 0 to Iarray.length formals - 1 do
@@ -387,21 +395,21 @@ and apply_lambda
                  | Null ->
                    Diagnostic.raise
                      ~loc
-                     ~labels:defined_here
+                     ~labels:(defined_here ~loc ~lambda_loc)
                      ("function called without required argument "
                       ^ Diagnostic.quote (Ident.name name))
                  | This default ->
                    Value.thunk (fun par ->
                      eval par ~env:(Set_once.Atomic.get_exn formals_env) default))
             in
-            env' <- Env.set env' ~ident:name ~value
+            bindings <- Ident.Id_map.set bindings ~key:name ~data:value
           done;
           (match as_ with
            | Null -> ()
-           | This as_ -> env' <- Env.set env' ~ident:as_ ~value);
-          Set_once.Atomic.set_exn formals_env env'
+           | This as_ -> bindings <- Ident.Id_map.set bindings ~key:as_ ~data:value);
+          Set_once.Atomic.set_exn formals_env (Env.with_bindings lambda_env bindings)
       done;
-      env'
+      Env.with_bindings lambda_env bindings
     in
     let res = eval par ~env:lambda_env body in
     if nargs_in_apply = nargs_in_lambda

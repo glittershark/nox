@@ -18,6 +18,7 @@ let create ~directory =
 ;;
 
 let with_toplevel t toplevel = { t with toplevel }
+let with_bindings t bindings = { t with bindings }
 
 let[@inline] set t ~ident ~value =
   { t with bindings = Ident.Id_map.set t.bindings ~key:ident ~data:value }

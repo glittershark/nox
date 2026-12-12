@@ -7,6 +7,13 @@ type t = Types.env
 
 val create : directory:File_path.Absolute.t -> t
 val set : t -> ident:Ident.t -> value:Value.t -> t
+
+(** The values bound by [let], function arguments and recursive attrsets, which can be
+    updated with [Ident.Id_map.set] and put back with [with_bindings] to bind several
+    without copying [t] for each *)
+val bindings : t -> Value.t Ident.Id_map.t
+
+val with_bindings : t -> Value.t Ident.Id_map.t -> t
 val add_with : t -> attrs:Value.t -> t
 
 (** Set the outermost scope, which is searched after every other lexical scope, but before
