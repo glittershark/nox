@@ -122,7 +122,7 @@ val type_error
   -> t
   -> 'a
 
-(** The string context of a value, ignoring its context. Raises if [t] isn't a string. *)
+(** The string content of a value, ignoring its context. Raises if [t] isn't a string. *)
 val string_exn : Parallel.t @ local -> loc:Location.t -> t -> string
 
 (** Like [string_exn], but also raises if the string has context, for strings that can't
