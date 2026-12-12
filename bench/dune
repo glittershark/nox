@@ -1,0 +1,15 @@
+; Run with `just bench`
+
+(library
+ (name nox_bench)
+ (modules bench_string_context)
+ (libraries core nox parallel parallel.scheduler)
+ (preprocess
+  (pps ppx_jane))
+ (inline_tests))
+
+(executable
+ (name main)
+ (modules main)
+ (link_flags (-linkall))
+ (libraries nox_bench core_bench.inline_benchmarks))

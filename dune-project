@@ -28,6 +28,7 @@
    (>= 20260209))
   base_quickcheck
   core
+  core_bench
   core_unix
   filesystem
   (grace
