@@ -2344,3 +2344,277 @@ let%expect_test "strings that can't have context" =
      "5:11: a string that refers to a store path cannot be appended to a path")
     |}]
 ;;
+
+let%expect_test "builtins.hashString" =
+  test_parse_and_eval {|builtins.hashString "md5" "abc"|};
+  [%expect {| "900150983cd24fb0d6963f7d28e17f72" |}];
+  test_parse_and_eval {|builtins.hashString "sha1" ""|};
+  [%expect {| "da39a3ee5e6b4b0d3255bfef95601890afd80709" |}];
+  test_parse_and_eval {|builtins.hashString "sha256" "abc"|};
+  [%expect {| "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" |}];
+  test_parse_and_eval {|builtins.hashString "sha512" ""|};
+  [%expect
+    {| "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e" |}];
+  (* The string's context is ignored *)
+  test_parse_and_eval {|builtins.hashString "sha256" (builtins.toFile "a" "b")|};
+  [%expect {| "8624a8855b29995f1b3ede86c0e41cef12585d4ec5ee5423a3e09f11cac82109" |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.hashString "sha3" "x"|});
+  [%expect
+    {|
+    error: unknown hash algorithm 'sha3', expect 'blake3', 'md5', 'sha1', 'sha256', or 'sha512'
+        ┌─ «string»:1:1
+      1 │  builtins.hashString "sha3" "x"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: unknown hash algorithm 'sha3', expect 'blake3', 'md5', 'sha1', 'sha256', or 'sha512'")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.hashString (builtins.appendContext "sha256" { "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-a" = { path = true; }; }) "x"|});
+  [%expect
+    {|
+    error: the string 'sha256' is not allowed to refer to a store path (such as '/nix/store/0123456789abcdfghijklmnpqrsvwxyz-a')
+        ┌─ «string»:1:1
+      1 │  builtins.hashString (builtins.appendContext "sha256" { "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-a" = { path = true; }; }) "x"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: the string 'sha256' is not allowed to refer to a store path (such as '/nix/store/0123456789abcdfghijklmnpqrsvwxyz-a')")
+    |}]
+;;
+
+let%expect_test "builtins.convertHash" =
+  test_parse_and_eval
+    {|builtins.convertHash { hash = "sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="; toHashFormat = "base16"; }|};
+  [%expect {| "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" |}];
+  test_parse_and_eval
+    {|builtins.convertHash { hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; hashAlgo = "sha256"; toHashFormat = "nix32"; }|};
+  [%expect {| "1b8m03r63zqhnjf7l5wnldhh7c134ap5vpj0850ymkq1iyzicy5s" |}];
+  test_parse_and_eval
+    {|builtins.convertHash { hash = "sha256:1b8m03r63zqhnjf7l5wnldhh7c134ap5vpj0850ymkq1iyzicy5s"; toHashFormat = "base64"; }|};
+  [%expect {| "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=" |}];
+  test_parse_and_eval
+    {|builtins.convertHash { hash = "md5:900150983cd24fb0d6963f7d28e17f72"; toHashFormat = "sri"; }|};
+  [%expect {| "md5-kAFQmDzST7DWlj99KOF/cg==" |}];
+  test_parse_and_eval
+    {|builtins.convertHash { hash = "kAFQmDzST7DWlj99KOF/cg=="; hashAlgo = "md5"; toHashFormat = "nix32"; }|};
+  [%expect {| "3jgzhjhz9zjvbb0kyj7jc500ch" |}];
+  test_parse_and_eval
+    {|builtins.convertHash { hash = "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=="; toHashFormat = "base16"; }|};
+  [%expect
+    {| "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e" |}];
+  test_parse_and_eval
+    {|builtins.convertHash { hash = "sha1:da39a3ee5e6b4b0d3255bfef95601890afd80709"; toHashFormat = "sri"; }|};
+  [%expect {| "sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=" |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.convertHash { hash = "abc"; toHashFormat = "nix32"; }|});
+  [%expect
+    {|
+    error: hash 'abc' does not include a type, nor is the type otherwise known from context
+        ┌─ «string»:1:1
+      1 │  builtins.convertHash { hash = "abc"; toHashFormat = "nix32"; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: hash 'abc' does not include a type, nor is the type otherwise known from context")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.convertHash { hash = "sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="; toHashFormat = "nope"; }|});
+  [%expect
+    {|
+    error: unknown hash format 'nope', expect 'base16', 'base32', 'base64', or 'sri'
+        ┌─ «string»:1:1
+      1 │  builtins.convertHash { hash = "sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="; toHashFormat = "nope"; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: unknown hash format 'nope', expect 'base16', 'base32', 'base64', or 'sri'")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.convertHash { hash = "sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="; hashAlgo = "sha1"; toHashFormat = "sri"; }|});
+  [%expect
+    {|
+    error: hash 'sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=' should have type 'sha1'
+        ┌─ «string»:1:1
+      1 │  builtins.convertHash { hash = "sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="; hashAlgo = "sha1"; toHashFormat = "sri"; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: hash 'sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=' should have type 'sha1'")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.convertHash { hash = "sha1:zzzz"; toHashFormat = "sri"; }|});
+  [%expect
+    {|
+    error: hash 'zzzz' has wrong length for hash algorithm 'sha1'
+        ┌─ «string»:1:1
+      1 │  builtins.convertHash { hash = "sha1:zzzz"; toHashFormat = "sri"; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: hash 'zzzz' has wrong length for hash algorithm 'sha1'")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.convertHash { hash = "foo:abc"; toHashFormat = "sri"; }|});
+  [%expect
+    {|
+    error: unknown hash algorithm 'foo', expect 'blake3', 'md5', 'sha1', 'sha256', or 'sha512'
+        ┌─ «string»:1:1
+      1 │  builtins.convertHash { hash = "foo:abc"; toHashFormat = "sri"; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: unknown hash algorithm 'foo', expect 'blake3', 'md5', 'sha1', 'sha256', or 'sha512'")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.convertHash { }|});
+  [%expect
+    {|
+    error: attribute 'hash' missing
+        ┌─ «string»:1:1
+      1 │  builtins.convertHash { }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: attribute 'hash' missing")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.convertHash { hash = "sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="; }|});
+  [%expect
+    {|
+    error: attribute 'toHashFormat' missing
+        ┌─ «string»:1:1
+      1 │  builtins.convertHash { hash = "sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: attribute 'toHashFormat' missing")
+    |}]
+;;
+
+let%expect_test "builtins.toFile" =
+  test_parse_and_eval {|builtins.toFile "foo" "bar"|};
+  [%expect {| "/nix/store/vxjiwkjkn7x4079qvh1jkl5pn05j2aw0-foo" |}];
+  test_parse_and_eval {|builtins.getContext (builtins.toFile "x" "y")|};
+  [%expect {| { "/nix/store/lfngsssysp6h1v4ccqg23c52s9sjl779-x" = { path = true; }; } |}];
+  test_parse_and_eval {|builtins.toFile ".a" "x"|};
+  [%expect {| "/nix/store/asd5znqvqny47n2kaa06zr46k6b2hx9h-.a" |}];
+  (* Store paths in the contents are references, which change the path *)
+  test_parse_and_eval
+    {|builtins.toFile "x" (builtins.appendContext "" { "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-a" = { path = true; }; })|};
+  [%expect {| "/nix/store/k67h4sya3pll7qgcywrz3j8xbla5xr4h-x" |}];
+  test_parse_and_eval
+    {|let a = builtins.toFile "a" "a"; b = builtins.toFile "b" "b"; in builtins.toFile "x" "${b} ${a} ${b}"|};
+  [%expect {| "/nix/store/573k9wv894x8qsh9bakx5djlg9kvidyk-x" |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.toFile "x" (builtins.appendContext "" { "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-a.drv" = { outputs = ["out"]; }; })|});
+  [%expect
+    {|
+    error: files created by builtins.toFile may not reference derivations, but x references !out!0123456789abcdfghijklmnpqrsvwxyz-a.drv
+        ┌─ «string»:1:1
+      1 │  builtins.toFile "x" (builtins.appendContext "" { "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-a.drv" = { outputs = ["out"]; }; })
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: files created by builtins.toFile may not reference derivations, but x references !out!0123456789abcdfghijklmnpqrsvwxyz-a.drv")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.toFile "x" (builtins.appendContext "" { "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-a.drv" = { allOutputs = true; }; })|});
+  [%expect
+    {|
+    error: files created by builtins.toFile may not reference derivations, but x references =0123456789abcdfghijklmnpqrsvwxyz-a.drv
+        ┌─ «string»:1:1
+      1 │  builtins.toFile "x" (builtins.appendContext "" { "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-a.drv" = { allOutputs = true; }; })
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: files created by builtins.toFile may not reference derivations, but x references =0123456789abcdfghijklmnpqrsvwxyz-a.drv")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.toFile (builtins.toFile "a" "b") "x"|});
+  [%expect
+    {|
+    error: the string '/nix/store/g76zcpqc540lrc8i6g7xy6ip0npn2hnp-a' is not allowed to refer to a store path (such as '/nix/store/g76zcpqc540lrc8i6g7xy6ip0npn2hnp-a')
+        ┌─ «string»:1:1
+      1 │  builtins.toFile (builtins.toFile "a" "b") "x"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: the string '/nix/store/g76zcpqc540lrc8i6g7xy6ip0npn2hnp-a' is not allowed to refer to a store path (such as '/nix/store/g76zcpqc540lrc8i6g7xy6ip0npn2hnp-a')")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.toFile "a b" "x"|});
+  [%expect
+    {|
+    error: path 'dm85kbl5cy82j2dzvy1874s14y3salv3-a b' is not a valid store path: name 'a b' contains illegal character ' '
+        ┌─ «string»:1:1
+      1 │  builtins.toFile "a b" "x"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: path 'dm85kbl5cy82j2dzvy1874s14y3salv3-a b' is not a valid store path: name 'a b' contains illegal character ' '")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.toFile "a/b" "x"|});
+  [%expect
+    {|
+    error: path '9d0sm13c3pj0msx6gd27izjkbmdnpbf2-a/b' is not a valid store path: name 'a/b' contains illegal character '/'
+        ┌─ «string»:1:1
+      1 │  builtins.toFile "a/b" "x"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: path '9d0sm13c3pj0msx6gd27izjkbmdnpbf2-a/b' is not a valid store path: name 'a/b' contains illegal character '/'")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.toFile "" "x"|});
+  [%expect
+    {|
+    error: path '9r1mh2rc3s3i33vpdw86kqqyvy9i1y4w-' is not a valid store path: name must not be empty
+        ┌─ «string»:1:1
+      1 │  builtins.toFile "" "x"
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: path '9r1mh2rc3s3i33vpdw86kqqyvy9i1y4w-' is not a valid store path: name must not be empty")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.toFile "." "x"|});
+  [%expect
+    {|
+    error: path '1ka9gw6ddkrf0b8k65q7p46xbgb9wdr8-.' is not a valid store path: name '.' is not valid
+        ┌─ «string»:1:1
+      1 │  builtins.toFile "." "x"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: path '1ka9gw6ddkrf0b8k65q7p46xbgb9wdr8-.' is not a valid store path: name '.' is not valid")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.toFile ".." "x"|});
+  [%expect
+    {|
+    error: path 'hv29bhyiqgqrrvfwnrc9gg9g9cw83k4b-..' is not a valid store path: name '..' is not valid
+        ┌─ «string»:1:1
+      1 │  builtins.toFile ".." "x"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: path 'hv29bhyiqgqrrvfwnrc9gg9g9cw83k4b-..' is not a valid store path: name '..' is not valid")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.toFile ".-a" "x"|});
+  [%expect
+    {|
+    error: path 'g7wasvn73490h0wf91fi01lavjcr2ira-.-a' is not a valid store path: name '.-a' is not valid: first dash-separated component must not be '.'
+        ┌─ «string»:1:1
+      1 │  builtins.toFile ".-a" "x"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: path 'g7wasvn73490h0wf91fi01lavjcr2ira-.-a' is not a valid store path: name '.-a' is not valid: first dash-separated component must not be '.'")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.toFile "..-a" "x"|});
+  [%expect
+    {|
+    error: path 'rwf19106d4i8i8ip3adrwm5wwcs8gvbj-..-a' is not a valid store path: name '..-a' is not valid: first dash-separated component must not be '..'
+        ┌─ «string»:1:1
+      1 │  builtins.toFile "..-a" "x"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: path 'rwf19106d4i8i8ip3adrwm5wwcs8gvbj-..-a' is not a valid store path: name '..-a' is not valid: first dash-separated component must not be '..'")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|builtins.toFile (builtins.concatStringsSep "" (builtins.genList (_: "a") 212)) "x"|});
+  [%expect
+    {|
+    error: path 'sk7z62nqxdj2sb8x397my8i4803lhvai-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' is not a valid store path: name 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' must be no longer than 211 characters
+        ┌─ «string»:1:1
+      1 │  builtins.toFile (builtins.concatStringsSep "" (builtins.genList (_: "a") 212)) "x"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: path 'sk7z62nqxdj2sb8x397my8i4803lhvai-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' is not a valid store path: name 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' must be no longer than 211 characters")
+    |}]
+;;

@@ -30,6 +30,7 @@
   core
   core_bench
   core_unix
+  digestif
   filesystem
   (grace
    (>= 0.4.1))

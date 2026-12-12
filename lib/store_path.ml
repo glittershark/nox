@@ -6,7 +6,6 @@ open! Import
 (* TODO: configurable? *)
 let store_dir = "/nix/store"
 let hash_len = 32
-let max_name_len = 211
 let store_dir_prefix = store_dir ^ "/"
 
 (* Tables of which characters are allowed, indexed by character, which is cheaper than
@@ -22,36 +21,68 @@ let base32_chars =
     | _ -> false)
 ;;
 
-let name_chars =
-  char_table ~f:(fun c ->
-    Char.is_alphanum c
-    ||
-    match c with
-    | '+' | '-' | '.' | '_' | '?' | '=' -> true
-    | _ -> false)
-;;
-
 let is_base32_char c = Char.equal (String.unsafe_get base32_chars (Char.to_int c)) '1'
-let is_name_char c = Char.equal (String.unsafe_get name_chars (Char.to_int c)) '1'
 
 (* Whether [f] holds for every character of [s] in [\[pos, stop)] *)
 let rec for_all_between s ~pos ~stop ~f =
   pos >= stop || (f (String.unsafe_get s pos) && for_all_between s ~pos:(pos + 1) ~stop ~f)
 ;;
 
-(* Whether the rest of [s] from [pos] is a valid name *)
-let is_valid_name s ~pos =
-  let len = String.length s - pos in
-  let has_prefix prefix =
-    len >= String.length prefix && String.is_substring_at s ~pos ~substring:prefix
-  in
-  len >= 1
-  && len <= max_name_len
-  && (not (len = 1 && Char.equal s.[pos] '.'))
-  && (not (len = 2 && has_prefix ".."))
-  && (not (has_prefix ".-" || has_prefix "..-"))
-  && for_all_between s ~pos ~stop:(String.length s) ~f:is_name_char
-;;
+module Name = struct
+  let max_len = 211
+
+  let chars =
+    char_table ~f:(fun c ->
+      Char.is_alphanum c
+      ||
+      match c with
+      | '+' | '-' | '.' | '_' | '?' | '=' -> true
+      | _ -> false)
+  ;;
+
+  let is_char c = Char.equal (String.unsafe_get chars (Char.to_int c)) '1'
+
+  (* Whether the rest of [s] from [pos] is a valid name *)
+  let is_valid s ~pos =
+    let len = String.length s - pos in
+    let has_prefix prefix =
+      len >= String.length prefix && String.is_substring_at s ~pos ~substring:prefix
+    in
+    len >= 1
+    && len <= max_len
+    && (not (len = 1 && Char.equal s.[pos] '.'))
+    && (not (len = 2 && has_prefix ".."))
+    && (not (has_prefix ".-" || has_prefix "..-"))
+    && for_all_between s ~pos ~stop:(String.length s) ~f:is_char
+  ;;
+
+  (* Nix's [checkName]. Checks are in the same order, so the message is the same. *)
+  let error name =
+    let len = String.length name in
+    let not_valid = [%string "name '%{name}' is not valid"] in
+    let first_component component =
+      This
+        [%string
+          "%{not_valid}: first dash-separated component must not be '%{component}'"]
+    in
+    if len = 0
+    then This "name must not be empty"
+    else if len > max_len
+    then This [%string "name '%{name}' must be no longer than %{max_len#Int} characters"]
+    else if len = 1 && Char.equal name.[0] '.'
+    then This not_valid
+    else if String.is_prefix name ~prefix:".-"
+    then first_component "."
+    else if len = 2 && String.equal name ".."
+    then This not_valid
+    else if String.is_prefix name ~prefix:"..-"
+    then first_component ".."
+    else (
+      match String.find name ~f:(fun c -> not (is_char c)) with
+      | Some c -> This [%string "name '%{name}' contains illegal character '%{c#Char}'"]
+      | None -> Null)
+  ;;
+end
 
 (* Whether [path] is [store_dir], a slash and a valid base name, so that it's a store path
    that's already canonical. Doesn't allocate. *)
@@ -63,7 +94,7 @@ let is_canonical_store_path path =
   (* Nix doesn't check the character after the hash, but it can't be a slash here, since
      then [path] would be in a subdirectory *)
   && (not (Char.equal path.[base_name + hash_len] '/'))
-  && is_valid_name path ~pos:(base_name + hash_len + 1)
+  && Name.is_valid path ~pos:(base_name + hash_len + 1)
 ;;
 
 (* Nix's [canonPath], for an absolute path: without [.], [..] or repeated slashes *)
@@ -89,6 +120,30 @@ let parse path =
     (* Paths are usually canonical already, so this is rare *)
     let path = canonicalize path in
     if is_canonical_store_path path then This path else Null)
+;;
+
+let base_name path = String.chop_prefix_if_exists path ~prefix:store_dir_prefix
+
+(* Nix's [StoreDirConfig::makeStorePath] *)
+let make ~type_ ~hash ~name =
+  let fingerprint =
+    [%string
+      "%{type_}:%{Nix_hash.to_string ~include_algorithm:true hash \
+       Base16}:%{store_dir}:%{name}"]
+  in
+  let hash = Nix_hash.compress (Nix_hash.digest_string Sha256 fingerprint) ~size:20 in
+  [%string "%{store_dir_prefix}%{Nix_hash.nix32 hash}-%{name}"]
+;;
+
+(* Nix's [StoreDirConfig::makeTextPath]. The type includes the references, in order. *)
+let make_text ~name ~contents ~references =
+  let type_ =
+    List.dedup_and_sort references ~compare:String.compare
+    |> List.map ~f:(fun reference -> ":" ^ reference)
+    |> String.concat ~sep:""
+    |> String.( ^ ) "text"
+  in
+  make ~type_ ~hash:(Nix_hash.digest_string Sha256 contents) ~name
 ;;
 
 let is_derivation path = String.is_suffix path ~suffix:".drv"

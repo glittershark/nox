@@ -11,6 +11,7 @@ end
 module Parser = Parser
 module Diagnostic = Diagnostic
 module Report = Report
+module Nix_hash = Nix_hash
 module Store_path = Store_path
 
 (* Referring to a value in [Import_cache] makes sure it's linked, so that it registers

@@ -176,6 +176,8 @@ end
 module Predef = struct
   let all_outputs = of_string "allOutputs"
   let functor_ = of_string "__functor"
+  let hash = of_string "hash"
+  let hash_algo = of_string "hashAlgo"
   let key = of_string "key"
   let operator = of_string "operator"
   let out_path = of_string "outPath"
@@ -185,6 +187,7 @@ module Predef = struct
   let right = of_string "right"
   let start_set = of_string "startSet"
   let success = of_string "success"
+  let to_hash_format = of_string "toHashFormat"
   let to_string = of_string "__toString"
   let value = of_string "value"
   let wrong = of_string "wrong"

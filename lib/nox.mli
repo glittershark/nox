@@ -16,6 +16,7 @@ end
 module Parser = Parser
 module Diagnostic = Diagnostic
 module Report = Report
+module Nix_hash = Nix_hash
 module Store_path = Store_path
 
 module Env : sig

@@ -32,6 +32,7 @@
  (name nox)
  (libraries
   core
+  digestif.c
   parallel
   parallel.scheduler
   filesystem.core

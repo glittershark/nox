@@ -404,6 +404,28 @@ let builtins =
      let v1 = Value.string_without_context_exn par ~loc v1 in
      let v2 = Value.string_without_context_exn par ~loc v2 in
      Value.Integer (I64.of_int (Version.compare v1 v2)))
+  ; (mk1 "convertHash"
+     @@ fun par ~env:_ ~loc args ->
+     let args = Value.to_attrs_exn par ~loc args in
+     let hash =
+       Value.Attrs.find_exn args ~loc Ident.Predef.hash
+       |> Value.string_without_context_exn par ~loc
+     in
+     let algorithm =
+       match Map.find_or_null args.attrs Ident.Predef.hash_algo with
+       | This algorithm ->
+         This
+           (Value.string_without_context_exn par ~loc algorithm
+            |> Nix_hash.Algorithm.parse_exn ~loc)
+       | Null -> Null
+     in
+     let format =
+       Value.Attrs.find_exn args ~loc Ident.Predef.to_hash_format
+       |> Value.string_without_context_exn par ~loc
+       |> Nix_hash.Format.parse_exn ~loc
+     in
+     let hash = Nix_hash.parse_exn ~loc hash ~algorithm in
+     Value.String (Nix_hash.to_string hash format))
   ; (mk2 "concatStringsSep"
      @@ strict2
      @@ fun par ~env ~loc #(sep, list) ->
@@ -727,6 +749,15 @@ let builtins =
        (match Value.context s with
         | Null -> false
         | This _ -> true))
+  ; (mk2 "hashString"
+     @@ strict2
+     @@ fun par ~env:_ ~loc #(algorithm, s) ->
+     let algorithm =
+       Value.string_without_context_exn par ~loc algorithm
+       |> Nix_hash.Algorithm.parse_exn ~loc
+     in
+     let s = Value.string_exn par ~loc s in
+     Value.String (Nix_hash.to_string (Nix_hash.digest_string algorithm s) Base16))
   ; (mk1 "head"
      @@ fun par ~env:_ ~loc list ->
      let list = Value.to_list_exn par ~loc list in
@@ -1018,6 +1049,43 @@ let builtins =
      if Iarray.is_empty list
      then Diagnostic.raise ~loc "'builtins.tail' called on an empty list"
      else List (Iarray.sub list ~pos:1 ~len:(Iarray.length list - 1)))
+  ; (mk2 "toFile"
+     @@ strict2
+     @@ fun par ~env:_ ~loc #(name, contents) ->
+     let name = Value.string_without_context_exn par ~loc name in
+     let string = Value.string_exn par ~loc contents in
+     (* The file can refer to store paths, but not to derivations, since then the file
+        would depend on a build *)
+     let references =
+       match Value.context contents with
+       | Null -> []
+       | This context ->
+         String_context.elements context
+         |> Iarray.to_list
+         |> List.map ~f:(fun (element : String_context.Element.t) ->
+           let not_a_path encoded =
+             Diagnostic.raise
+               ~loc
+               [%string
+                 "files created by builtins.toFile may not reference derivations, but \
+                  %{name} references %{encoded}"]
+           in
+           match element with
+           | Opaque { path } -> path
+           | Drv_deep { drv_path } -> not_a_path ("=" ^ Store_path.base_name drv_path)
+           | Built { drv_path; output } ->
+             not_a_path [%string "!%{output}!%{Store_path.base_name drv_path}"])
+     in
+     (* TODO: This only computes the path, without writing the file to the store *)
+     let path = Store_path.make_text ~name ~contents:string ~references in
+     (match Store_path.Name.error name with
+      | This error ->
+        Diagnostic.raise
+          ~loc
+          [%string
+            "path '%{Store_path.base_name path}' is not a valid store path: %{error}"]
+      | Null -> ());
+     Value.create_string_with_context path (String_context.of_list [ Opaque { path } ]))
   ; (mk2 "trace"
      @@ fun par ~env:_ ~loc:_ #(message, v) ->
      let message =

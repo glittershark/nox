@@ -2,7 +2,7 @@
 
 (library
  (name nox_bench)
- (modules bench_string_context)
+ (modules bench_nix_hash bench_string_context)
  (libraries core nox parallel parallel.scheduler)
  (preprocess
   (pps ppx_jane))

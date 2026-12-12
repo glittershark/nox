@@ -1,0 +1,59 @@
+@@ portable
+
+open! Core
+
+(** Cryptographic hashes, and Nix's formats for them *)
+
+module Algorithm : sig
+  type t =
+    | Md5
+    | Sha1
+    | Sha256
+    | Sha512
+  [@@deriving compare, equal, sexp_of, enumerate]
+
+  (** ["md5"], ["sha1"], ["sha256"] or ["sha512"] *)
+  val parse_exn : loc:Location.t -> string -> t
+
+  val to_string : t -> string
+
+  (** The size of a hash, in bytes *)
+  val size : t -> int
+end
+
+module Format : sig
+  type t =
+    | Base16
+    | Nix32 (** Nix's base 32 *)
+    | Base64
+    | Sri (** The algorithm, a [-], and base 64 *)
+  [@@deriving compare, equal, sexp_of]
+
+  (** ["base16"], ["nix32"] (or its old name ["base32"]), ["base64"] or ["sri"] *)
+  val parse_exn : loc:Location.t -> string -> t
+end
+
+type t [@@deriving compare, equal, sexp_of]
+
+val algorithm : t -> Algorithm.t
+
+(** The hash's bytes *)
+val to_raw_string : t -> string
+
+(** The hash of a string *)
+val digest_string : Algorithm.t -> string -> t
+
+(** The hash in [format]. Only [Sri] includes the algorithm, unless
+    [~include_algorithm:true], which prefixes the others with the algorithm and a [:]. *)
+val to_string : ?include_algorithm:bool -> t -> Format.t -> string
+
+(** Nix's [Hash::parseAny]. Parses a hash in any format. The algorithm can be a prefix,
+    ["<algorithm>:"] or (for base 64) ["<algorithm>-"], or [algorithm]. If both are given,
+    they have to be the same. *)
+val parse_exn : loc:Location.t -> string -> algorithm:Algorithm.t or_null -> t
+
+(** Nix's [compressHash]: [hash] folded into [size] bytes with xor *)
+val compress : t -> size:int -> string
+
+(** Nix's base 32 encoding of bytes, which is used for store paths *)
+val nix32 : string -> string

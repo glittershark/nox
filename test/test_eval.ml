@@ -15,7 +15,7 @@ let nix_eval expr =
        when NO_COLOR is also set. *)
     Unix.create_process_env
       ~prog:"nix-instantiate"
-      ~args:[ "--eval"; "--strict"; "-E"; expr ]
+      ~args:[ "--eval"; "--strict"; "--readonly-mode"; "-E"; expr ]
       ~env:(`Override [ "CLICOLOR_FORCE", None ])
       ()
   in
@@ -1925,14 +1925,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-convertHash.nix)
-        (err
-         "eval-okay-convertHash.nix:LINE:COL: error: attribute 'convertHash' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-curpos.nix)
         (err "eval-okay-curpos.nix:LINE:COL: error: undefined variable '__curPos'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
@@ -2073,25 +2065,9 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-groupBy.nix)
-        (err
-         "eval-okay-groupBy.nix:LINE:COL: error: attribute 'hashString' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-hashfile.nix)
         (err
          "eval-okay-hashfile.nix:LINE:COL: error: attribute 'hashFile' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-hashstring.nix)
-        (err
-         "eval-okay-hashstring.nix:LINE:COL: error: attribute 'hashString' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

@@ -45,6 +45,8 @@ end
 module Predef : sig
   val all_outputs : t
   val functor_ : t
+  val hash : t
+  val hash_algo : t
   val key : t
   val operator : t
   val out_path : t
@@ -54,6 +56,7 @@ module Predef : sig
   val right : t
   val start_set : t
   val success : t
+  val to_hash_format : t
   val to_string : t
   val value : t
   val wrong : t
