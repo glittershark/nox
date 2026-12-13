@@ -339,12 +339,32 @@ module Checked = struct
 end
 
 let float_of_i64 i = Float_u.to_float (I64.to_f64 i)
+let min_small_integer = -256
+let max_small_integer = 1023
+
+let small_integers : t iarray =
+  Iarray.init
+    (max_small_integer - min_small_integer + 1)
+    ~f:(fun i -> Integer (I64.of_int (i + min_small_integer)))
+;;
+
+let of_int i : t =
+  if i >= min_small_integer && i <= max_small_integer
+  then Iarray.unsafe_get small_integers (i - min_small_integer)
+  else Integer (I64.of_int i)
+;;
+
+let of_i64 i : t =
+  if I64.O.(i >= I64.of_int min_small_integer && i <= I64.of_int max_small_integer)
+  then Iarray.unsafe_get small_integers (I64.to_int_trunc i - min_small_integer)
+  else Integer i
+;;
 
 (* Arithmetic on two numbers: integers if both are integers, otherwise floats. [v1] and
    [v2] must already be forced. *)
 let arith_forced ~loc v1 v2 ~(op : string) ~int ~float : t =
   match #(v1, v2) with
-  | #(Integer i1, Integer i2) -> Integer (int ~loc i1 i2)
+  | #(Integer i1, Integer i2) -> of_i64 (int ~loc i1 i2)
   | #(Integer i1, Float f2) -> Float (float (float_of_i64 i1) f2)
   | #(Float f1, Integer i2) -> Float (float f1 (float_of_i64 i2))
   | #(Float f1, Float f2) -> Float (float f1 f2)

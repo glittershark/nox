@@ -303,10 +303,14 @@ let toplevel_builtins =
   ; (mk2 "map"
      @@ strict2
      @@ fun par ~env ~loc #(f, l) ->
+     (* One context for all of the elements, as in [genList] *)
+     let ctx = env, loc, f in
      l
      |> Value.to_list_exn par ~loc
      |> Iarray.map ~f:(fun elt ->
-       Value.thunk (fun par -> Eval.apply1 par ~env ~loc f elt))
+       Value.thunk (fun par ->
+         let env, loc, f = ctx in
+         Eval.apply1 par ~env ~loc f elt))
      |> Value.List)
   ; (mk2 "removeAttrs"
      @@ fun par ~env ~loc #(set, list) ->
@@ -489,7 +493,7 @@ let builtins =
      (* In order, so that the first argument's error takes precedence *)
      let v1 = Value.string_without_context_exn par ~loc v1 in
      let v2 = Value.string_without_context_exn par ~loc v2 in
-     Value.Integer (I64.of_int (Version.compare v1 v2)))
+     Value.of_int (Version.compare v1 v2))
   ; (mk1 "convertHash"
      @@ fun par ~env:_ ~loc args ->
      let args = Value.to_attrs_exn par ~loc args in
@@ -681,8 +685,13 @@ let builtins =
      in
      if length < 0
      then Diagnostic.raise ~loc [%string "cannot create list of size %{length#Int}"];
+     (* One context for all of the elements, so each element's closure captures only it
+        and [i] *)
+     let ctx = env, loc, f in
      Iarray.init length ~f:(fun i ->
-       Value.thunk (fun par -> Eval.apply1 par ~env ~loc f (Value.Integer (I64.of_int i))))
+       Value.thunk (fun par ->
+         let env, loc, f = ctx in
+         Eval.apply1 par ~env ~loc f (Value.of_int i)))
      |> Value.List)
   ; (mk1 "genericClosure"
      @@ fun par ~env ~loc args ->
@@ -880,7 +889,7 @@ let builtins =
   ; type_check "isString" Value.is_string
   ; (mk1 "length"
      @@ fun par ~env:_ ~loc list ->
-     Value.Integer (I64.of_int (Iarray.length (Value.to_list_exn par ~loc list))))
+     Value.of_int (Iarray.length (Value.to_list_exn par ~loc list)))
   ; (mk1 "listToAttrs"
      @@ fun par ~env:_ ~loc list ->
      let attr_exn attrs name =
@@ -926,9 +935,11 @@ let builtins =
      Value.Attrs
        { attrs =
            (* TODO: evaluate whether parallelism helps here *)
-           Map.mapi attrs ~f:(fun ~key ~data ->
-             Value.thunk (fun par ->
-               Eval.apply par ~env ~loc f [: Value.String (Ident.name key); data :]))
+           (let ctx = env, loc, f in
+            Map.mapi attrs ~f:(fun ~key ~data ->
+              Value.thunk (fun par ->
+                let env, loc, f = ctx in
+                Eval.apply par ~env ~loc f [: Value.String (Ident.name key); data :])))
        })
   ; Ident.of_string "nixPath", Search_path.to_value Search_path.from_environment
   ; (* The version of nix whose behaviour we implement *)

@@ -50,6 +50,12 @@ val thunk : (Parallel.t @ local -> t) @ once portable -> t
 (** [True] or [False] *)
 val of_bool : bool -> t
 
+(** An [Integer]. Small ones, which list indices and lengths often are, share a
+    preallocated box. *)
+val of_int : int -> t
+
+val of_i64 : i64 -> t
+
 (** Construct a string with context *)
 val create_string_with_context : string -> String_context.t or_null -> t
 
