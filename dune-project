@@ -30,6 +30,7 @@
   core
   core_bench
   core_unix
+  memtrace
   conf-openssl
   filesystem
   (grace

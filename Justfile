@@ -45,3 +45,19 @@ switch:
   # Dev tools. The ox repo has OxCaml-aware versions of these, which take precedence.
   # ocamlformat is pinned to the version CI checks formatting with.
   opam install ocamlformat.0.29.0+ox merlin ocaml-lsp-server utop
+
+# Install memtrace_viewer, for looking at traces written with MEMTRACE=file.ctf. It's kept
+# out of `just switch` because it pulls in a large web stack (async, bonsai, js_of_ocaml).
+memtrace-viewer:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  export OPAMSWITCH={{switch_name}} OPAMYES=1 OPAMASSUMEDEPEXTS=1
+  if [ -d /nix/store ]; then
+    export OPAM_USER_PATH_RO=/nix/store${OPAM_USER_PATH_RO:+:$OPAM_USER_PATH_RO}
+  fi
+  # incremental needs a patch to build in opam's sandbox on NixOS. An existing pin is
+  # left alone.
+  if ! opam pin list --short | grep -qx incremental; then
+    scripts/pin-incremental.sh
+  fi
+  opam install memtrace_viewer

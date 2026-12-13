@@ -48,3 +48,12 @@ reimplements the same state machine, storing the function directly.
 lib.fromHexString parses with [builtins.fromTOML "v=0x..."], and the test expects a hash
 to be clamped to 2^63 - 1, but Nix 2.34.9's TOML parser raises "too large integer"
 instead, so nix-instantiate can't evaluate lib/tests/misc.nix.
+** TODO incremental's debug-lib generators hardcode #!/bin/bash (janestreet/incremental)
+src-debug/generate_debug_lib.sh and test-debug/generate_debug_test_lib.sh fail with "bad
+interpreter" in opam's bubblewrap sandbox on NixOS, where there is no /bin/bash. This
+blocks installing memtrace_viewer. We pin it to a copy with opam/incremental-nixos.patch
+applied, by scripts/pin-incremental.sh (run by `just memtrace-viewer`).
+** TODO opam's sandbox doesn't mount /nix/store
+OxCaml switch binaries (dune etc.) link against /nix/store's glibc, so opam install fails
+with "execvp dune: No such file or directory". The Justfile recipes set
+OPAM_USER_PATH_RO=/nix/store; set it yourself when running opam install directly.

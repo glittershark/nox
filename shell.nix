@@ -22,5 +22,8 @@ mkShell {
     curl
     bzip2
     gnupatch
+    # For memtrace_viewer
+    libffi
+    zlib
   ];
 }
