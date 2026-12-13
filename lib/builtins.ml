@@ -665,6 +665,9 @@ let builtins =
      Iarray.fold list ~init:nul ~f:(fun acc elt ->
        Eval.apply par ~env ~loc op [: acc; elt :] |> Value.recursive_force par)
      |> Value.recursive_force par)
+  ; (mk1 "fromJSON"
+     @@ fun par ~env:_ ~loc arg ->
+     From_json.from_json ~loc (Value.string_without_context_exn par ~loc arg))
   ; (mk1 "functionArgs"
      @@ fun par ~env ~loc arg ->
      match Value.recursive_force par arg with

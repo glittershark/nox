@@ -75,6 +75,11 @@ test/lang/readDir has symlinks, but test/dune's (source_tree ./lang/readDir) cop
 targets, so eval-okay-readDir sees a directory and a file where Nix sees symlinks, and is
 a known failure. (sandbox preserve_file_kind) doesn't help, since the copy in _build is
 already resolved. test/test-read-dir.t tests symlink entries instead.
+** TODO jsonaf's error for a lone surrogate blames itself (janestreet/jsonaf)
+Parsing ["\ud800"] fails with "Failed to convert string to correct length. Invalid string
+of jsonaf bug": the byte-counting pass accepts any \uD800-\uDFFF, and unescaping rejects
+the unpaired surrogate afterwards, so it lands in the length-mismatch branch
+(json_string.ml, str_slow). builtins.fromJSON passes the message through.
 ** TODO Atomic field updates and caml_modify are always C calls (OxCaml)
 A compare-and-set or exchange on an atomic field that may overwrite or store a pointer
 calls caml_atomic_cas_field_local / caml_atomic_exchange_field_local, for the write

@@ -2170,6 +2170,140 @@ let%expect_test "builtins.intersectAttrs" =
     |}]
 ;;
 
+let%expect_test "builtins.fromJSON" =
+  test_parse_and_eval
+    {| builtins.fromJSON '' { "a": [true, false, null, "x\n\u00e9\ud83d\ude00\/"], "b": {} } '' |};
+  [%expect {| { a = [ true false null "x\né😀/" ]; b = { }; } |}];
+  (* The last of duplicate keys wins *)
+  test_parse_and_eval {| builtins.fromJSON ''{"a": 1, "b": 2, "a": 3}'' |};
+  [%expect {| { a = 3; b = 2; } |}];
+  test_parse_and_eval {| builtins.fromJSON ''{"__toString": 1}'' |};
+  [%expect {| { __toString = 1; } |}];
+  test_parse_and_eval {| builtins.fromJSON "[-0, -0.0, 1.0, 1E2, 2.5e-1, 1e-400]" |};
+  [%expect {| [ 0 -0 1 100 0.25 0 ] |}];
+  test_parse_and_eval
+    {| builtins.fromJSON "[9223372036854775807, -9223372036854775808]" |};
+  [%expect {| [ 9223372036854775807 -9223372036854775808 ] |}];
+  (* Integers beyond 64 bits become floats, except positive ones that fit unsigned *)
+  test_parse_and_eval
+    {| builtins.fromJSON "[-9223372036854775809, 18446744073709551616]" |};
+  [%expect {| [ -9.22337e+18 1.84467e+19 ] |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| builtins.fromJSON "9223372036854775808" |});
+  [%expect
+    {|
+    error: unsigned json number 9223372036854775808 outside of Nix integer range
+        ┌─ «string»:1:2
+      1 │   builtins.fromJSON "9223372036854775808"
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: unsigned json number 9223372036854775808 outside of Nix integer range")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.fromJSON "1e400" |});
+  [%expect
+    {|
+    error: while decoding a JSON string: number overflow parsing '1e400'
+        ┌─ «string»:1:2
+      1 │   builtins.fromJSON "1e400"
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: while decoding a JSON string: number overflow parsing '1e400'")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| builtins.fromJSON ''{"a\u0000b": 1}'' |});
+  [%expect
+    {|
+    error: input string 'a␀b' cannot be represented as Nix string because it contains null bytes
+        ┌─ «string»:1:2
+      1 │   builtins.fromJSON ''{"a\u0000b": 1}''
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: input string 'a\226\144\128b' cannot be represented as Nix string because it contains null bytes")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| builtins.fromJSON ''"a\u0000b"'' |});
+  [%expect
+    {|
+    error: input string 'a␀b' cannot be represented as Nix string because it contains null bytes
+        ┌─ «string»:1:2
+      1 │   builtins.fromJSON ''"a\u0000b"''
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: input string 'a\226\144\128b' cannot be represented as Nix string because it contains null bytes")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.fromJSON ''"\ud800"'' |});
+  [%expect
+    {|
+    error: while decoding a JSON string: json > string: Failed to convert string to correct length. Invalid string of jsonaf bug
+        ┌─ «string»:1:2
+      1 │   builtins.fromJSON ''"\ud800"''
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: while decoding a JSON string: json > string: Failed to convert string to correct length. Invalid string of jsonaf bug")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.fromJSON "01" |});
+  [%expect
+    {|
+    error: while decoding a JSON string: json > number: invalid number '01'
+        ┌─ «string»:1:2
+      1 │   builtins.fromJSON "01"
+        │   ^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: while decoding a JSON string: json > number: invalid number '01'")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.fromJSON "1." |});
+  [%expect
+    {|
+    error: while decoding a JSON string: json > number: invalid number '1.'
+        ┌─ «string»:1:2
+      1 │   builtins.fromJSON "1."
+        │   ^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: while decoding a JSON string: json > number: invalid number '1.'")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.fromJSON "[1,]" |});
+  [%expect
+    {|
+    error: while decoding a JSON string: json > array: unexpected character: ']'
+        ┌─ «string»:1:2
+      1 │   builtins.fromJSON "[1,]"
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: while decoding a JSON string: json > array: unexpected character: ']'")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.fromJSON "1 2" |});
+  [%expect
+    {|
+    error: while decoding a JSON string: : end_of_input
+        ┌─ «string»:1:2
+      1 │   builtins.fromJSON "1 2"
+        │   ^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: while decoding a JSON string: : end_of_input")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.fromJSON "" |});
+  [%expect
+    {|
+    error: while decoding a JSON string: json: not enough input
+        ┌─ «string»:1:2
+      1 │   builtins.fromJSON ""
+        │   ^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: while decoding a JSON string: json: not enough input")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| builtins.fromJSON (builtins.appendContext "1" { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; }) |});
+  [%expect
+    {|
+    error: the string '1' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:1:2
+      1 │   builtins.fromJSON (builtins.appendContext "1" { "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo" = { path = true; }; })
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: the string '1' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}]
+;;
+
 (* [s] refers to a store path, and [t] to a derivation's outputs *)
 let with_contexts expr =
   test_parse_and_eval

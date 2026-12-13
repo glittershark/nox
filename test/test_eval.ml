@@ -2175,22 +2175,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-fromjson-escapes.nix)
-        (err
-         "eval-okay-fromjson-escapes.nix:LINE:COL: error: attribute 'fromJSON' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-fromjson.nix)
-        (err
-         "eval-okay-fromjson.nix:LINE:COL: error: attribute 'fromJSON' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-getattrpos-functionargs.nix)
         (err
          "eval-okay-getattrpos-functionargs.nix:LINE:COL: error: expected a set but found null\n = value: null"))
