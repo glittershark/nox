@@ -27,7 +27,8 @@ val read_only : unit -> t
 val add_path : t -> loc:Location.t -> File_path.Absolute.t -> string
 
 (** Nix's [Store::addTextToStore]: add a file named [name] containing [contents], which
-    refers to the store paths in [references], and return its store path.
+    refers to the store paths in [references], sorted, without duplicates, and return its
+    store path.
 
     Raises a diagnostic at [loc] if [name] isn't valid in a store path. *)
 val add_text
@@ -35,5 +36,5 @@ val add_text
   -> loc:Location.t
   -> name:string
   -> contents:string
-  -> references:string list
+  -> references:string iarray
   -> string

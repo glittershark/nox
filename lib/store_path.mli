@@ -30,5 +30,5 @@ val make
   -> string
 
 (** Nix's [makeTextPath]: the store path of a text file named [name], with [contents],
-    which refers to the store paths in [references] *)
-val make_text : name:string -> contents:string -> references:string list -> string
+    which refers to the store paths in [references], which are sorted, without duplicates *)
+val make_text : name:string -> contents:string -> references:string iarray -> string

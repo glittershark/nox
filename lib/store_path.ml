@@ -148,10 +148,27 @@ let make ~type_ ~hash ~name =
 
 (* Nix's [StoreDirConfig::makeTextPath]. The type includes the references, in order. *)
 let make_text ~name ~contents ~references =
+  (* ["text"], then [":"] and each reference *)
   let type_ =
-    (String.concat [@alloc stack])
-      ~sep:":"
-      ("text" :: List.dedup_and_sort references ~compare:String.compare)
+    let length =
+      Iarray.fold references ~init:4 ~f:(fun length reference ->
+        length + 1 + String.length reference)
+    in
+    let type_ = (Bytes.create [@alloc stack]) length in
+    Bytes.From_string.blit ~src:"text" ~src_pos:0 ~dst:type_ ~dst_pos:0 ~len:4;
+    ignore
+      (Iarray.fold references ~init:4 ~f:(fun pos reference ->
+         let len = String.length reference in
+         Bytes.unsafe_set type_ pos ':';
+         Bytes.From_string.blit
+           ~src:reference
+           ~src_pos:0
+           ~dst:type_
+           ~dst_pos:(pos + 1)
+           ~len;
+         pos + 1 + len)
+       : int);
+    Bytes.unsafe_to_string ~no_mutation_while_string_reachable:type_
   in
   make ~type_ ~hash:(Nix_hash.digest_string Sha256 contents) ~name [@nontail]
 ;;

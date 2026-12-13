@@ -1123,11 +1123,10 @@ let builtins =
         would depend on a build *)
      let references =
        match Value.context contents with
-       | Null -> []
+       | Null -> [::]
        | This context ->
-         String_context.elements context
-         |> Iarray.to_list
-         |> List.map ~f:(fun (element : String_context.Element.t) ->
+         (* Sorted, since the elements are, and they can only be [Opaque] *)
+         Iarray.map (String_context.elements context) ~f:(fun element ->
            let not_a_path encoded =
              Diagnostic.raise
                ~loc

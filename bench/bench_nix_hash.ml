@@ -40,7 +40,7 @@ end
 
 module%bench Store_path = struct
   let%bench "make_text, small contents" =
-    Nox.Store_path.make_text ~name:"builder.sh" ~contents:small ~references:[]
+    Nox.Store_path.make_text ~name:"builder.sh" ~contents:small ~references:[::]
   ;;
 
   let%bench "compress and nix32" = Nix_hash.nix32 (Nix_hash.compress sha256 ~size:20)
