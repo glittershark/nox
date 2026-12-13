@@ -18,7 +18,7 @@ let of_rev_components rev_components =
 let resolve_symlinks ~loc path =
   let rec resolve rev_resolved todo ~symlinks =
     match todo with
-    | [] -> of_rev_components rev_resolved
+    | [] -> File_path.Absolute.of_string (of_rev_components rev_resolved)
     | ("" | ".") :: todo -> resolve rev_resolved todo ~symlinks
     | ".." :: todo ->
       (match rev_resolved with
@@ -74,6 +74,7 @@ module Entry_kind = struct
 end
 
 let read_directory ~loc path =
+  let path = File_path.Absolute.to_string path in
   (match Core_unix.lstat path with
    | (_ : Core_unix.stats) -> ()
    | exception Core_unix.Unix_error ((ENOENT | ENOTDIR), _, _) ->

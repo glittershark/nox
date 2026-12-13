@@ -11,7 +11,7 @@ open! Core
 
     Raises a diagnostic at [loc] if there are more than 1024 symlinks, which is taken to
     be a cycle, or a path can't be examined. *)
-val resolve_symlinks : loc:Location.t -> File_path.Absolute.t -> string
+val resolve_symlinks : loc:Location.t -> File_path.Absolute.t -> File_path.Absolute.t
 
 module Entry_kind : sig
   type t =
@@ -29,4 +29,7 @@ end
     symlinks resolved, in no particular order. Symlinks in it aren't followed.
 
     Raises a diagnostic at [loc] if [path] doesn't exist or can't be read as a directory. *)
-val read_directory : loc:Location.t -> string -> (string * Entry_kind.t) list
+val read_directory
+  :  loc:Location.t
+  -> File_path.Absolute.t
+  -> (string * Entry_kind.t) list
