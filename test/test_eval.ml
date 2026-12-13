@@ -2193,15 +2193,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-getattrpos-functionargs.nix)
         (err
-         "eval-okay-getattrpos-functionargs.nix:LINE:COL: error: attribute 'unsafeGetAttrPos' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-getattrpos-undefined.nix)
-        (err
-         "eval-okay-getattrpos-undefined.nix:LINE:COL: error: attribute 'unsafeGetAttrPos' missing"))
+         "eval-okay-getattrpos-functionargs.nix:LINE:COL: error: expected a set but found null\n = value: null"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2209,7 +2201,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-getattrpos.nix)
         (err
-         "eval-okay-getattrpos.nix:LINE:COL: error: attribute 'unsafeGetAttrPos' missing"))
+         "eval-okay-getattrpos.nix:LINE:COL: error: expected a set but found null\n = value: null"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2238,10 +2230,11 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
+      ("Wrong result"
         (path eval-okay-inherit-attr-pos.nix)
-        (err
-         "eval-okay-inherit-attr-pos.nix:LINE:COL: error: attribute 'unsafeGetAttrPos' missing"))
+        (expected
+         "[ { column = 17; file = \"eval-okay-inherit-attr-pos.nix\"; line = 4; } { column = 19; file = \"eval-okay-inherit-attr-pos.nix\"; line = 4; } { column = 21; file = \"eval-okay-inherit-attr-pos.nix\"; line = 5; } { column = 23; file = \"eval-okay-inherit-attr-pos.nix\"; line = 5; } ]")
+        (actual "[ null null null null ]"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

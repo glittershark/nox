@@ -34,6 +34,15 @@ CLOSED: [2026-11-30 Mon 14:48]
 ** DONE ~import~
 CLOSED: [2026-12-06 Sun 17:06]
 ** TODO others
+** TODO ~unsafeGetAttrPos~ positions
+It always returns null, since attributes don't have positions. Nix gives where each
+attribute was defined, which nixpkgs uses for ~meta.position~ and similar. Positions
+survive ~//~, ~removeAttrs~, ~intersectAttrs~ and being passed as a function argument;
+~listToAttrs~ gives the position of each pair's ~value~, and ~mapAttrs~ gives none.
+
+Plan: rather than a position for every attribute, give each attrset an origin, worked
+out only when asked: a literal's AST bindings, both sides of a ~//~, the input of
+~removeAttrs~ or ~intersectAttrs~, the pairs given to ~listToAttrs~, or nothing.
 * Upstream
 Problems in dependencies and tools that we've worked around.
 ** TODO iter 1.9 doesn't build under OxCaml (c-cube/iter)

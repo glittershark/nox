@@ -3197,3 +3197,29 @@ let%expect_test "builtins.placeholder" =
   [%expect
     {| [ "/1rz4g4znpzjwh1xymhjpm42vipw92pr73vdgl6xs1hycac8kf2n9" "/02qcpld1y6xhs5gz9bchpxaw0xdhmsp5dv88lh25r2ss44kh8dxz" ] |}]
 ;;
+
+let%expect_test "builtins.unsafeGetAttrPos" =
+  (* Only missing attributes are tested, since attributes don't have positions yet *)
+  test_parse_and_eval {| builtins.unsafeGetAttrPos "b" { a = 1; } |};
+  [%expect {| null |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.unsafeGetAttrPos 1 { } |});
+  [%expect
+    {|
+    error: expected a string but found an integer
+        ┌─ «string»:1:2
+      1 │   builtins.unsafeGetAttrPos 1 { }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:2: expected a string but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.unsafeGetAttrPos "a" 1 |});
+  [%expect
+    {|
+    error: expected a set but found an integer
+        ┌─ «string»:1:2
+      1 │   builtins.unsafeGetAttrPos "a" 1
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:2: expected a set but found an integer")
+    |}]
+;;

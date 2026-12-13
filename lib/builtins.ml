@@ -1248,6 +1248,14 @@ let builtins =
           ~loc
           ~kind:Value.Coercion_kind.for_string_interpolation
           s))
+  ; (mk2 "unsafeGetAttrPos"
+     @@ strict2
+     @@ fun par ~env:_ ~loc #(name, set) ->
+     (* Attributes don't have positions yet, so this is always null, where Nix gives where
+        the attribute was defined *)
+     let (_ : string) = Value.string_without_context_exn par ~loc name in
+     let (_ : Value.Attrs.t) = Value.to_attrs_exn par ~loc set in
+     Value.Null)
   ]
   @ toplevel_builtins
   |> Value.Attrs.of_alist_exn
