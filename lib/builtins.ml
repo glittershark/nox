@@ -62,6 +62,18 @@ let base_name_of s =
     String.sub s ~pos:start ~len:(last - start + 1))
 ;;
 
+(* Everything before the last [/], which is [/] if that's the first character, and [.] if
+   there isn't one. A trailing [/] counts, so ["a/b/"] gives ["a/b"]. *)
+let dir_of s =
+  let rec last_slash i =
+    if i < 0 || Char.equal s.[i] '/' then i else last_slash (i - 1)
+  in
+  match last_slash (String.length s - 1) with
+  | -1 -> "."
+  | 0 -> "/"
+  | i -> String.prefix s i
+;;
+
 (* [replaceStrings]'s loop, as top-level functions so that it doesn't allocate closures *)
 module Replace_strings = struct
   (* The index of the first string in [from] at [pos] in [s] *)
@@ -236,6 +248,20 @@ let toplevel_builtins =
          v
      in
      Value.create_string_with_context (base_name_of s) context)
+  ; (mk1 "dirOf"
+     @@ fun par ~env ~loc v ->
+     match Value.recursive_force par v with
+     | Path path -> Path (File_path.Absolute.dirname_defaulting_to_root path)
+     | v ->
+       let #(s, context) =
+         Eval.coerce_to_string_with_context
+           par
+           ~env
+           ~loc
+           ~kind:Value.Coercion_kind.without_importing_paths
+           v
+       in
+       Value.create_string_with_context (dir_of s) context)
   ; (mk1 "abort"
      @@ fun par ~env ~loc msg ->
      let msg =

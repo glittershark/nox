@@ -2170,6 +2170,32 @@ let%expect_test "builtins.intersectAttrs" =
     |}]
 ;;
 
+let%expect_test "builtins.dirOf" =
+  (* A path gives a path, and the root is its own parent *)
+  test_parse_and_eval {| [ (dirOf /a/b) (dirOf /a) (dirOf /.) ] |};
+  [%expect {| [ /a / / ] |}];
+  (* A string is cut at its last slash, even a trailing one *)
+  test_parse_and_eval
+    {| [ (dirOf "/a/b") (dirOf "a/b/") (dirOf "a//b") (dirOf "a") (dirOf "") (dirOf "/") (dirOf "//a") ] |};
+  [%expect {| [ "/a" "a/b" "a/" "." "." "/" "/" ] |}];
+  test_parse_and_eval
+    {| [ (dirOf { outPath = "/x/y"; }) (builtins.dirOf { __toString = s: "p/q"; }) ] |};
+  [%expect {| [ "/x" "p" ] |}];
+  (* The context is kept *)
+  test_parse_and_eval {| builtins.getContext (dirOf "${builtins.toFile "f" "x"}/sub") |};
+  [%expect {| { "/nix/store/x93g3gvygaiq7h4b6zls3w7l5az1y526-f" = { path = true; }; } |}];
+  require_does_raise (fun () -> test_parse_and_eval {| dirOf 1 |});
+  [%expect
+    {|
+    error: cannot coerce an integer to a string
+        ┌─ «string»:1:2
+      1 │   dirOf 1
+        │   ^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:2: cannot coerce an integer to a string")
+    |}]
+;;
+
 let%expect_test "builtins.fromJSON" =
   test_parse_and_eval
     {| builtins.fromJSON '' { "a": [true, false, null, "x\n\u00e9\ud83d\ude00\/"], "b": {} } '' |};
