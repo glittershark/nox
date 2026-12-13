@@ -1,5 +1,6 @@
 open! Core
 open Await_kernel
+open! Ox
 module Awaitable = Await_sync.Await.Awaitable
 
 (* The same state machine as [Await_sync.Lazy]:
@@ -14,62 +15,118 @@ module Awaitable = Await_sync.Await.Awaitable
 
    [Computed] and [Error] are terminal, except that [deep_force] replaces [Computed] with
    [Deeply_forced] once everything reachable from the value has been forced. [Awaiters]
-   means that another domain is waiting for the result, so it must be woken up. *)
+   means that another domain is waiting for the result, so it must be woken up.
+
+   An uncomputed thunk's state is its function itself, rather than a block pointing to it,
+   which saves allocating that block for every thunk. A function is a block with a closure
+   (or infix) tag, which none of [state]'s constructors have, so [is_uncomputed] tells
+   them apart.
+
+   The awaitable holds a [repr], which is either a [state] or a function. It mustn't have
+   type [state]: the compiler would then assume that it can't be a function, and treat
+   calling it as unreachable. A [repr] is only converted to a [state] or a function once
+   [is_uncomputed] has said which it is. *)
 type ('a : value_or_null) state =
-  | Uncomputed of (Parallel.t @ local -> 'a @ contended portable) @@ portable
   | Computing
   | Awaiters
   | Computed of 'a @@ contended portable
   | Deeply_forced of 'a @@ contended portable
   | Error of exn
 
-type ('a : value_or_null) t = 'a state Awaitable.t
+type repr : value mod contended portable
+type ('a : value_or_null) t = repr Awaitable.t
 
-(* The function in an [Uncomputed] thunk is called at most once, since only the domain
-   whose compare-and-set replaces [Uncomputed] with [Computing] calls it. The type system
-   can't see that, so [once] is asserted away, as [Await_sync.Lazy] does. *)
-external magic_many
+external repr_of_state
   : ('a : value_or_null).
-  'a @ once portable -> 'a @ many portable
+  'a state @ contended portable -> repr
   @@ portable
   = "%identity"
 
-let from_fun f = Awaitable.make (Uncomputed (magic_many f))
-let from_val v = Awaitable.make (Computed v)
+external state_of_repr
+  : ('a : value_or_null).
+  repr -> 'a state @ contended portable
+  @@ portable
+  = "%identity"
+
+(* The function in an uncomputed thunk is called at most once, since only the domain whose
+   compare-and-set replaces it with [Computing] calls it. The type system can't see that,
+   so [once] is asserted away, as [Await_sync.Lazy] does. *)
+external repr_of_fun
+  : ('a : value_or_null).
+  (Parallel.t @ local -> 'a @ contended portable) @ once portable -> repr
+  @@ portable
+  = "%identity"
+
+external fun_of_repr
+  : ('a : value_or_null).
+  repr -> (Parallel.t @ local -> 'a @ contended portable) @ portable
+  @@ portable
+  = "%identity"
+
+external obj_of_repr : repr @ local -> Obj.t @ contended local @@ portable = "%identity"
+
+(* The tag in the header of the block [obj], which is the word before it *)
+let[@inline] tag (obj : Obj.t @ contended local) =
+  let header =
+    Ptr.Imm.unsafe_get
+      ((Ptr.Imm.advance [@kind bits64] [@mode local])
+         ((Ptr.Imm.reinterpret_value [@mode local]) (Obj.magic_uncontended obj)
+          : i64 Ptr.Imm.t)
+         ~by:I64.minus_one)
+  in
+  I64.to_int_trunc I64.O.(header land #0xFFL)
+;;
+
+let[@inline] is_uncomputed repr =
+  let obj = obj_of_repr repr in
+  Obj.is_block obj && tag obj >= Obj.closure_tag
+;;
+
+let computing = repr_of_state Computing
+let awaiters = repr_of_state Awaiters
+let from_fun f = Awaitable.make (repr_of_fun f)
+let from_val v = Awaitable.make (repr_of_state (Computed v))
 
 let peek t =
-  match Awaitable.get t with
-  | Computed v | Deeply_forced v -> This v
-  | Uncomputed _ | Computing | Awaiters | Error _ -> Null
+  let repr = Awaitable.get t in
+  if is_uncomputed repr
+  then Null
+  else (
+    match state_of_repr repr with
+    | Computed v | Deeply_forced v -> This v
+    | Computing | Awaiters | Error _ -> Null)
 ;;
 
 let rec force par t =
-  match Awaitable.get t with
-  | Computed v | Deeply_forced v -> v
-  | Error exn -> raise exn
-  | Uncomputed f as prev ->
-    (match Awaitable.compare_and_set t ~if_phys_equal_to:prev ~replace_with:Computing with
-     | Compare_failed -> force par t
-     | Set_here ->
-       let computed =
-         try Computed (f par) with
-         | exn -> Error exn
-       in
-       (match Awaitable.exchange t computed with
-        | Awaiters -> Awaitable.broadcast t
-        | Uncomputed _ | Computing | Computed _ | Deeply_forced _ | Error _ -> ());
-       (match computed with
-        | Computed v -> v
-        | Error exn -> raise exn
-        | Uncomputed _ | Computing | Awaiters | Deeply_forced _ -> assert false))
-  | Computing ->
-    (* Tell the domain computing it that someone's waiting *)
-    (match
-       Awaitable.compare_and_set t ~if_phys_equal_to:Computing ~replace_with:Awaiters
-     with
-     | Compare_failed -> force par t
-     | Set_here -> wait par t)
-  | Awaiters -> wait par t
+  let repr = Awaitable.get t in
+  if is_uncomputed repr
+  then (
+    match Awaitable.compare_and_set t ~if_phys_equal_to:repr ~replace_with:computing with
+    | Compare_failed -> force par t
+    | Set_here ->
+      let computed =
+        try Computed ((fun_of_repr repr) par) with
+        | exn -> Error exn
+      in
+      (* Only this domain replaces [Computing], so the state was that or [Awaiters] *)
+      if phys_equal (Awaitable.exchange t (repr_of_state computed)) awaiters
+      then Awaitable.broadcast t;
+      (match computed with
+       | Computed v -> v
+       | Error exn -> raise exn
+       | Computing | Awaiters | Deeply_forced _ -> assert false))
+  else (
+    match state_of_repr repr with
+    | Computed v | Deeply_forced v -> v
+    | Error exn -> raise exn
+    | Computing ->
+      (* Tell the domain computing it that someone's waiting *)
+      (match
+         Awaitable.compare_and_set t ~if_phys_equal_to:computing ~replace_with:awaiters
+       with
+       | Compare_failed -> force par t
+       | Set_here -> wait par t)
+    | Awaiters -> wait par t)
 
 (* Blocks until [t] is no longer [Awaiters], in the same way as [Parallel.Lazy.force] *)
 and wait par t =
@@ -78,7 +135,7 @@ and wait par t =
       ~sync:(Parallel.sync par)
       ~terminator:Terminator.unkillable
   in
-  match Awaitable.await w t ~until_phys_unequal_to:Awaiters with
+  match Awaitable.await w t ~until_phys_unequal_to:awaiters with
   | Signaled -> force par t
   | Terminated -> raise Await.Terminated
 ;;
@@ -110,36 +167,46 @@ let rec ancestor_depth ancestors t ~depth : int or_null =
 let rec deep_force_thunk (par : Parallel.t @ local) ctx t ~ancestors ~depth ~children
   : Deep_force.t
   =
-  match Awaitable.get t with
-  | Deeply_forced _ -> Deep_force.forced
-  | Uncomputed _ | Computing | Awaiters | Computed _ | Error _ ->
-    (match ancestor_depth ancestors t ~depth:(depth - 1) with
-     | This depth -> depth
-     | Null ->
-       let reached =
-         children par ctx (force par t) ~force:(fun par ctx child ->
-           deep_force_thunk
-             par
-             ctx
-             child
-             ~ancestors:(t :: ancestors)
-             ~depth:(depth + 1)
-             ~children)
-       in
-       if reached >= depth
-       then (
-         (match Awaitable.get t with
-          | Computed v as prev ->
-            (* If this fails, another domain marked it first *)
-            ignore
-              (Awaitable.compare_and_set
-                 t
-                 ~if_phys_equal_to:prev
-                 ~replace_with:(Deeply_forced v)
-               : Awaitable.Compare_failed_or_set_here.t)
-          | Uncomputed _ | Computing | Awaiters | Deeply_forced _ | Error _ -> ());
-         Deep_force.forced)
-       else reached)
+  let repr = Awaitable.get t in
+  let deeply_forced =
+    (not (is_uncomputed repr))
+    &&
+    match state_of_repr repr with
+    | Deeply_forced _ -> true
+    | Computing | Awaiters | Computed _ | Error _ -> false
+  in
+  if deeply_forced
+  then Deep_force.forced
+  else (
+    match ancestor_depth ancestors t ~depth:(depth - 1) with
+    | This depth -> depth
+    | Null ->
+      let reached =
+        children par ctx (force par t) ~force:(fun par ctx child ->
+          deep_force_thunk
+            par
+            ctx
+            child
+            ~ancestors:(t :: ancestors)
+            ~depth:(depth + 1)
+            ~children)
+      in
+      if reached >= depth
+      then (
+        (* [t] has been forced, so its state isn't uncomputed *)
+        let repr = Awaitable.get t in
+        (match state_of_repr repr with
+         | Computed v ->
+           (* If this fails, another domain marked it first *)
+           ignore
+             (Awaitable.compare_and_set
+                t
+                ~if_phys_equal_to:repr
+                ~replace_with:(repr_of_state (Deeply_forced v))
+              : Awaitable.Compare_failed_or_set_here.t)
+         | Computing | Awaiters | Deeply_forced _ | Error _ -> ());
+        Deep_force.forced)
+      else reached)
 ;;
 
 let deep_force (par : Parallel.t @ local) ctx v ~children =
