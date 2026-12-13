@@ -103,6 +103,12 @@ val recursive_force : Parallel.t @ local -> t -> t
 (** Like [recursive_force], but also forces values within attrsets and lists *)
 val deep_force : Parallel.t @ local -> t -> t
 
+(** Force every thunk reachable from a value through lists and attrsets, for
+    [builtins.deepSeq]. Unlike [deep_force], this terminates on cyclic values, and doesn't
+    build new lists and attrsets. Values nested more than 10,000 deep raise an error at
+    [loc], rather than overflowing the stack. *)
+val deep_seq : Parallel.t @ local -> loc:Location.t -> t -> unit
+
 val to_string : Parallel.t @ local -> t -> string
 
 (** Like [to_string], but without forcing anything: unevaluated thunks print as [«thunk»].

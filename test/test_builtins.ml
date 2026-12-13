@@ -1052,6 +1052,71 @@ let%expect_test "builtins.filter" =
     |}]
 ;;
 
+let%expect_test "builtins.deepSeq" =
+  test_parse_and_eval "builtins.deepSeq 1 2";
+  [%expect {| 2 |}];
+  (* Unlike [seq], values in lists and attrsets are forced, however deep *)
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.deepSeq [ (throw "a") ] 2|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:21
+      1 │  builtins.deepSeq [ (throw "a") ] 2
+        │                      ^^^^^^^^^
+        = a
+    (Nox.Diagnostic.Error "1:21: an error was thrown with the following message")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|builtins.deepSeq { a.b = [ 1 (throw "a") ]; } 2|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:31
+      1 │  builtins.deepSeq { a.b = [ 1 (throw "a") ]; } 2
+        │                                ^^^^^^^^^
+        = a
+    (Nox.Diagnostic.Error "1:31: an error was thrown with the following message")
+    |}];
+  test_parse_and_eval {|builtins.deepSeq { a.b = [ 1 { c = 2; } ]; } 3|};
+  [%expect {| 3 |}];
+  (* Functions aren't called *)
+  test_parse_and_eval {|builtins.deepSeq { f = x: throw "a"; } 1|};
+  [%expect {| 1 |}];
+  (* The second argument is returned as it is *)
+  test_parse_and_eval {|(builtins.deepSeq 1 { a = throw "b"; c = 3; }).c|};
+  [%expect {| 3 |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.deepSeq 1 (throw "b")|});
+  [%expect
+    {|
+    error: an error was thrown with the following message
+        ┌─ «string»:1:21
+      1 │  builtins.deepSeq 1 (throw "b")
+        │                      ^^^^^^^^^
+        = b
+    (Nox.Diagnostic.Error "1:21: an error was thrown with the following message")
+    |}];
+  (* Cyclic values terminate *)
+  test_parse_and_eval {|let x = { a = x; b = [ x ]; }; in builtins.deepSeq x 1|};
+  [%expect {| 1 |}];
+  test_parse_and_eval {|let x = rec { a = { b = a; }; }; in builtins.deepSeq x 1|};
+  [%expect {| 1 |}];
+  (* A value that failed to be forced fails again *)
+  test_parse_and_eval
+    {|let x = { a = throw "a"; }; in [ (builtins.tryEval (builtins.deepSeq x 1)) (builtins.tryEval (builtins.deepSeq x 2)) ]|};
+  [%expect
+    {| [ { success = false; value = false; } { success = false; value = false; } ] |}];
+  (* Including a part of a cycle whose other parts fail. [x.y] reaches the error through
+     [x], even though forcing [x.y] from [x] stopped at [x]. *)
+  test_parse_and_eval
+    {|let x = { y = { inherit x; }; z = throw "z"; }; in [ (builtins.tryEval (builtins.deepSeq x 1)) (builtins.tryEval (builtins.deepSeq x.y 2)) ]|};
+  [%expect
+    {| [ { success = false; value = false; } { success = false; value = false; } ] |}];
+  (* Partial application doesn't evaluate anything *)
+  test_parse_and_eval {|let f = builtins.deepSeq (throw "a"); in 1|};
+  [%expect {| 1 |}]
+;;
+
 let%expect_test "builtins.seq" =
   test_parse_and_eval "builtins.seq 1 2";
   [%expect {| 2 |}];

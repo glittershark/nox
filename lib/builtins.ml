@@ -574,6 +574,10 @@ let builtins =
             ~loc:Location.none
             "TODO: builtins.currentSystem isn't known for the platform nox was built for")
     )
+  ; (mk2 "deepSeq"
+     @@ fun par ~env:_ ~loc #(first, second) ->
+     Value.deep_seq par ~loc first;
+     second)
   ; (mk2 "elem"
      @@ fun par ~env:_ ~loc #(x, list) ->
      (* TODO: Parallelism, as for [any] *)

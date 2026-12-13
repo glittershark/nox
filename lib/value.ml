@@ -101,6 +101,49 @@ let rec deep_force par : t -> t = function
   | t -> t
 ;;
 
+(* Nix's default [max-call-depth], which deeply nested values exceed rather than
+   overflowing the stack *)
+(* TODO: Make a dynamic? *)
+let max_deep_seq_nesting = 10_000
+
+(* [Thunk.deep_force]'s [children] for values, which are [nesting] lists, attrsets and
+   thunks deep *)
+let rec deep_seq_children ~loc par nesting v ~force : Thunk.Deep_force.t =
+  if nesting > max_deep_seq_nesting
+  then Diagnostic.raise ~loc "stack overflow; max-call-depth exceeded";
+  let nesting = nesting + 1 in
+  match v with
+  | Thunk thunk -> force par nesting thunk
+  | List vs ->
+    Parallel.Arrays.Iarray.fold
+      par
+      (Parallel.Arrays.Iarray.of_iarray vs)
+      ~init:(fun () -> Thunk.Deep_force.forced)
+      ~f:(fun par acc v ->
+        Thunk.Deep_force.combine acc (deep_seq_children ~loc par nesting v ~force))
+      ~combine:(fun _ a b -> Thunk.Deep_force.combine a b)
+  | Attrs { attrs } ->
+    Parallel.Map.fold
+      par
+      attrs
+      ~init:(fun () -> Thunk.Deep_force.forced)
+      ~f:(fun par ~key:_ ~data acc ->
+        Thunk.Deep_force.combine acc (deep_seq_children ~loc par nesting data ~force))
+      ~combine:(fun _ a b -> Thunk.Deep_force.combine a b)
+  | Null
+  | True
+  | False
+  | Integer _
+  | Float _
+  | String _
+  | String_with_context _
+  | Path _
+  | Lambda _
+  | Builtin _ -> Thunk.Deep_force.forced
+;;
+
+let deep_seq par ~loc v = Thunk.deep_force par 0 v ~children:(deep_seq_children ~loc)
+
 let escape_string s =
   let out = Buffer.create (String.length s) in
   String.iter s ~f:(function

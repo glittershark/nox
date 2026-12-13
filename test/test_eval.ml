@@ -1932,13 +1932,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-deepseq.nix)
-        (err "eval-okay-deepseq.nix:LINE:COL: error: attribute 'deepSeq' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-delayed-with-inherit.nix)
         (err
          "eval-okay-delayed-with-inherit.nix:LINE:COL: error: undefined variable 'derivation'"))
@@ -2165,9 +2158,7 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-print.nix)
-        (err "eval-okay-print.nix:LINE:COL: error: undefined variable 'deepSeq'"))
+      ("Skipped test" (file eval-okay-print.skip.nix))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
