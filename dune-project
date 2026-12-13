@@ -30,6 +30,7 @@
   core
   core_bench
   core_unix
+  jsonaf
   memtrace
   conf-openssl
   filesystem

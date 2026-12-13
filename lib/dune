@@ -34,6 +34,7 @@
   await.kernel
   await.sync
   core
+  jsonaf
   parallel
   parallel.scheduler
   filesystem.core

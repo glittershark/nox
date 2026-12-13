@@ -150,6 +150,93 @@ let%expect_test "paths" =
   [%expect {| /eval/foo |}]
 ;;
 
+let%expect_test "toJSON" =
+  test_parse_and_eval
+    {| map builtins.toJSON [ null true false 0 (-12) 9223372036854775807 [ ] { } [ 1 [ 2 ] ] ] |};
+  [%expect
+    {| [ "null" "true" "false" "0" "-12" "9223372036854775807" "[]" "{}" "[1,[2]]" ] |}];
+  (* Floats have the fewest digits that round-trip, and an exponent when they're very
+     large or small *)
+  test_parse_and_eval
+    {|
+    map builtins.toJSON [
+      1.0 1.44 0.1 (1.0 / 3) 100.0 12345678.9 (-2.5) (-1.0 * 0.0)
+      123456789012345.0 1234567890123456.0 1.0e15 3.0e15 1.0e20 1.0e100
+      1.7976931348623157e308 0.0001 0.00001 1.5e-7 (1.0e308 * 10)
+    ]
+    |};
+  [%expect
+    {| [ "1.0" "1.44" "0.1" "0.3333333333333333" "100.0" "12345678.9" "-2.5" "-0.0" "123456789012345.0" "1.234567890123456e+15" "1e+15" "3e+15" "1e+20" "1e+100" "1.7976931348623157e+308" "0.0001" "1e-05" "1.5e-07" "null" ] |}];
+  (* Only control characters are escaped *)
+  test_parse_and_eval {| map builtins.toJSON [ "a\tb\rc\nd\"e\\f/g<>&'" "é∂😀" ] |};
+  [%expect {| [ "\"a\\tb\\rc\\nd\\\"e\\\\f/g<>&'\"" "\"é∂😀\"" ] |}];
+  (* Raw control characters, which Nix strings can't escape *)
+  test_parse_and_eval "builtins.toJSON \"\x01\x1f\x7f\x08\x0c\"";
+  [%expect {| "\"\\u0001\\u001f\\b\\f\"" |}];
+  (* Keys are sorted by their bytes *)
+  test_parse_and_eval
+    {| builtins.toJSON { b = 1; a = 2; B = 3; _ = 4; "é" = 5; "x\ny" = { }; } |};
+  [%expect {| "{\"B\":3,\"_\":4,\"a\":2,\"b\":1,\"x\\ny\":{},\"é\":5}" |}];
+  test_parse_and_eval
+    {|
+    builtins.toJSON [
+      { __toString = self: "s"; outPath = throw "unused"; }
+      { outPath = { outPath = 1; }; }
+      { __toString = self: /foo; }
+    ]
+    |};
+  [%expect {| "[\"s\",1,\"/foo\"]" |}];
+  test_parse_and_eval
+    {| builtins.getContext (builtins.toJSON [ (builtins.toFile "a" "b") ]) |};
+  [%expect {| { "/nix/store/g76zcpqc540lrc8i6g7xy6ip0npn2hnp-a" = { path = true; }; } |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.toJSON (x: x) |});
+  [%expect
+    {|
+    error: cannot convert a function to JSON
+        ┌─ «string»:1:2
+      1 │   builtins.toJSON (x: x)
+        │   ^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: cannot convert a function to JSON")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| builtins.toJSON [ builtins.map ] |});
+  [%expect
+    {|
+    error: cannot convert the built-in function 'map' to JSON
+        ┌─ «string»:1:2
+      1 │   builtins.toJSON [ builtins.map ]
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: cannot convert the built-in function 'map' to JSON")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| builtins.toJSON { __toString = self: 1; } |});
+  [%expect
+    {|
+    error: cannot coerce an integer to a string
+        ┌─ «string»:1:2
+      1 │   builtins.toJSON { __toString = self: 1; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:2: cannot coerce an integer to a string")
+    |}];
+  (* Invalid UTF-8: a lone continuation byte, a truncated sequence, an overlong encoding
+     and a surrogate. These don't print the error's source, which would put the invalid
+     UTF-8 in this file. *)
+  require_does_raise (fun () ->
+    test_eval (Nox.Parser.parse_string "builtins.toJSON \"\x80\"").desc);
+  [%expect {| (Nox.Diagnostic.Error "JSON serialization error: invalid UTF-8 string") |}];
+  require_does_raise (fun () ->
+    test_eval (Nox.Parser.parse_string "builtins.toJSON \"a\xe2\x82\"").desc);
+  [%expect {| (Nox.Diagnostic.Error "JSON serialization error: invalid UTF-8 string") |}];
+  require_does_raise (fun () ->
+    test_eval (Nox.Parser.parse_string "builtins.toJSON \"\xc0\xaf\"").desc);
+  [%expect {| (Nox.Diagnostic.Error "JSON serialization error: invalid UTF-8 string") |}];
+  require_does_raise (fun () ->
+    test_eval (Nox.Parser.parse_string "builtins.toJSON \"\xed\xa0\x80\"").desc);
+  [%expect {| (Nox.Diagnostic.Error "JSON serialization error: invalid UTF-8 string") |}]
+;;
+
 let%expect_test "adding to a path" =
   test_parse_and_eval {| /foo + "/bar" |};
   [%expect {| /foo/bar |}];
@@ -1919,8 +2006,18 @@ module%test Lang_tests = struct
                 [%message "Unexpected error" (path : Filename.t) (err : string)]);
            true
          | `Fail ->
+           (* These fail in Nix only because they exceed its call depth limit, which nox
+              doesn't have *)
+           let exceeds_call_depth () =
+             let err_path = String.chop_suffix_exn path ~suffix:".nix" ^ ".err.exp" in
+             Stdlib.Sys.file_exists err_path
+             && String.is_substring
+                  (In_channel.read_all err_path)
+                  ~substring:"max-call-depth exceeded"
+           in
            (match force result with
             | Error _ -> ()
+            | Ok _ when exceeds_call_depth () -> ()
             | Ok value ->
               print_cr
                 ~cr:CR_soon
@@ -2391,21 +2488,6 @@ module%test Lang_tests = struct
         (path eval-okay-symlink-resolution.nix)
         (err
          "eval-okay-symlink-resolution.nix:LINE:COL: error: cannot import 'overlay.nix': No such file or directory"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-toJSON-peel.nix)
-        (err
-         "eval-okay-toJSON-peel.nix:LINE:COL: error: attribute 'toJSON' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-tojson.nix)
-        (err "eval-okay-tojson.nix:LINE:COL: error: attribute 'toJSON' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

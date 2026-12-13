@@ -1110,6 +1110,10 @@ let builtins =
      if Iarray.is_empty list
      then Diagnostic.raise ~loc "'builtins.tail' called on an empty list"
      else List (Iarray.sub list ~pos:1 ~len:(Iarray.length list - 1)))
+  ; (mk1 "toJSON"
+     @@ fun par ~env ~loc v ->
+     let #(json, context) = To_json.to_json par ~env ~loc v in
+     Value.create_string_with_context json context)
   ; (mk2 "toFile"
      @@ strict2
      @@ fun par ~env ~loc #(name, contents) ->

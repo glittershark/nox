@@ -57,6 +57,10 @@ applied, by scripts/pin-incremental.sh (run by `just memtrace-viewer`).
 OxCaml switch binaries (dune etc.) link against /nix/store's glibc, so opam install fails
 with "execvp dune: No such file or directory". The Justfile recipes set
 OPAM_USER_PATH_RO=/nix/store; set it yourself when running opam install directly.
+** TODO Jsonaf's serializer isn't marked portable (janestreet/jsonaf)
+[Jsonaf.to_string] and the [Serializer] functions have no [@@ portable], though they only
+write to a Faraday buffer they create and read immutable tables. lib/to_json.ml uses
+[Obj.magic_portable] on [Jsonaf.to_string].
 ** TODO Atomic field updates and caml_modify are always C calls (OxCaml)
 A compare-and-set or exchange on an atomic field that may overwrite or store a pointer
 calls caml_atomic_cas_field_local / caml_atomic_exchange_field_local, for the write
