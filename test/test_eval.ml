@@ -2304,14 +2304,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-splitversion.nix)
-        (err
-         "eval-okay-splitversion.nix:LINE:COL: error: attribute 'splitVersion' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-strings-as-attrs-names.nix)
         (err
          "eval-okay-strings-as-attrs-names.nix:LINE:COL: error: attribute 'getAttr' missing"))
@@ -2337,13 +2329,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-toxml2.nix)
         (err "eval-okay-toxml2.nix:LINE:COL: error: attribute 'toXML' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-types.nix)
-        (err "eval-okay-types.nix:LINE:COL: error: undefined variable 'typeOf'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

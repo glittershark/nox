@@ -2196,6 +2196,44 @@ let%expect_test "builtins.dirOf" =
     |}]
 ;;
 
+let%expect_test "builtins.splitVersion" =
+  test_parse_and_eval
+    {| map builtins.splitVersion [ "1.2.3" "2.3a" "1.2-pre.4" "1.2.3-rc1" "10.20alpha3beta" ] |};
+  [%expect
+    {| [ [ "1" "2" "3" ] [ "2" "3" "a" ] [ "1" "2" "pre" "4" ] [ "1" "2" "3" "rc" "1" ] [ "10" "20" "alpha" "3" "beta" ] ] |}];
+  (* Empty components are dropped, and other characters than [.] and [-] aren't separators *)
+  test_parse_and_eval
+    {| map builtins.splitVersion [ "" "..a.." "1..2" "1.2.3." "-1" "1_2" ] |};
+  [%expect {| [ [ ] [ "a" ] [ "1" "2" ] [ "1" "2" "3" ] [ "1" ] [ "1" "_" "2" ] ] |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.splitVersion 1 |});
+  [%expect
+    {|
+    error: expected a string but found an integer
+        ┌─ «string»:1:2
+      1 │   builtins.splitVersion 1
+        │   ^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:2: expected a string but found an integer")
+    |}]
+;;
+
+let%expect_test "builtins.storeDir" =
+  test_parse_and_eval {| builtins.storeDir |};
+  [%expect {| "/nix/store" |}];
+  test_parse_and_eval {| builtins.getContext builtins.storeDir |};
+  [%expect {| { } |}]
+;;
+
+let%expect_test "builtins.typeOf" =
+  test_parse_and_eval
+    {| map builtins.typeOf [ 1 1.5 true "s" "${builtins.toFile "f" "x"}" /a null { } [ ] ] |};
+  [%expect {| [ "int" "float" "bool" "string" "string" "path" "null" "set" "list" ] |}];
+  (* Builtins, partially applied or not, are lambdas, and a set with [__functor] is a set *)
+  test_parse_and_eval
+    {| map builtins.typeOf [ (x: x) builtins.sub (builtins.sub 1) { __functor = s: x: x; } ] |};
+  [%expect {| [ "lambda" "lambda" "lambda" "set" ] |}]
+;;
+
 let%expect_test "builtins.fromJSON" =
   test_parse_and_eval
     {| builtins.fromJSON '' { "a": [true, false, null, "x\n\u00e9\ud83d\ude00\/"], "b": {} } '' |};

@@ -1142,6 +1142,21 @@ let builtins =
      @@ fun par ~env:_ ~loc #(regex, s) ->
      let regex = Regex.of_value_exn par ~loc regex in
      Regex.split regex (Value.string_exn par ~loc s))
+  ; (mk1 "splitVersion"
+     @@ fun par ~env:_ ~loc v ->
+     let version = Value.string_without_context_exn par ~loc v in
+     (* Up to the first empty component, which is only at the end *)
+     let rec components pos acc =
+       let #(start, stop) = Version.next_component version pos in
+       if start = stop
+       then acc
+       else
+         components
+           stop
+           (Value.String (String.sub version ~pos:start ~len:(stop - start)) :: acc)
+     in
+     Value.List (Iarray.of_list_rev (components 0 [])))
+  ; Ident.of_string "storeDir", String Store_path.store_dir
   ; (mk1 "stringLength"
      @@ fun par ~env ~loc s ->
      Eval.coerce_to_string
@@ -1253,6 +1268,20 @@ let builtins =
            Ident.Map.of_alist_exn
              [ Ident.Predef.success, Value.of_bool success; Ident.Predef.value, value ]
        })
+  ; (mk1 "typeOf"
+     @@ fun par ~env:_ ~loc:_ v ->
+     Value.String
+       (match Value.recursive_force par v with
+        | Integer _ -> "int"
+        | True | False -> "bool"
+        | String _ | String_with_context _ -> "string"
+        | Path _ -> "path"
+        | Null -> "null"
+        | Attrs _ -> "set"
+        | List _ -> "list"
+        | Lambda _ | Builtin _ -> "lambda"
+        | Float _ -> "float"
+        | Thunk _ -> assert false))
   ; (mk1 "unsafeDiscardOutputDependency"
      @@ fun par ~env ~loc s ->
      (* Depend on a derivation's file, rather than on all of its outputs *)

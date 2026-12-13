@@ -4,6 +4,9 @@ open! Core
 
 (** Utilities for working with store paths *)
 
+(** The directory that store paths are in, [/nix/store] *)
+val store_dir : string
+
 (** If [path] is a valid store path, the path without [.], [..] or repeated slashes. A
     valid store path has a store path's syntax, in [/nix/store], but doesn't necessarily
     exist. *)
