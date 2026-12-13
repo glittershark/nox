@@ -529,15 +529,66 @@ module Round_trippable = struct
   ;;
 end
 
-let rec to_string (par : Parallel.t @ local) t =
+(* A non-empty attrset or list that has already been printed is printed as [«repeated»],
+   which also stops cyclic values being printed forever. Values are the same if they're
+   physically equal. They can't be looked up by address, since the GC moves them, so
+   they're grouped by size, and an attrset's first name. *)
+let to_string_compound (par : Parallel.t @ local) t =
+  let buf = Buffer.create 64 in
+  let seen_attrs = Hashtbl.create (module Int) in
+  let seen_lists = Hashtbl.create (module Int) in
+  let already_seen table ~key value =
+    if List.exists (Hashtbl.find_multi table key) ~f:(fun seen -> phys_equal seen value)
+    then true
+    else (
+      Hashtbl.add_multi table ~key ~data:value;
+      false)
+  in
+  let rec add t =
+    match scalar_to_string t with
+    | This s -> Buffer.add_string buf s
+    | Null ->
+      (match t with
+       | Thunk _ -> add (force par t)
+       | Attrs { attrs } ->
+         if Map.is_empty attrs
+         then Buffer.add_string buf "{ }"
+         else if already_seen
+                   seen_attrs
+                   ~key:
+                     (Map.length attrs
+                      lxor String.hash (Ident.name (fst (Map.min_elt_exn attrs))))
+                   attrs
+         then Buffer.add_string buf "«repeated»"
+         else (
+           Buffer.add_string buf "{ ";
+           Map.iteri attrs ~f:(fun ~key ~data ->
+             Buffer.add_string buf (Ident.to_string key);
+             Buffer.add_string buf " = ";
+             add data;
+             Buffer.add_string buf "; ");
+           Buffer.add_char buf '}')
+       | List l ->
+         if Iarray.is_empty l
+         then Buffer.add_string buf "[ ]"
+         else if already_seen seen_lists ~key:(Iarray.length l) l
+         then Buffer.add_string buf "«repeated»"
+         else (
+           Buffer.add_char buf '[';
+           Iarray.iter l ~f:(fun v ->
+             Buffer.add_char buf ' ';
+             add v);
+           Buffer.add_string buf " ]")
+       | _ -> assert false)
+  in
+  add t;
+  Buffer.contents buf
+;;
+
+let to_string par t =
   match scalar_to_string t with
   | This s -> s
-  | Null ->
-    (match t with
-     | Attrs a -> attrs_to_string a.attrs ~f:(fun v -> to_string par v) [@nontail]
-     | List l -> list_to_string l ~f:(fun v -> to_string par v) [@nontail]
-     | Thunk _ -> to_string par (force par t)
-     | _ -> assert false)
+  | Null -> to_string_compound par t
 ;;
 
 module Coercion_kind = struct

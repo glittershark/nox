@@ -111,7 +111,7 @@ let%expect_test "attr selection" =
   test_parse_and_eval
     ~compare_against_nix:false
     "let m = { x.y = 4; }; in [ m m.x m.x.y ]";
-  [%expect {| [ { x = { y = 4; }; } { y = 4; } 4 ] |}]
+  [%expect {| [ { x = { y = 4; }; } «repeated» 4 ] |}]
 ;;
 
 let%expect_test "string interpolation" =
@@ -141,6 +141,16 @@ let%expect_test "printing strings" =
   [%expect {| [ "\"" "\\" "a\nb" "a\rb" "a\tb" ] |}];
   test_parse_and_eval {| { "$a" = 1; "\${b}" = 2; "a$" = 3; "\t" = 4; } |};
   [%expect {| { "\t" = 4; "$a" = 1; "\${b}" = 2; "a$" = 3; } |}]
+;;
+
+let%expect_test "printing repeated values" =
+  (* A non-empty attrset or list that has already been printed is printed as «repeated» *)
+  test_parse_and_eval {| let a = { x = 1; }; l = [ 1 ]; in [ a a l l { } { } [ ] [ ] ] |};
+  [%expect {| [ { x = 1; } «repeated» [ 1 ] «repeated» { } { } [ ] [ ] ] |}];
+  test_parse_and_eval {| let a = { x = { y = 1; }; }; in [ a.x a ] |};
+  [%expect {| [ { y = 1; } { x = «repeated»; } ] |}];
+  test_parse_and_eval {| rec { a = { inherit b; }; b = { inherit a; }; } |};
+  [%expect {| { a = { b = { a = «repeated»; }; }; b = «repeated»; } |}]
 ;;
 
 let%expect_test "paths" =

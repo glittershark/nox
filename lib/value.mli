@@ -112,6 +112,9 @@ val recursive_force : Parallel.t @ local -> t -> t
     raise an error at [loc], rather than overflowing the stack. *)
 val deep_force : Parallel.t @ local -> loc:Location.t -> t -> t
 
+(** The value as Nix source, forcing everything in it. An attrset or list that has already
+    been printed, which is physically equal to one printed before, is printed as
+    [«repeated»], so this terminates on cyclic values such as derivations. *)
 val to_string : Parallel.t @ local -> t -> string
 
 (** Like [to_string], but without forcing anything: unevaluated thunks print as [«thunk»].
