@@ -34,6 +34,10 @@ CLOSED: [2026-11-30 Mon 14:48]
 ** DONE ~import~
 CLOSED: [2026-12-06 Sun 17:06]
 ** TODO others
+** TODO ~readFile~ context for files in the store
+Nix gives a file in the store the context of those of its store path's references that
+appear in it. That needs the references of store paths that are on disk, which the
+read-only store doesn't know, so for now the result never has context.
 ** TODO ~unsafeGetAttrPos~ positions
 It always returns null, since attributes don't have positions. Nix gives where each
 attribute was defined, which nixpkgs uses for ~meta.position~ and similar. Positions
@@ -80,6 +84,9 @@ Parsing ["\ud800"] fails with "Failed to convert string to correct length. Inval
 of jsonaf bug": the byte-counting pass accepts any \uD800-\uDFFF, and unescaping rejects
 the unpaired surrogate afterwards, so it lands in the length-mismatch branch
 (json_string.ml, str_slow). builtins.fromJSON passes the message through.
+** TODO Unix.open_flag has no O_NOFOLLOW (ocaml/ocaml)
+Filesystem.read_file opens a path whose symlinks it has resolved without O_NOFOLLOW, so
+if the file is replaced by a symlink in between, it's followed.
 ** TODO Atomic field updates and caml_modify are always C calls (OxCaml)
 A compare-and-set or exchange on an atomic field that may overwrite or store a pointer
 calls caml_atomic_cas_field_local / caml_atomic_exchange_field_local, for the write

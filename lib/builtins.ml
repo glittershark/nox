@@ -1032,6 +1032,22 @@ let builtins =
              Ident.of_string name, Value.String (Filesystem.Entry_kind.to_string kind))
            |> Ident.Map.of_alist_exn
        })
+  ; (mk1 "readFile"
+     @@ fun par ~env ~loc arg ->
+     let path =
+       Filesystem.resolve_symlinks ~loc (Eval.coerce_to_path par ~env ~loc arg)
+     in
+     let contents = Filesystem.read_file ~loc path in
+     if String.mem contents '\000'
+     then
+       Diagnostic.raise
+         ~loc
+         [%string
+           "the contents of the file %{Diagnostic.quote (File_path.Absolute.to_string \
+            path)} cannot be represented as a Nix string"];
+     (* TODO: Nix gives a file in the store the context of the store paths it refers to,
+        which needs the store's references *)
+     Value.String contents)
   ; (mk3 "replaceStrings"
      @@ fun par ~env:_ ~loc #(from, to_, s) ->
      let #(from, to_, s) =

@@ -113,3 +113,44 @@ let read_directory ~loc path =
     Core_unix.closedir handle;
     entries
 ;;
+
+let read_file ~loc path =
+  let path = File_path.Absolute.to_string path in
+  (* Nix opens with [O_NOFOLLOW], which Unix doesn't have. [path]'s symlinks have been
+     resolved, so this only differs if it's replaced by a symlink in between. *)
+  let fd =
+    match Core_unix.openfile path ~mode:[ O_RDONLY; O_CLOEXEC ] with
+    | fd -> fd
+    | exception Core_unix.Unix_error ((ENOENT | ENOTDIR), _, _) ->
+      Diagnostic.raise ~loc [%string "path %{Diagnostic.quote path} does not exist"]
+    | exception Core_unix.Unix_error (error, _, _) ->
+      Diagnostic.raise
+        ~loc
+        [%string
+          "opening file %{Diagnostic.quote path}: %{Core_unix.Error.message error}"]
+  in
+  Exn.protect
+    ~finally:(fun () -> Core_unix.close fd)
+    ~f:(fun () ->
+      (* Exactly as many bytes as [fstat] gives, so a file whose size isn't known in
+         advance, like those in /proc, is empty. Nix does this too. *)
+      let size = (Core_unix.fstat fd).st_size |> Int64.to_int_exn in
+      let buf = Bytes.create size in
+      let rec read pos =
+        if pos < size
+        then (
+          match Core_unix.read fd ~buf ~pos ~len:(size - pos) with
+          | 0 ->
+            Diagnostic.raise
+              ~loc
+              [%string "unexpected end-of-file reading %{Diagnostic.quote path}"]
+          | n -> read (pos + n)
+          | exception Core_unix.Unix_error (error, _, _) ->
+            Diagnostic.raise
+              ~loc
+              [%string
+                "read of %{(size - pos)#Int} bytes: %{Core_unix.Error.message error}"])
+      in
+      read 0;
+      Bytes.unsafe_to_string ~no_mutation_while_string_reachable:buf) [@nontail]
+;;

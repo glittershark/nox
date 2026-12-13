@@ -33,3 +33,7 @@ val read_directory
   :  loc:Location.t
   -> File_path.Absolute.t
   -> (string * Entry_kind.t) list
+
+(** The contents of the file at [path], which should have its symlinks resolved. Raises a
+    diagnostic at [loc] if [path] doesn't exist or can't be read. *)
+val read_file : loc:Location.t -> File_path.Absolute.t -> string
