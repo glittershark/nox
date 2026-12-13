@@ -28,6 +28,7 @@ depends: [
   "vec"
   "expect_test_helpers_core" {with-test}
   "ppx_quick_test" {with-test}
+  "ocamlformat" {with-dev-setup & = "0.29.0+ox"}
   "odoc" {with-doc}
 ]
 build: [

@@ -41,10 +41,10 @@ switch:
   if ! opam pin list --short | grep -qx iter; then
     scripts/pin-iter.sh
   fi
-  opam install . --deps-only --with-test
+  # --with-dev-setup installs ocamlformat, at the version dune-project pins.
+  opam install . --deps-only --with-test --with-dev-setup
   # Dev tools. The ox repo has OxCaml-aware versions of these, which take precedence.
-  # ocamlformat is pinned to the version CI checks formatting with.
-  opam install ocamlformat.0.29.0+ox merlin ocaml-lsp-server utop
+  opam install merlin ocaml-lsp-server utop
 
 # Install memtrace_viewer, for looking at traces written with MEMTRACE=file.ctf. It's kept
 # out of `just switch` because it pulls in a large web stack (async, bonsai, js_of_ocaml).

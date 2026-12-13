@@ -41,7 +41,12 @@
   re
   vec
   (expect_test_helpers_core :with-test)
-  (ppx_quick_test :with-test))
+  (ppx_quick_test :with-test)
+  ; Pinned so that formatting is the same everywhere.
+  (ocamlformat
+   (and
+    :with-dev-setup
+    (= 0.29.0+ox))))
  (tags
   ("add topics" "to describe" your project)))
 
