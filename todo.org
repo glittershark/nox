@@ -57,3 +57,10 @@ applied, by scripts/pin-incremental.sh (run by `just memtrace-viewer`).
 OxCaml switch binaries (dune etc.) link against /nix/store's glibc, so opam install fails
 with "execvp dune: No such file or directory". The Justfile recipes set
 OPAM_USER_PATH_RO=/nix/store; set it yourself when running opam install directly.
+** TODO Atomic field updates and caml_modify are always C calls (OxCaml)
+A compare-and-set or exchange on an atomic field that may overwrite or store a pointer
+calls caml_atomic_cas_field_local / caml_atomic_exchange_field_local, for the write
+barrier, even when the barrier has nothing to do (the old value is immediate or the GC
+isn't marking, and the new value is immediate or the block is young). Thunk.force makes
+two such calls per thunk: about 2.7% of a sequential evaluation of lib/tests/misc.nix,
+plus 1.2% in caml_modify. Inlining the barrier's fast path would avoid most of them.
