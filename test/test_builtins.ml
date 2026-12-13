@@ -2145,6 +2145,31 @@ let%expect_test "builtins.hasAttr" =
     |}]
 ;;
 
+let%expect_test "builtins.intersectAttrs" =
+  (* The first is smaller *)
+  test_parse_and_eval
+    {| builtins.intersectAttrs { b = abort "b"; d = abort "d"; } { a = 1; b = 2; c = 3; } |};
+  [%expect {| { b = 2; } |}];
+  (* The second is smaller *)
+  test_parse_and_eval
+    {| builtins.intersectAttrs { a = abort "a"; b = abort "b"; c = abort "c"; } { b = 2; d = 4; } |};
+  [%expect {| { b = 2; } |}];
+  test_parse_and_eval {| builtins.intersectAttrs { } { a = 1; } |};
+  [%expect {| { } |}];
+  test_parse_and_eval {| builtins.intersectAttrs { a = 1; } { } |};
+  [%expect {| { } |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.intersectAttrs { } [ ] |});
+  [%expect
+    {|
+    error: expected a set but found a list
+        ┌─ «string»:1:2
+      1 │   builtins.intersectAttrs { } [ ]
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: [ ]
+    (Nox.Diagnostic.Error "1:2: expected a set but found a list")
+    |}]
+;;
+
 (* [s] refers to a store path, and [t] to a derivation's outputs *)
 let with_contexts expr =
   test_parse_and_eval
@@ -2685,4 +2710,490 @@ let%expect_test "builtins.toFile" =
     (Nox.Diagnostic.Error
      "1:1: path 'sk7z62nqxdj2sb8x397my8i4803lhvai-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' is not a valid store path: name 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' must be no longer than 211 characters")
     |}]
+;;
+
+let%expect_test "builtins.toJSON" =
+  test_parse_and_eval
+    {| map builtins.toJSON [ null true false 0 (-12) 9223372036854775807 [ ] { } [ 1 [ 2 ] ] ] |};
+  [%expect
+    {| [ "null" "true" "false" "0" "-12" "9223372036854775807" "[]" "{}" "[1,[2]]" ] |}];
+  (* Floats have the fewest digits that round-trip, and an exponent when they're very
+     large or small *)
+  test_parse_and_eval
+    {|
+    map builtins.toJSON [
+      1.0 1.44 0.1 (1.0 / 3) 100.0 12345678.9 (-2.5) (-1.0 * 0.0)
+      123456789012345.0 1234567890123456.0 1.0e15 3.0e15 1.0e20 1.0e100
+      1.7976931348623157e308 0.0001 0.00001 1.5e-7 (1.0e308 * 10)
+    ]
+    |};
+  [%expect
+    {| [ "1.0" "1.44" "0.1" "0.3333333333333333" "100.0" "12345678.9" "-2.5" "-0.0" "123456789012345.0" "1.234567890123456e+15" "1e+15" "3e+15" "1e+20" "1e+100" "1.7976931348623157e+308" "0.0001" "1e-05" "1.5e-07" "null" ] |}];
+  (* Only control characters are escaped *)
+  test_parse_and_eval {| map builtins.toJSON [ "a\tb\rc\nd\"e\\f/g<>&'" "é∂😀" ] |};
+  [%expect {| [ "\"a\\tb\\rc\\nd\\\"e\\\\f/g<>&'\"" "\"é∂😀\"" ] |}];
+  (* Raw control characters, which Nix strings can't escape *)
+  test_parse_and_eval "builtins.toJSON \"\x01\x1f\x7f\x08\x0c\"";
+  [%expect {| "\"\\u0001\\u001f\\b\\f\"" |}];
+  (* Keys are sorted by their bytes *)
+  test_parse_and_eval
+    {| builtins.toJSON { b = 1; a = 2; B = 3; _ = 4; "é" = 5; "x\ny" = { }; } |};
+  [%expect {| "{\"B\":3,\"_\":4,\"a\":2,\"b\":1,\"x\\ny\":{},\"é\":5}" |}];
+  test_parse_and_eval
+    {|
+    builtins.toJSON [
+      { __toString = self: "s"; outPath = throw "unused"; }
+      { outPath = { outPath = 1; }; }
+      { __toString = self: /foo; }
+    ]
+    |};
+  [%expect {| "[\"s\",1,\"/foo\"]" |}];
+  test_parse_and_eval
+    {| builtins.getContext (builtins.toJSON [ (builtins.toFile "a" "b") ]) |};
+  [%expect {| { "/nix/store/g76zcpqc540lrc8i6g7xy6ip0npn2hnp-a" = { path = true; }; } |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.toJSON (x: x) |});
+  [%expect
+    {|
+    error: cannot convert a function to JSON
+        ┌─ «string»:1:2
+      1 │   builtins.toJSON (x: x)
+        │   ^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: cannot convert a function to JSON")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| builtins.toJSON [ builtins.map ] |});
+  [%expect
+    {|
+    error: cannot convert the built-in function 'map' to JSON
+        ┌─ «string»:1:2
+      1 │   builtins.toJSON [ builtins.map ]
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: cannot convert the built-in function 'map' to JSON")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| builtins.toJSON { __toString = self: 1; } |});
+  [%expect
+    {|
+    error: cannot coerce an integer to a string
+        ┌─ «string»:1:2
+      1 │   builtins.toJSON { __toString = self: 1; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:2: cannot coerce an integer to a string")
+    |}];
+  (* Invalid UTF-8: a lone continuation byte, a truncated sequence, an overlong encoding
+     and a surrogate. These don't print the error's source, which would put the invalid
+     UTF-8 in this file. *)
+  require_does_raise (fun () ->
+    Test_eval.test_eval (Nox.Parser.parse_string "builtins.toJSON \"\x80\"").desc);
+  [%expect {| (Nox.Diagnostic.Error "JSON serialization error: invalid UTF-8 string") |}];
+  require_does_raise (fun () ->
+    Test_eval.test_eval (Nox.Parser.parse_string "builtins.toJSON \"a\xe2\x82\"").desc);
+  [%expect {| (Nox.Diagnostic.Error "JSON serialization error: invalid UTF-8 string") |}];
+  require_does_raise (fun () ->
+    Test_eval.test_eval (Nox.Parser.parse_string "builtins.toJSON \"\xc0\xaf\"").desc);
+  [%expect {| (Nox.Diagnostic.Error "JSON serialization error: invalid UTF-8 string") |}];
+  require_does_raise (fun () ->
+    Test_eval.test_eval (Nox.Parser.parse_string "builtins.toJSON \"\xed\xa0\x80\"").desc);
+  [%expect {| (Nox.Diagnostic.Error "JSON serialization error: invalid UTF-8 string") |}]
+;;
+
+let%expect_test "builtins.derivationStrict" =
+  test_parse_and_eval
+    {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x86_64-linux"; } |};
+  [%expect
+    {| { drvPath = "/nix/store/7g5giqf764p3y3zv7a8rqsy9sqqq5kw4-a.drv"; out = "/nix/store/f37kxm5wf98b2s839zaiybv38zil0s40-a"; } |}];
+  (* Every attribute but [args] is an environment variable, coerced to a string *)
+  test_parse_and_eval
+    {|
+    derivationStrict {
+      name = "a"; builder = "/bin/sh"; system = "x";
+      args = [ "-c" "a\nb\"c\\d" 1 ]; x = [ 1 "a" [ true null ] 1.5 ]; y = null; z = false;
+      e = "x\ty\r";
+    }
+    |};
+  [%expect
+    {| { drvPath = "/nix/store/mskhgbkxq6xp039azrdggw42q81b8k38-a.drv"; out = "/nix/store/j9fkfsqs7kaxy2hjx9b3glhy702277fh-a"; } |}];
+  test_parse_and_eval
+    {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; x = null; __ignoreNulls = true; } |};
+  [%expect
+    {| { drvPath = "/nix/store/l9ldjc53ry43x24hvq73jx7dx0489mhj-a.drv"; out = "/nix/store/0pd4llb3k36fnppfxwp6nlwsxwlv0y2c-a"; } |}];
+  (* [__contentAddressed] and [__impure] aren't environment variables, even when false *)
+  test_parse_and_eval
+    {|
+    derivationStrict {
+      name = "a"; builder = "/bin/sh"; system = "x";
+      __contentAddressed = false; __impure = false; __structuredAttrs = false; __ignoreNulls = false;
+    }
+    |};
+  [%expect
+    {| { drvPath = "/nix/store/039myw5v1hd2gz5xmp7k018r6mb24h9y-a.drv"; out = "/nix/store/zf1xl2x6rcqgbpgy4kgc7i68dr5d79cd-a"; } |}]
+;;
+
+let%expect_test "builtins.derivationStrict outputs" =
+  (* [outputs] is coerced to a string and split, so a list can have spaces in it *)
+  test_parse_and_eval
+    {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "dev" "out" "b c" ]; } |};
+  [%expect
+    {| { b = "/nix/store/2rdsrls33am8512dasmv2mh6bvxpid1i-a-b"; c = "/nix/store/zyf24nhsa2cx0vnhcv7qjzxji08c6py4-a-c"; dev = "/nix/store/rs5rlnyj41vl8w7b4ny17p6kfx43fpp5-a-dev"; drvPath = "/nix/store/wyprx9i0bj7hf4xfhf660mz85lznf4l6-a.drv"; out = "/nix/store/xgpwnj13q885z5mnfqnmrd0vimsxvm2d-a"; } |}];
+  test_parse_and_eval
+    {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputs = "out dev"; } |};
+  [%expect
+    {| { dev = "/nix/store/gqlnmlw49vf82if469f34bk8i241y1b9-a-dev"; drvPath = "/nix/store/9i16pgg7s50rmwnb0hj7hkyfjz1fi7lc-a.drv"; out = "/nix/store/p1vvsska9xdy0pgdjfcg0zcn54xsvx9b-a"; } |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "out" "out" ]; } |});
+  [%expect
+    {|
+    error: duplicate derivation output 'out'
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "out" "out" ]; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: duplicate derivation output 'out'")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ ]; } |});
+  [%expect
+    {|
+    error: derivation cannot have an empty set of outputs
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ ]; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: derivation cannot have an empty set of outputs")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "a!b" ]; } |});
+  [%expect
+    {|
+    error: path 'cm4xfkhzlw6rgjbif5yr2lbpkrzbkqg7-a-a!b' is not a valid store path: name 'a-a!b' contains illegal character '!'
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "a!b" ]; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: path 'cm4xfkhzlw6rgjbif5yr2lbpkrzbkqg7-a-a!b' is not a valid store path: name 'a-a!b' contains illegal character '!'")
+    |}]
+;;
+
+let%expect_test "builtins.derivationStrict with structured attributes" =
+  test_parse_and_eval
+    {|
+    derivationStrict {
+      name = "a"; builder = "/bin/sh"; system = "x"; __structuredAttrs = true;
+      outputs = [ "drv" "x" ]; args = [ "a" 1 ]; __ignoreNulls = true; n = null;
+      x = [ 1 "a" { b = null; } 1.5 ];
+    }
+    |};
+  [%expect
+    {| { drv = "/nix/store/lqbd8f3ws7px15p7lkxh1r2jlbx801ni-a-drv"; drvPath = "/nix/store/wympayqagjwdfwj9rix2hvbvl3w0g7b2-a.drv"; x = "/nix/store/9sjcc0ssfkfhhk3ci7saw80m9m27cxrg-a-x"; } |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; __structuredAttrs = true; outputs = "out"; } |});
+  [%expect
+    {|
+    error: expected a list but found a string
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; __structuredAttrs = true; outputs = "out"; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: "out"
+    (Nox.Diagnostic.Error "1:2: expected a list but found a string")
+    |}]
+;;
+
+let%expect_test "builtins.derivationStrict with fixed outputs" =
+  test_parse_and_eval
+    {|
+    map (attrs: derivationStrict ({ name = "a"; builder = "/bin/sh"; system = "x"; } // attrs)) [
+      { outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; }
+      { outputHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; outputHashAlgo = "sha256"; }
+      { outputHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; outputHashAlgo = "sha256"; outputHashMode = "recursive"; }
+      { outputHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; outputHashAlgo = "sha256"; outputHashMode = "nar"; }
+      { outputHash = "da39a3ee5e6b4b0d3255bfef95601890afd80709"; outputHashAlgo = "sha1"; outputHashMode = "recursive"; }
+      { outputHash = "da39a3ee5e6b4b0d3255bfef95601890afd80709"; outputHashAlgo = "sha1"; }
+      # An unknown algorithm is ignored
+      { outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; outputHashAlgo = "foo"; }
+      # Without [outputHash], [outputHashMode] is only an environment variable
+      { outputHashMode = "recursive"; }
+    ]
+    |};
+  [%expect
+    {| [ { drvPath = "/nix/store/i95bp44rcz9ki4kkzfjqildcix9533c0-a.drv"; out = "/nix/store/fv16lcs3lf0l78jdd486kp1p9rp2nniz-a"; } { drvPath = "/nix/store/ksclj8iycnc5y0rk6aqydvld304p09ax-a.drv"; out = "/nix/store/fv16lcs3lf0l78jdd486kp1p9rp2nniz-a"; } { drvPath = "/nix/store/1dqg6gw7v1nyz99mmhh4361glxpc3vi8-a.drv"; out = "/nix/store/vvg4vb767vrnsqhb7ih58v4a5gq4iyy4-a"; } { drvPath = "/nix/store/7gfxchq1844f5b3v9a6zhpnyw74sl0i9-a.drv"; out = "/nix/store/vvg4vb767vrnsqhb7ih58v4a5gq4iyy4-a"; } { drvPath = "/nix/store/4z73k650filrsrrgbj9lzd2s1mhwaknr-a.drv"; out = "/nix/store/2lpjzhgcg02p6hclrs814ly9kqn71yf6-a"; } { drvPath = "/nix/store/b7sf3bwy7maljm6hy202ldx45rx7kg55-a.drv"; out = "/nix/store/4rnjjjcr1isxvs51fksmmvrgjzf2p50k-a"; } { drvPath = "/nix/store/9163q8i8yxvfrs0i4yq39z7bca5vvfqi-a.drv"; out = "/nix/store/fv16lcs3lf0l78jdd486kp1p9rp2nniz-a"; } { drvPath = "/nix/store/rwwln1s0l6yd5rz3zabnc5j55ahysxvd-a.drv"; out = "/nix/store/97snpd3r3r9zl10c6hrlvn18q3gkn0yj-a"; } ] |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|
+      derivationStrict {
+        name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "out" "dev" ];
+        outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+      }
+      |});
+  [%expect
+    {|
+    error: multiple outputs are not supported in fixed-output derivations
+        ┌─ «string»:2:7
+      1 │
+      2 │ ╭        derivationStrict {
+      3 │ │          name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "out" "dev" ];
+      4 │ │          outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+      5 │ │        }
+        │ ╰────────^
+      6 │
+    (Nox.Diagnostic.Error
+     "2:7: multiple outputs are not supported in fixed-output derivations")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputHash = ""; } |});
+  [%expect
+    {|
+    error: empty hash requires explicit hash algorithm
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputHash = ""; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: empty hash requires explicit hash algorithm")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|
+      derivationStrict {
+        name = "a"; builder = "/bin/sh"; system = "x"; outputHashMode = "foo";
+        outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+      }
+      |});
+  [%expect
+    {|
+    error: invalid value 'foo' for 'outputHashMode' attribute
+        ┌─ «string»:2:7
+      1 │
+      2 │ ╭        derivationStrict {
+      3 │ │          name = "a"; builder = "/bin/sh"; system = "x"; outputHashMode = "foo";
+      4 │ │          outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+      5 │ │        }
+        │ ╰────────^
+      6 │
+    (Nox.Diagnostic.Error
+     "2:7: invalid value 'foo' for 'outputHashMode' attribute")
+    |}]
+;;
+
+let%expect_test "builtins.derivationStrict with derivations that depend on others" =
+  (* An input derivation is replaced by the hash of the outputs used *)
+  test_parse_and_eval
+    {|
+    let
+      a = derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "out" "dev" ]; };
+      b = derivationStrict { name = "b"; builder = "/bin/sh"; system = "x"; x = a.dev; y = a.out; };
+    in
+    derivationStrict { name = "c"; builder = "/bin/sh"; system = "x"; b = b.out; a = a.out; }
+    |};
+  [%expect
+    {| { drvPath = "/nix/store/vk8sqbhj9h5vrh24qmaqhk5q35si1bfp-c.drv"; out = "/nix/store/9mhn95xbmrgfr3wvzb0gjcx9vvjfj6kp-c"; } |}];
+  (* A fixed-output input derivation is replaced by the hash of its output's path and
+     hash, so how it's fetched doesn't matter *)
+  test_parse_and_eval
+    {|
+    let
+      fixed = builder: derivationStrict {
+        name = "f"; inherit builder; system = "x";
+        outputHash = "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+      };
+      use = f: (derivationStrict { name = "b"; builder = "/bin/sh"; system = "x"; src = f.out; }).out;
+    in
+    [ (use (fixed "/bin/sh")) (use (fixed "/bin/bash")) ]
+    |};
+  [%expect
+    {| [ "/nix/store/5msybpzyj205rlz0vicc8jkmmr4vlwm7-b" "/nix/store/5msybpzyj205rlz0vicc8jkmmr4vlwm7-b" ] |}];
+  test_parse_and_eval
+    {|
+    let
+      a = derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; };
+      file = builtins.toFile "f" "x";
+    in
+    derivationStrict {
+      name = "b"; builder = "/bin/sh"; system = "x";
+      a = builtins.unsafeDiscardOutputDependency a.drvPath; inherit file;
+    }
+    |};
+  [%expect
+    {| { drvPath = "/nix/store/vnakvxclkzwxq8m47j8kl4qznsgzfcw9-b.drv"; out = "/nix/store/lyn0cxcbvr9vy9390p76wgc7d3y2ac5f-b"; } |}]
+;;
+
+let%expect_test "builtins.derivationStrict contexts" =
+  test_parse_and_eval
+    {|
+    let d = derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; }; in
+    [ (builtins.getContext (d.drvPath + d.out))
+      (builtins.getContext (builtins.unsafeDiscardOutputDependency (d.drvPath + d.out))) ]
+    |};
+  [%expect
+    {| [ { "/nix/store/l9ldjc53ry43x24hvq73jx7dx0489mhj-a.drv" = { allOutputs = true; outputs = [ "out" ]; }; } { "/nix/store/l9ldjc53ry43x24hvq73jx7dx0489mhj-a.drv" = { outputs = [ "out" ]; path = true; }; } ] |}]
+;;
+
+let%expect_test "builtins.derivationStrict errors" =
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "drvPath" ]; } |});
+  [%expect
+    {|
+    error: invalid derivation output name 'drvPath'
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "drvPath" ]; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: invalid derivation output name 'drvPath'")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; __structuredAttrs = true; outputs = [ "drvPath" ]; } |});
+  [%expect
+    {|
+    error: invalid derivation output name 'drvPath'
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; __structuredAttrs = true; outputs = [ "drvPath" ]; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: invalid derivation output name 'drvPath'")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {|
+        let d = derivation { name = "a"; builder = "/bin/sh"; system = "x"; };
+        in derivationStrict {
+          name = "b"; builder = "/bin/sh"; system = "x";
+          foo = builtins.appendContext "" {
+            ${builtins.unsafeDiscardStringContext d.drvPath} = { outputs = [ "bogus" ]; };
+          };
+        }
+      |});
+  [%expect
+    {|
+    error: no hash for output 'bogus' of derivation 'b'
+        ┌─ «string»:3:12
+      2 │            let d = derivation { name = "a"; builder = "/bin/sh"; system = "x"; };
+      3 │            in derivationStrict {
+        │ ╭─────────────^
+      4 │ │            name = "b"; builder = "/bin/sh"; system = "x";
+        · │
+      7 │ │            };
+      8 │ │          }
+        │ ╰──────────^
+      9 │
+    (Nox.Diagnostic.Error "3:12: no hash for output 'bogus' of derivation 'b'")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| derivationStrict { builder = "/bin/sh"; system = "x"; } |});
+  [%expect
+    {|
+    error: attribute 'name' missing
+        ┌─ «string»:1:2
+      1 │   derivationStrict { builder = "/bin/sh"; system = "x"; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: attribute 'name' missing")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| derivationStrict { name = "a"; system = "x"; } |});
+  [%expect
+    {|
+    error: required attribute 'builder' missing
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a"; system = "x"; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: required attribute 'builder' missing")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| derivationStrict { name = "a"; builder = "/bin/sh"; } |});
+  [%expect
+    {|
+    error: required attribute 'system' missing
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a"; builder = "/bin/sh"; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:2: required attribute 'system' missing")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| derivationStrict { name = "a b"; builder = "/bin/sh"; system = "x"; } |});
+  [%expect
+    {|
+    error: invalid derivation name: name 'a b' contains illegal character ' '. Please pass a different 'name'.
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a b"; builder = "/bin/sh"; system = "x"; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: invalid derivation name: name 'a b' contains illegal character ' '. Please pass a different 'name'.")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| derivationStrict { name = "a.drv"; builder = "/bin/sh"; system = "x"; } |});
+  [%expect
+    {|
+    error: derivation names are allowed to end in '.drv' only if they produce a single derivation file
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a.drv"; builder = "/bin/sh"; system = "x"; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: derivation names are allowed to end in '.drv' only if they produce a single derivation file")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; __contentAddressed = true; } |});
+  [%expect
+    {|
+    error: experimental Nix feature 'ca-derivations' is disabled; add '--extra-experimental-features ca-derivations' to enable it
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; __contentAddressed = true; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: experimental Nix feature 'ca-derivations' is disabled; add '--extra-experimental-features ca-derivations' to enable it")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; x = {}; } |});
+  [%expect
+    {|
+    error: cannot coerce a set to a string
+        ┌─ «string»:1:2
+      1 │   derivationStrict { name = "a"; builder = "/bin/sh"; system = "x"; x = {}; }
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: { }
+    (Nox.Diagnostic.Error "1:2: cannot coerce a set to a string")
+    |}]
+;;
+
+let%expect_test "builtins.derivation" =
+  test_parse_and_eval
+    {|
+    let d = derivation { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "dev" "out" ]; }; in
+    {
+      inherit (d) drvPath outPath outputName type name;
+      names = builtins.attrNames d;
+      out = { inherit (d.out) outPath outputName; };
+      all = map (o: o.outputName) d.all;
+      string = "${d}";
+    }
+    |};
+  [%expect
+    {| { all = [ "dev" "out" ]; drvPath = "/nix/store/hir192argjh9c3234d8rj339v9fmd5ay-a.drv"; name = "a"; names = [ "all" "builder" "dev" "drvAttrs" "drvPath" "name" "out" "outPath" "outputName" "outputs" "system" "type" ]; out = { outPath = "/nix/store/90ksfzlr74cn206qhw9a6n7pf1kn2lhh-a"; outputName = "out"; }; outPath = "/nix/store/3zrb4dfagz8y41zp7wq0gda45a1xv5iy-a-dev"; outputName = "dev"; string = "/nix/store/3zrb4dfagz8y41zp7wq0gda45a1xv5iy-a-dev"; type = "derivation"; } |}];
+  (* It's lazy: [derivationStrict] is only called for [drvPath] or [outPath] *)
+  test_parse_and_eval {| (derivation { }).type |};
+  [%expect {| "derivation" |}];
+  test_parse_and_eval
+    {| (derivation { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ "out" "out" ]; }).name |};
+  [%expect {| "a" |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval
+      {| (derivation { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ ]; }).name |});
+  [%expect
+    {|
+    error: 'builtins.head' called on an empty list
+        ┌─ «string»:1:3
+      1 │   (derivation { name = "a"; builder = "/bin/sh"; system = "x"; outputs = [ ]; }).name
+        │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:3: 'builtins.head' called on an empty list")
+    |}]
+;;
+
+let%expect_test "builtins.placeholder" =
+  test_parse_and_eval {| [ (placeholder "out") (builtins.placeholder "dev") ] |};
+  [%expect
+    {| [ "/1rz4g4znpzjwh1xymhjpm42vipw92pr73vdgl6xs1hycac8kf2n9" "/02qcpld1y6xhs5gz9bchpxaw0xdhmsp5dv88lh25r2ss44kh8dxz" ] |}]
 ;;
