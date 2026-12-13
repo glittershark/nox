@@ -9,7 +9,8 @@
    ; doesn't follow it
    (sandbox preserve_file_kind)
    (glob_files ./lang/*)
-   (glob_files ./lang/dir1/*))))
+   (glob_files ./lang/dir1/*)
+   (source_tree ./lang/readDir))))
 
 (cram
  (deps %{bin:nox}))

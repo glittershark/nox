@@ -61,6 +61,11 @@ OPAM_USER_PATH_RO=/nix/store; set it yourself when running opam install directly
 [Jsonaf.to_string] and the [Serializer] functions have no [@@ portable], though they only
 write to a Faraday buffer they create and read immutable tables. lib/to_json.ml uses
 [Obj.magic_portable] on [Jsonaf.to_string].
+** TODO dune follows symlinks when copying source files into _build (ocaml/dune)
+test/lang/readDir has symlinks, but test/dune's (source_tree ./lang/readDir) copies their
+targets, so eval-okay-readDir sees a directory and a file where Nix sees symlinks, and is
+a known failure. (sandbox preserve_file_kind) doesn't help, since the copy in _build is
+already resolved. test/test-read-dir.t tests symlink entries instead.
 ** TODO Atomic field updates and caml_modify are always C calls (OxCaml)
 A compare-and-set or exchange on an atomic field that may overwrite or store a pointer
 calls caml_atomic_cas_field_local / caml_atomic_exchange_field_local, for the write

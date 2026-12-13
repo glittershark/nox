@@ -1015,6 +1015,20 @@ let builtins =
          [%string
            "getting status of %{Diagnostic.quote path_string}: %{Core_unix.Error.message \
             error}"])
+  ; (mk1 "readDir"
+     @@ fun par ~env ~loc arg ->
+     (* Each entry's name and kind. Symlinks in the path are followed, but not the
+        entries. *)
+     let path =
+       Filesystem.resolve_symlinks ~loc (Eval.coerce_to_path par ~env ~loc arg)
+     in
+     Value.Attrs
+       { attrs =
+           Filesystem.read_directory ~loc path
+           |> List.map ~f:(fun (name, kind) ->
+             Ident.of_string name, Value.String (Filesystem.Entry_kind.to_string kind))
+           |> Ident.Map.of_alist_exn
+       })
   ; (mk3 "replaceStrings"
      @@ fun par ~env:_ ~loc #(from, to_, s) ->
      let #(from, to_, s) =

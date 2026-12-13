@@ -2302,17 +2302,12 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-readDir-symlinked-directory.nix)
-        (err
-         "eval-okay-readDir-symlinked-directory.nix:LINE:COL: error: attribute 'readDir' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
+      ("Wrong result"
         (path eval-okay-readDir.nix)
-        (err "eval-okay-readDir.nix:LINE:COL: error: attribute 'readDir' missing"))
+        (expected
+         "{ bar = \"regular\"; foo = \"directory\"; ldir = \"symlink\"; linked = \"symlink\"; }")
+        (actual
+         "{ bar = \"regular\"; foo = \"directory\"; ldir = \"directory\"; linked = \"regular\"; }"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
