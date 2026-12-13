@@ -667,6 +667,31 @@ let%expect_test "placeholder" =
     {| [ "/1rz4g4znpzjwh1xymhjpm42vipw92pr73vdgl6xs1hycac8kf2n9" "/02qcpld1y6xhs5gz9bchpxaw0xdhmsp5dv88lh25r2ss44kh8dxz" ] |}]
 ;;
 
+let%expect_test "intersectAttrs" =
+  (* The first is smaller *)
+  test_parse_and_eval
+    {| builtins.intersectAttrs { b = abort "b"; d = abort "d"; } { a = 1; b = 2; c = 3; } |};
+  [%expect {| { b = 2; } |}];
+  (* The second is smaller *)
+  test_parse_and_eval
+    {| builtins.intersectAttrs { a = abort "a"; b = abort "b"; c = abort "c"; } { b = 2; d = 4; } |};
+  [%expect {| { b = 2; } |}];
+  test_parse_and_eval {| builtins.intersectAttrs { } { a = 1; } |};
+  [%expect {| { } |}];
+  test_parse_and_eval {| builtins.intersectAttrs { a = 1; } { } |};
+  [%expect {| { } |}];
+  require_does_raise (fun () -> test_parse_and_eval {| builtins.intersectAttrs { } [ ] |});
+  [%expect
+    {|
+    error: expected a set but found a list
+        ┌─ «string»:1:2
+      1 │   builtins.intersectAttrs { } [ ]
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = value: [ ]
+    (Nox.Diagnostic.Error "1:2: expected a set but found a list")
+    |}]
+;;
+
 let%expect_test "adding to a path" =
   test_parse_and_eval {| /foo + "/bar" |};
   [%expect {| /foo/bar |}];
@@ -2677,14 +2702,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-functionargs.nix)
-        (err
-         "eval-okay-functionargs.nix:LINE:COL: error: attribute 'intersectAttrs' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-getattrpos-functionargs.nix)
         (err
          "eval-okay-getattrpos-functionargs.nix:LINE:COL: error: attribute 'unsafeGetAttrPos' missing"))
@@ -2746,14 +2763,6 @@ module%test Lang_tests = struct
          "[ 1 2 { __overrides = { y = { d = [ ]; }; }; c = [ ]; d = 4; x = { c = [ ]; }; y = \194\171repeated\194\187; } { inner = { c = 3; d = 4; }; } ]")
         (actual
          "[ 1 2 { __overrides = { y = { d = [ ]; }; }; c = [ ]; d = 4; x = { c = [ ]; }; } { inner = { c = 3; }; } ]"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-intersectAttrs.nix)
-        (err
-         "eval-okay-intersectAttrs.nix:LINE:COL: error: attribute 'intersectAttrs' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

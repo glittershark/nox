@@ -874,6 +874,18 @@ let builtins =
      if Iarray.is_empty list
      then Diagnostic.raise ~loc "'builtins.head' called on an empty list"
      else Iarray.get list 0)
+  ; (mk2 "intersectAttrs"
+     @@ strict2
+     @@ fun par ~env:_ ~loc #(left, right) ->
+     (* [right]'s attributes whose names are in [left]. This takes time in proportion to
+        the smaller one, since subtrees without matches aren't traversed, and the other
+        can be much bigger, as in nixpkgs' [callPackage], which intersects a function's
+        arguments with every package. *)
+     let { Value.Attrs.attrs = left } = Value.to_attrs_exn par ~loc left in
+     let { Value.Attrs.attrs = right } = Value.to_attrs_exn par ~loc right in
+     Value.Attrs
+       { attrs = Map.merge_by_case left right ~first:Drop ~second:Drop ~both:Keep_second }
+    )
   ; type_check "isAttrs" (function
       | Attrs _ -> true
       | _ -> false)
