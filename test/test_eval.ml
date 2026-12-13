@@ -49,7 +49,7 @@ let test_eval
   expr
   =
   let res = Nox.eval ~env par { desc = expr; loc } in
-  let res = if force then Nox.Value.deep_force par res else res in
+  let res = if force then Nox.Value.deep_force par ~loc res else res in
   let res_string = Nox.Value.to_string par res in
   if print then print_endline res_string else print_s [%sexp (res : Nox.Value.t)];
   match compare_against_nix with
@@ -1958,7 +1958,7 @@ module%test Lang_tests = struct
                File_path.Absolute.of_string (cwd ^/ path)
                |> Nox.Parser.parse_file
                |> Nox.eval ~env par
-               |> Nox.Value.deep_force par
+               |> Nox.Value.deep_force par ~loc:Nox.Location.none
              with
              | value -> Ok value
              | exception Nox.Diagnostic.Error diagnostic ->
@@ -2052,7 +2052,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected ok"
         (path eval-fail-dup-dynamic-attrs.nix)
-        (value (Attrs ((attrs ((set (Attrs ((attrs ((b (Integer 2)))))))))))))
+        (value (Attrs ((attrs ((set (Thunk (Attrs ((attrs ((b (Integer 2))))))))))))))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

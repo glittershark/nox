@@ -580,7 +580,7 @@ let builtins =
     )
   ; (mk2 "deepSeq"
      @@ fun par ~env:_ ~loc #(first, second) ->
-     Value.deep_seq par ~loc first;
+     ignore (Value.deep_force par ~loc first : Value.t);
      second)
   ; (mk2 "elem"
      @@ fun par ~env:_ ~loc #(x, list) ->

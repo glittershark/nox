@@ -61,7 +61,11 @@ let%expect_test "Value.to_string round-trips with parse+eval" =
             { string : string
             ; parsed : Nox.Ast.expr
             ; round_tripped =
-                (Nox.Value.deep_force Parallel.sequential round_tripped : Nox.Value.t)
+                (Nox.Value.deep_force
+                   Parallel.sequential
+                   ~loc:Nox.Location.none
+                   round_tripped
+                 : Nox.Value.t)
             }])
   in
   [%expect {| |}]

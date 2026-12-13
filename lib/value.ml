@@ -85,31 +85,15 @@ let rec recursive_force par : t -> t = function
   | t -> t
 ;;
 
-let rec deep_force par : t -> t = function
-  | Thunk lzy -> Thunk.force par lzy |> deep_force par
-  | List vs ->
-    vs
-    |> Parallel.Arrays.Iarray.of_iarray
-    |> Parallel.Arrays.Iarray.map par ~f:(fun par v -> deep_force par v)
-    |> Parallel.Arrays.Iarray.to_iarray
-    |> List
-  | Attrs { attrs } ->
-    Attrs
-      { attrs =
-          Parallel.Map.map par attrs ~f:(fun par ~key:_ ~data -> deep_force par data)
-      }
-  | t -> t
-;;
-
 (* Nix's default [max-call-depth], which deeply nested values exceed rather than
    overflowing the stack *)
 (* TODO: Make a dynamic? *)
-let max_deep_seq_nesting = 10_000
+let max_deep_force_nesting = 10_000
 
 (* [Thunk.deep_force]'s [children] for values, which are [nesting] lists, attrsets and
    thunks deep *)
-let rec deep_seq_children ~loc par nesting v ~force : Thunk.Deep_force.t =
-  if nesting > max_deep_seq_nesting
+let rec deep_force_children ~loc par nesting v ~force : Thunk.Deep_force.t =
+  if nesting > max_deep_force_nesting
   then Diagnostic.raise ~loc "stack overflow; max-call-depth exceeded";
   let nesting = nesting + 1 in
   match v with
@@ -120,7 +104,7 @@ let rec deep_seq_children ~loc par nesting v ~force : Thunk.Deep_force.t =
       (Parallel.Arrays.Iarray.of_iarray vs)
       ~init:(fun () -> Thunk.Deep_force.forced)
       ~f:(fun par acc v ->
-        Thunk.Deep_force.combine acc (deep_seq_children ~loc par nesting v ~force))
+        Thunk.Deep_force.combine acc (deep_force_children ~loc par nesting v ~force))
       ~combine:(fun _ a b -> Thunk.Deep_force.combine a b)
   | Attrs { attrs } ->
     Parallel.Map.fold
@@ -128,7 +112,7 @@ let rec deep_seq_children ~loc par nesting v ~force : Thunk.Deep_force.t =
       attrs
       ~init:(fun () -> Thunk.Deep_force.forced)
       ~f:(fun par ~key:_ ~data acc ->
-        Thunk.Deep_force.combine acc (deep_seq_children ~loc par nesting data ~force))
+        Thunk.Deep_force.combine acc (deep_force_children ~loc par nesting data ~force))
       ~combine:(fun _ a b -> Thunk.Deep_force.combine a b)
   | Null
   | True
@@ -142,7 +126,11 @@ let rec deep_seq_children ~loc par nesting v ~force : Thunk.Deep_force.t =
   | Builtin _ -> Thunk.Deep_force.forced
 ;;
 
-let deep_seq par ~loc v = Thunk.deep_force par 0 v ~children:(deep_seq_children ~loc)
+let deep_force par ~loc v =
+  let v = recursive_force par v in
+  Thunk.deep_force par 0 v ~children:(deep_force_children ~loc);
+  v
+;;
 
 let create_string_with_context s (context : String_context.t or_null) : t =
   match context with

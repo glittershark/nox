@@ -9,7 +9,8 @@ let env =
 ;;
 
 let eval expr =
-  Nox.eval ~env Parallel.sequential expr |> Nox.Value.deep_force Parallel.sequential
+  Nox.eval ~env Parallel.sequential expr
+  |> Nox.Value.deep_force Parallel.sequential ~loc:Nox.Location.none
 ;;
 
 let check_evaluates_to expr ~expect =
