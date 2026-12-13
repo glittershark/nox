@@ -915,6 +915,54 @@ let%expect_test "under-application" =
     |}]
 ;;
 
+let%expect_test "+ with strings and attrsets" =
+  (* The first operand decides what [+] does. An attrset is coerced to a string, as is the
+     second operand after a string. *)
+  test_parse_and_eval {| { outPath = "/a"; } + "/b" |};
+  [%expect {| "/a/b" |}];
+  test_parse_and_eval {| { __toString = self: "x"; } + "y" |};
+  [%expect {| "xy" |}];
+  test_parse_and_eval {| "/a" + { outPath = "/b"; } |};
+  [%expect {| "/a/b" |}];
+  test_parse_and_eval {| { outPath = "/a"; } + { outPath = "/b"; } |};
+  [%expect {| "/a/b" |}];
+  (* Coercion is weak, as for interpolation *)
+  require_does_raise (fun () -> test_parse_and_eval {| { outPath = "/a"; } + 1 |});
+  [%expect
+    {|
+    error: cannot coerce an integer to a string
+        ┌─ «string»:1:2
+      1 │   { outPath = "/a"; } + 1
+        │   ^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:2: cannot coerce an integer to a string")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {| "a" + 1 |});
+  [%expect
+    {|
+    error: cannot coerce an integer to a string
+        ┌─ «string»:1:2
+      1 │   "a" + 1
+        │   ^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:2: cannot coerce an integer to a string")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {| { a = 1; } + "b" |});
+  [%expect
+    {|
+    error: cannot coerce a set to a string
+        ┌─ «string»:1:2
+      1 │   { a = 1; } + "b"
+        │   ^^^^^^^^^^^^^^^^
+        = value: { a = 1; }
+    (Nox.Diagnostic.Error "1:2: cannot coerce a set to a string")
+    |}];
+  (* Context is kept *)
+  test_parse_and_eval
+    {| builtins.getContext ({ outPath = builtins.appendContext "/nix/store/00000000000000000000000000000000-a" { "/nix/store/00000000000000000000000000000000-a" = { path = true; }; }; } + "/b") |};
+  [%expect {| { "/nix/store/00000000000000000000000000000000-a" = { path = true; }; } |}]
+;;
+
 let%expect_test "functors" =
   test_parse_and_eval "{ __functor = self: x: x + 1; } 1";
   [%expect {| 2 |}];

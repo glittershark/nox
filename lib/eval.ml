@@ -142,7 +142,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     (match op with
      | Eq -> Value.of_bool (Value.equal par ~loc lhs_v rhs_v)
      | Neq -> Value.of_bool (not (Value.equal par ~loc lhs_v rhs_v))
-     | Plus -> Value.plus par ~loc lhs_v rhs_v
+     | Plus -> plus par ~env ~loc lhs_v rhs_v
      | Minus -> Value.minus par ~loc lhs_v rhs_v
      | And | Or | Imply -> assert false
      | Div -> Value.div par ~loc lhs_v rhs_v
@@ -718,6 +718,41 @@ and eval_string_parts par ~env parts : #(string * String_context.t or_null) =
         String_context.union_or_null acc (Value.context v))
     in
     #(concat_parts parts ~value_at:(fun i -> Iarray.unsafe_get values i), context))
+
+(* Nix's [+], where the first operand decides what it does. A number adds, and a path
+   concatenates paths. A string concatenates strings, coercing the second operand as
+   interpolation does. Anything else, such as an attrset with an [outPath], concatenates
+   strings too, but without importing paths into the store. *)
+and plus par ~env ~loc lhs_v rhs_v =
+  let lhs_v = Value.recursive_force par lhs_v in
+  let rhs_v = Value.recursive_force par rhs_v in
+  match lhs_v, rhs_v with
+  | (String _ | String_with_context _), (String _ | String_with_context _) ->
+    Value.plus par ~loc lhs_v rhs_v
+  | (String _ | String_with_context _), _ ->
+    concat_coerced
+      par
+      ~env
+      ~loc
+      ~kind:Value.Coercion_kind.for_string_interpolation
+      lhs_v
+      rhs_v
+  | Attrs _, _ ->
+    concat_coerced
+      par
+      ~env
+      ~loc
+      ~kind:Value.Coercion_kind.without_importing_paths
+      lhs_v
+      rhs_v
+  | _ -> Value.plus par ~loc lhs_v rhs_v
+
+and concat_coerced par ~env ~loc ~kind v1 v2 =
+  let #(s1, context1) = coerce_to_string_with_context par ~env ~loc ~kind v1 in
+  let #(s2, context2) = coerce_to_string_with_context par ~env ~loc ~kind v2 in
+  Value.create_string_with_context
+    (s1 ^ s2)
+    (String_context.union_or_null context1 context2)
 
 and coerce_to_string_value par ~env ~loc ~kind v : Value.t =
   let v = Value.recursive_force par v in
