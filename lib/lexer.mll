@@ -211,14 +211,14 @@ rule token st = parse
 and comment st = parse
   | newline { Lexing.new_line lexbuf; token st lexbuf }
   | eof { EOF }
-  | _ { comment st lexbuf }
+  | [^ '\r' '\n']+ { comment st lexbuf }
 
 (* Block comments don't nest: the first "*/" ends the comment *)
 and block_comment st = parse
   | "*/" { close_delimiter st; token st lexbuf }
   | newline { Lexing.new_line lexbuf; block_comment st lexbuf }
   | eof { unterminated st "unterminated block comment" }
-  | _ { block_comment st lexbuf }
+  | [^ '*' '\r' '\n']+ | '*' { block_comment st lexbuf }
 
 (* String contents. Each call returns one [STRING_PART] chunk (the parser
    merges adjacent chunks) or a delimiter token. *)
