@@ -5,7 +5,11 @@
   (pps ppx_jane ppx_quick_test))
  (inline_tests
   (deps
-   (glob_files ./lang/*))))
+   ; The sandbox mustn't symlink files, since adding a symlink to the store
+   ; doesn't follow it
+   (sandbox preserve_file_kind)
+   (glob_files ./lang/*)
+   (glob_files ./lang/dir1/*))))
 
 (cram
  (deps %{bin:nox}))

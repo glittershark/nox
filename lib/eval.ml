@@ -839,11 +839,9 @@ and coerce_to_string_with_context
   | This s -> #(s, Value.context v)
   | Null ->
     (match v with
-     | Path _ when kind.import_paths ->
-       (match
-          Diagnostic.raise ~loc "TODO: importing paths into the store isn't implemented"
-        with
-        | (_ : Nothing.t) -> .)
+     | Path p when kind.import_paths ->
+       let path = Store.add_path (Env.store env) ~loc p in
+       #(path, String_context.of_list [ Opaque { path } ])
      | Path p -> no_context (File_path.Absolute.to_string p)
      | Attrs { attrs } as self ->
        (match Map.find attrs Ident.Predef.to_string with
@@ -977,7 +975,7 @@ let maybe_autocall par ~loc value ~args =
        in
        apply_lambda
          par
-         ~env:(Env.create ~directory:File_path.Absolute.root)
+         ~env:lambda.env
          ~loc
          lambda
          [: Attrs { attrs = autocall_args } :]
@@ -990,6 +988,7 @@ let apply par ~env ~loc func args = apply par ~env ~loc func args
 
 let eval par ~env expr =
   match (env : Env.t) with
-  | Root { toplevel; directory = _ } -> eval par ~env (Resolve.expr ~toplevel expr)
+  | Root { toplevel; directory = _; store = _ } ->
+    eval par ~env (Resolve.expr ~toplevel expr)
   | Frame1 _ | Frame _ -> raise_s [%message "Eval.eval: the environment has frames"]
 ;;

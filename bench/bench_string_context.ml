@@ -79,7 +79,10 @@ end
 (* The same, through the evaluator *)
 module%bench Eval = struct
   let env =
-    Nox.Env.create ~directory:(File_path.Absolute.of_string "/") |> Nox.Env.with_builtins
+    Nox.Env.create
+      ~directory:(File_path.Absolute.of_string "/")
+      ~store:(Nox.Store.read_only ())
+    |> Nox.Env.with_builtins
   ;;
 
   let concat_expr ~with_context =
@@ -168,7 +171,10 @@ end
 
 module%bench Get_context = struct
   let env =
-    Nox.Env.create ~directory:(File_path.Absolute.of_string "/") |> Nox.Env.with_builtins
+    Nox.Env.create
+      ~directory:(File_path.Absolute.of_string "/")
+      ~store:(Nox.Store.read_only ())
+    |> Nox.Env.with_builtins
   ;;
 
   (* A string with context for 8 paths, with every kind of element *)
@@ -218,7 +224,10 @@ end
 
 module%bench To_string = struct
   let env =
-    Nox.Env.create ~directory:(File_path.Absolute.of_string "/") |> Nox.Env.with_builtins
+    Nox.Env.create
+      ~directory:(File_path.Absolute.of_string "/")
+      ~store:(Nox.Store.read_only ())
+    |> Nox.Env.with_builtins
   ;;
 
   let to_string_expr ~with_context =

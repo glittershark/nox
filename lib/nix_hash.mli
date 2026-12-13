@@ -43,6 +43,19 @@ val to_raw_string : t -> string
 (** The hash of a string *)
 val digest_string : Algorithm.t -> string @ local -> t @ local
 
+(** A hash computed from pieces, for input that's too big to have in memory at once *)
+module Incremental : sig
+  type hash := t
+  type t
+
+  val create : Algorithm.t -> t
+  val add_string : t -> string @ local -> unit
+  val add_substring : t -> string @ local -> pos:int -> len:int -> unit
+
+  (** The hash of everything added. [t] can't be used after this. *)
+  val finish : t -> hash
+end
+
 (** The hash in [format]. Only [Sri] includes the algorithm, unless
     [~include_algorithm:true], which prefixes the others with the algorithm and a [:]. *)
 val%template to_string : ?include_algorithm:bool -> t @ local -> Format.t -> string @ l

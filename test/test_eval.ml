@@ -3,7 +3,9 @@ module Unix = Core_unix
 open! Expect_test_helpers_core
 
 let env =
-  Nox.Env.create ~directory:(File_path.Absolute.of_string "/eval/directory")
+  Nox.Env.create
+    ~directory:(File_path.Absolute.of_string "/eval/directory")
+    ~store:(Nox.Store.read_only ())
   |> Nox.Env.with_builtins
 ;;
 
@@ -118,24 +120,16 @@ let%expect_test "string interpolation" =
     "four plus three is ${x}"
     |};
   [%expect {| "four plus three is seven" |}];
-  require_does_not_raise ~cr:CR_soon (fun () ->
-    test_parse_and_eval {|
-    let x = ./foo; in
-    "the path is: ${./foo}"
-    |});
+  (* Interpolating paths that exist is tested in test-path-import.t *)
+  require_does_raise (fun () ->
+    test_parse_and_eval ~compare_against_nix:false {| "the path is: ${./foo}" |});
   [%expect
     {|
-    error: TODO: importing paths into the store isn't implemented
-        ┌─ «string»:3:21
-      3 │      "the path is: ${./foo}"
-        │                      ^^^^^
-    (* CR-soon require-failed: test/test_eval.ml:LINE:COL.
-       Do not 'X' this CR; instead make the required property true,
-       which will make the CR disappear.  For more information, see
-       [Expect_test_helpers_base.require]. *)
-    ("unexpectedly raised" (
-      Nox.Diagnostic.Error
-      "3:21: TODO: importing paths into the store isn't implemented"))
+    error: path '/eval/directory/foo' does not exist
+        ┌─ «string»:1:18
+      1 │   "the path is: ${./foo}"
+        │                   ^^^^^
+    (Nox.Diagnostic.Error "1:18: path '/eval/directory/foo' does not exist")
     |}]
 ;;
 
@@ -1841,7 +1835,9 @@ module%test Lang_tests = struct
     in
     let cwd = Unix.getcwd () in
     let env =
-      Nox.Env.create ~directory:(File_path.Absolute.of_string (cwd ^/ "lang"))
+      Nox.Env.create
+        ~directory:(File_path.Absolute.of_string (cwd ^/ "lang"))
+        ~store:(Nox.Store.read_only ())
       |> Nox.Env.with_builtins
     in
     while
@@ -2069,15 +2065,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-context-introspection.nix)
         (err
-         "eval-okay-context-introspection.nix:LINE:COL: error: TODO: importing paths into the store isn't implemented"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-context.nix)
-        (err
-         "eval-okay-context.nix:LINE:COL: error: TODO: importing paths into the store isn't implemented"))
+         "eval-okay-context-introspection.nix:LINE:COL: error: undefined variable 'derivation'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2421,14 +2409,6 @@ module%test Lang_tests = struct
         (path eval-okay-toJSON-peel.nix)
         (err
          "eval-okay-toJSON-peel.nix:LINE:COL: error: attribute 'toJSON' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-toString-peel.nix)
-        (err
-         "eval-okay-toString-peel.nix:LINE:COL: error: TODO: importing paths into the store isn't implemented"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

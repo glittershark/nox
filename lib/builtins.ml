@@ -209,14 +209,14 @@ module Version = struct
   ;;
 end
 
-let import = ref { portable = (fun _ _ -> assert false) }
+let import = ref { portable = (fun _ ~store:_ _ -> assert false) }
 
 module Private = struct
   let set_import f = import := { portable = f }
 end
 
 (* SAFETY: This ref is not changed after toplevel initialization *)
-let import par path = !(Obj.magic_uncontended import).portable par path
+let import par ~store path = !(Obj.magic_uncontended import).portable par ~store path
 
 (* A builtin like [isList], which says whether its argument has a particular type *)
 let type_check name (has_type : Value.t -> bool) =
@@ -286,7 +286,7 @@ let toplevel_builtins =
   ; (mk1 "import"
      @@ fun par ~env ~loc arg ->
      let path = Value.to_path_exn par ~loc arg in
-     match import par path with
+     match import par ~store:(Env.store env) path with
      | value -> value
      (* TODO: Other errors from reading the file, such as [Unix_error]s, aren't located
         here, and are reported without a location *)
@@ -1112,7 +1112,7 @@ let builtins =
      else List (Iarray.sub list ~pos:1 ~len:(Iarray.length list - 1)))
   ; (mk2 "toFile"
      @@ strict2
-     @@ fun par ~env:_ ~loc #(name, contents) ->
+     @@ fun par ~env ~loc #(name, contents) ->
      let name = Value.string_without_context_exn par ~loc name in
      let string = Value.string_exn par ~loc contents in
      (* The file can refer to store paths, but not to derivations, since then the file
@@ -1137,15 +1137,7 @@ let builtins =
            | Built { drv_path; output } ->
              not_a_path [%string "!%{output}!%{Store_path.base_name drv_path}"])
      in
-     (* TODO: This only computes the path, without writing the file to the store *)
-     let path = Store_path.make_text ~name ~contents:string ~references in
-     (match Store_path.Name.error name with
-      | This error ->
-        Diagnostic.raise
-          ~loc
-          [%string
-            "path '%{Store_path.base_name path}' is not a valid store path: %{error}"]
-      | Null -> ());
+     let path = Store.add_text (Env.store env) ~loc ~name ~contents:string ~references in
      Value.create_string_with_context path (String_context.of_list [ Opaque { path } ]))
   ; (mk2 "trace"
      @@ fun par ~env:_ ~loc:_ #(message, v) ->

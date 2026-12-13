@@ -11,7 +11,7 @@ val print_traces : bool Dynamic.t
 
 module (Private @@ nonportable) : sig @@ portable
   val set_import
-    :  (Parallel.t @ local -> File_path.Absolute.t -> Value.t) @ portable
+    :  (Parallel.t @ local -> store:Store.t -> File_path.Absolute.t -> Value.t) @ portable
     -> unit
     @@ nonportable
 end

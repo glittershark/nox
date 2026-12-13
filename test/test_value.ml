@@ -3,7 +3,9 @@ open! Ox
 open Expect_test_helpers_core
 
 let env =
-  Nox.Env.create ~directory:(File_path.Absolute.of_string "/eval/directory")
+  Nox.Env.create
+    ~directory:(File_path.Absolute.of_string "/eval/directory")
+    ~store:(Nox.Store.read_only ())
   |> Nox.Env.with_builtins
 ;;
 
@@ -211,7 +213,10 @@ let%expect_test "lambdas are only equal to themselves inside lists and attrsets"
     Lambda
       { args = [: Plain (Nox.Ident.of_string "x") :]
       ; body = { desc = Ident (Nox.Ident.of_string "x"); loc = Nox.Location.none }
-      ; env = Nox.Env.create ~directory:(File_path.Absolute.of_string "/")
+      ; env =
+          Nox.Env.create
+            ~directory:(File_path.Absolute.of_string "/")
+            ~store:(Nox.Store.read_only ())
       ; loc = Nox.Location.none
       }
   in

@@ -5,6 +5,7 @@ type t = Types.env =
   | Root of
       { toplevel : Value.t Ident.Id_table.t
       ; directory : File_path.Absolute.t
+      ; store : Store.t
       }
   | Frame1 of
       { value : Value.t
@@ -15,28 +16,33 @@ type t = Types.env =
       ; parent : t
       }
 
-let create ~directory = Root { toplevel = Ident.Id_table.empty; directory }
+let create ~directory ~store = Root { toplevel = Ident.Id_table.empty; directory; store }
 
 let with_toplevel t toplevel =
   match t with
-  | Root { toplevel = _; directory } -> Root { toplevel; directory }
+  | Root { toplevel = _; directory; store } -> Root { toplevel; directory; store }
   | Frame1 _ | Frame _ -> raise_s [%message "Env.with_toplevel: not a root"]
 ;;
 
 let rec root t =
   match t with
-  | Root { toplevel; directory } -> #(toplevel, directory)
+  | Root { toplevel; directory; store } -> #(toplevel, directory, store)
   | Frame1 { parent; value = _ } | Frame { parent; values = _ } -> root parent
 ;;
 
 let toplevel t =
-  let #(toplevel, _) = root t in
+  let #(toplevel, _, _) = root t in
   toplevel
 ;;
 
 let directory t =
-  let #(_, directory) = root t in
+  let #(_, directory, _) = root t in
   directory
+;;
+
+let store t =
+  let #(_, _, store) = root t in
+  store
 ;;
 
 let[@inline] bind t values = Frame { values; parent = t }

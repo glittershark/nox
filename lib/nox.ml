@@ -13,6 +13,7 @@ module Diagnostic = Diagnostic
 module Report = Report
 module Nix_hash = Nix_hash
 module Store_path = Store_path
+module Store = Store
 
 (* Referring to a value in [Import_cache] makes sure it's linked, so that it registers
    [import] with [Builtins]. A module alias isn't enough: it doesn't count as a dependency
@@ -125,7 +126,9 @@ module Eval = struct
          Dynamic.set_root Value.error_on_function_equality error_on_function_equality;
          let directory = Input.directory input in
          let file, input = Input.load input in
-         let env = Env.create ~directory |> Env.with_builtins in
+         let env =
+           Env.create ~directory ~store:(Store.read_only ()) |> Env.with_builtins
+         in
          (* Errors are returned as [Diagnostic.t]s, which (unlike [exn]) are portable *)
          let to_diagnostic = function
            | Diagnostic.Error diagnostic -> diagnostic

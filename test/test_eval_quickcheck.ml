@@ -2,7 +2,11 @@ open! Core
 open! Ox
 open Expect_test_helpers_core
 
-let env = Nox.Env.create ~directory:(File_path.Absolute.of_string "/eval/directory")
+let env =
+  Nox.Env.create
+    ~directory:(File_path.Absolute.of_string "/eval/directory")
+    ~store:(Nox.Store.read_only ())
+;;
 
 let eval expr =
   Nox.eval ~env Parallel.sequential expr |> Nox.Value.deep_force Parallel.sequential

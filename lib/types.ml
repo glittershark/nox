@@ -61,6 +61,7 @@ and env =
   | Root of
       { toplevel : (value Ident.Id_table.t[@sexp.opaque])
       ; directory : File_path.Absolute.t
+      ; store : (Store.t[@sexp.opaque])
       }
   | Frame1 of
       { value : value

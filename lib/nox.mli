@@ -18,11 +18,12 @@ module Diagnostic = Diagnostic
 module Report = Report
 module Nix_hash = Nix_hash
 module Store_path = Store_path
+module Store = Store
 
 module Env : sig
   type t = Types.env
 
-  val create : directory:File_path.Absolute.t -> t
+  val create : directory:File_path.Absolute.t -> store:Store.t -> t
   val with_builtins : t -> t
 end
 

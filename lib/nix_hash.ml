@@ -105,6 +105,149 @@ let digest_string (algorithm : Algorithm.t) s = exclave_
   { algorithm; raw = Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out }
 ;;
 
+module Incremental = struct
+  (* libcrypto's incremental hashes, from nix_hash_stubs.c, which keep their context in
+     bytes of the [ctx_size] *)
+  module Stubs = struct
+    external md5_ctx_size : unit -> int @@ portable = "caml_nox_md5_ctx_size" [@@noalloc]
+    external md5_init : bytes -> unit @@ portable = "caml_nox_md5_init" [@@noalloc]
+
+    external md5_update
+      :  bytes
+      -> string @ local
+      -> int
+      -> int
+      -> unit
+      @@ portable
+      = "caml_nox_md5_update"
+    [@@noalloc]
+
+    external md5_final : bytes -> bytes @ local -> unit @@ portable = "caml_nox_md5_final"
+    [@@noalloc]
+
+    external sha1_ctx_size : unit -> int @@ portable = "caml_nox_sha1_ctx_size"
+    [@@noalloc]
+
+    external sha1_init : bytes -> unit @@ portable = "caml_nox_sha1_init" [@@noalloc]
+
+    external sha1_update
+      :  bytes
+      -> string @ local
+      -> int
+      -> int
+      -> unit
+      @@ portable
+      = "caml_nox_sha1_update"
+    [@@noalloc]
+
+    external sha1_final
+      :  bytes
+      -> bytes @ local
+      -> unit
+      @@ portable
+      = "caml_nox_sha1_final"
+    [@@noalloc]
+
+    external sha256_ctx_size : unit -> int @@ portable = "caml_nox_sha256_ctx_size"
+    [@@noalloc]
+
+    external sha256_init : bytes -> unit @@ portable = "caml_nox_sha256_init" [@@noalloc]
+
+    external sha256_update
+      :  bytes
+      -> string @ local
+      -> int
+      -> int
+      -> unit
+      @@ portable
+      = "caml_nox_sha256_update"
+    [@@noalloc]
+
+    external sha256_final
+      :  bytes
+      -> bytes @ local
+      -> unit
+      @@ portable
+      = "caml_nox_sha256_final"
+    [@@noalloc]
+
+    external sha512_ctx_size : unit -> int @@ portable = "caml_nox_sha512_ctx_size"
+    [@@noalloc]
+
+    external sha512_init : bytes -> unit @@ portable = "caml_nox_sha512_init" [@@noalloc]
+
+    external sha512_update
+      :  bytes
+      -> string @ local
+      -> int
+      -> int
+      -> unit
+      @@ portable
+      = "caml_nox_sha512_update"
+    [@@noalloc]
+
+    external sha512_final
+      :  bytes
+      -> bytes @ local
+      -> unit
+      @@ portable
+      = "caml_nox_sha512_final"
+    [@@noalloc]
+  end
+
+  type t =
+    { algorithm : Algorithm.t
+    ; ctx : bytes
+    }
+
+  let create (algorithm : Algorithm.t) =
+    let ctx_size =
+      match algorithm with
+      | Md5 -> Stubs.md5_ctx_size ()
+      | Sha1 -> Stubs.sha1_ctx_size ()
+      | Sha256 -> Stubs.sha256_ctx_size ()
+      | Sha512 -> Stubs.sha512_ctx_size ()
+    in
+    let ctx = Bytes.create ctx_size in
+    (match algorithm with
+     | Md5 -> Stubs.md5_init ctx
+     | Sha1 -> Stubs.sha1_init ctx
+     | Sha256 -> Stubs.sha256_init ctx
+     | Sha512 -> Stubs.sha512_init ctx);
+    { algorithm; ctx }
+  ;;
+
+  let add_substring t s ~pos ~len =
+    if pos < 0 || len < 0 || pos > String.length s - len
+    then
+      raise_s
+        [%message
+          "Nix_hash.Incremental.add_substring: out of bounds"
+            (pos : int)
+            (len : int)
+            ~length:(String.length s : int)];
+    match t.algorithm with
+    | Md5 -> Stubs.md5_update t.ctx s pos len
+    | Sha1 -> Stubs.sha1_update t.ctx s pos len
+    | Sha256 -> Stubs.sha256_update t.ctx s pos len
+    | Sha512 -> Stubs.sha512_update t.ctx s pos len
+  ;;
+
+  let add_string t s = add_substring t s ~pos:0 ~len:(String.length s)
+
+  let finish t =
+    let out = Bytes.create (Algorithm.size t.algorithm) in
+    (match t.algorithm with
+     | Md5 -> Stubs.md5_final t.ctx out
+     | Sha1 -> Stubs.sha1_final t.ctx out
+     | Sha256 -> Stubs.sha256_final t.ctx out
+     | Sha512 -> Stubs.sha512_final t.ctx out);
+    { algorithm = t.algorithm
+    ; raw = Bytes.unsafe_to_string ~no_mutation_while_string_reachable:out
+    }
+  ;;
+end
+
 let byte s i = Char.to_int (String.unsafe_get s i)
 
 (* A table of digits indexed by character, with [no_digit] for characters that aren't
