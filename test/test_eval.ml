@@ -892,7 +892,27 @@ let%expect_test "under-application" =
   test_parse_and_eval {| let f = x: { y }: x + y; g = f 1; in g { y = 2; } |};
   [%expect {| 3 |}];
   test_parse_and_eval {| let f = { x, ... }: y: x + y; g = f { x = 1; z = 3; }; in g 2 |};
-  [%expect {| 3 |}]
+  [%expect {| 3 |}];
+  (* The result takes the rest of the arguments, with their patterns *)
+  test_parse_and_eval {| builtins.functionArgs ((x: { a, b ? 1 }: x) 1) |};
+  [%expect {| { a = false; b = true; } |}];
+  test_parse_and_eval
+    {| let f = x: { a, b ? x }: a + b; g = f 1; in [ (g { a = 2; }) (g { a = 2; b = 3; }) ] |};
+  [%expect {| [ 3 5 ] |}];
+  (* Formals in the arguments given are checked when it's applied to them, as for nested
+     lambdas, rather than once it's applied to all of them *)
+  require_does_raise (fun () ->
+    test_parse_and_eval {| let f = { x }: y: y; g = f { }; in g |});
+  [%expect
+    {|
+    error: function called without required argument 'x'
+        ┌─ «string»:1:27
+      1 │   let f = { x }: y: y; g = f { }; in g
+        │           ---------        ^^^^^
+        │           │
+        │           the function is defined here
+    (Nox.Diagnostic.Error "1:27: function called without required argument 'x'")
+    |}]
 ;;
 
 let%expect_test "functors" =

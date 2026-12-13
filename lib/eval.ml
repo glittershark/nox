@@ -306,7 +306,7 @@ and apply1 par ~env ~loc func_v arg =
 (* Apply [func_v] to the elements of [args_vs] from index [first_arg] onwards *)
 and apply ?(first_arg = 0) par ~env ~loc func_v args_vs =
   match Value.recursive_force par func_v with
-  | Lambda lambda -> apply_lambda par ~env ~loc func_v lambda args_vs ~first_arg
+  | Lambda lambda -> apply_lambda par ~env ~loc lambda args_vs ~first_arg
   | Builtin builtin -> apply_builtin par ~env ~loc func_v builtin args_vs ~first_arg
   | Attrs { attrs } as v ->
     (match Map.find_or_null attrs Ident.Predef.functor_ with
@@ -339,87 +339,92 @@ and not_a_function ~loc v =
     ~notes:[ Value.describe_for_note v ]
     [%string "attempt to call something which is not a function but %{Value.type_name v}"]
 
+(* A lambda with several arguments is the same as nested lambdas, [a: b: ...], so applying
+   it to fewer arguments binds those, and is a lambda taking the rest *)
 and apply_lambda
   par
   ~env
   ~loc
-  func_v
   { Value.Lambda.args = arg_names; body; env = lambda_env; loc = lambda_loc }
   args_vs
   ~first_arg
   =
   let nargs_in_lambda = Iarray.length arg_names in
   let nargs_in_apply = Iarray.length args_vs - first_arg in
-  if nargs_in_apply >= nargs_in_lambda
-  then (
-    let lambda_env =
-      (* The bindings are added to the map, and the environment is made once at the end *)
-      let mutable bindings = Env.bindings lambda_env in
-      (* TODO: do this in parallel? *)
-      for i = 0 to nargs_in_lambda - 1 do
-        let value = Iarray.unsafe_get args_vs (first_arg + i) in
-        match Iarray.unsafe_get arg_names i with
-        | Plain ident -> bindings <- Ident.Id_map.set bindings ~key:ident ~data:value
-        | Formals { formals; ellipsis; as_ } ->
-          let%tydi { attrs } =
-            match Value.recursive_force par value with
-            | Attrs attrs -> attrs
-            | v ->
-              Value.type_error
+  let nargs_bound = Int.min nargs_in_apply nargs_in_lambda in
+  let lambda_env =
+    (* The bindings are added to the map, and the environment is made once at the end *)
+    let mutable bindings = Env.bindings lambda_env in
+    (* TODO: do this in parallel? *)
+    for i = 0 to nargs_bound - 1 do
+      let value = Iarray.unsafe_get args_vs (first_arg + i) in
+      match Iarray.unsafe_get arg_names i with
+      | Plain ident -> bindings <- Ident.Id_map.set bindings ~key:ident ~data:value
+      | Formals { formals; ellipsis; as_ } ->
+        let%tydi { attrs } =
+          match Value.recursive_force par value with
+          | Attrs attrs -> attrs
+          | v ->
+            Value.type_error
+              ~loc
+              ~labels:(defined_here ~loc ~lambda_loc)
+              ~expected:"a set"
+              v
+        in
+        (* Defaults can refer to any of the formals, and to [as_], so they're evaluated in
+           the environment with all of those bound *)
+        let formals_env = Set_once.Atomic.create () in
+        if not ellipsis
+        then
+          Map.iter_keys attrs ~f:(fun name ->
+            if not (Iarray.exists formals ~f:(fun formal -> Ident.equal formal.name name))
+            then
+              Diagnostic.raise
                 ~loc
                 ~labels:(defined_here ~loc ~lambda_loc)
-                ~expected:"a set"
-                v
+                ("function called with unexpected argument "
+                 ^ Diagnostic.quote (Ident.name name)));
+        for f_idx = 0 to Iarray.length formals - 1 do
+          let%tydi { name; default } = Iarray.unsafe_get formals f_idx in
+          let value =
+            match Map.find_or_null attrs name with
+            | This v -> v
+            | Null ->
+              (match default with
+               | Null ->
+                 Diagnostic.raise
+                   ~loc
+                   ~labels:(defined_here ~loc ~lambda_loc)
+                   ("function called without required argument "
+                    ^ Diagnostic.quote (Ident.name name))
+               | This default ->
+                 Value.thunk (fun par ->
+                   eval par ~env:(Set_once.Atomic.get_exn formals_env) default))
           in
-          (* Defaults can refer to any of the formals, and to [as_], so they're evaluated
-             in the environment with all of those bound *)
-          let formals_env = Set_once.Atomic.create () in
-          if not ellipsis
-          then
-            Map.iter_keys attrs ~f:(fun name ->
-              if not
-                   (Iarray.exists formals ~f:(fun formal -> Ident.equal formal.name name))
-              then
-                Diagnostic.raise
-                  ~loc
-                  ~labels:(defined_here ~loc ~lambda_loc)
-                  ("function called with unexpected argument "
-                   ^ Diagnostic.quote (Ident.name name)));
-          for f_idx = 0 to Iarray.length formals - 1 do
-            let%tydi { name; default } = Iarray.unsafe_get formals f_idx in
-            let value =
-              match Map.find_or_null attrs name with
-              | This v -> v
-              | Null ->
-                (match default with
-                 | Null ->
-                   Diagnostic.raise
-                     ~loc
-                     ~labels:(defined_here ~loc ~lambda_loc)
-                     ("function called without required argument "
-                      ^ Diagnostic.quote (Ident.name name))
-                 | This default ->
-                   Value.thunk (fun par ->
-                     eval par ~env:(Set_once.Atomic.get_exn formals_env) default))
-            in
-            bindings <- Ident.Id_map.set bindings ~key:name ~data:value
-          done;
-          (match as_ with
-           | Null -> ()
-           | This as_ -> bindings <- Ident.Id_map.set bindings ~key:as_ ~data:value);
-          Set_once.Atomic.set_exn formals_env (Env.with_bindings lambda_env bindings)
-      done;
-      Env.with_bindings lambda_env bindings
-    in
+          bindings <- Ident.Id_map.set bindings ~key:name ~data:value
+        done;
+        (match as_ with
+         | Null -> ()
+         | This as_ -> bindings <- Ident.Id_map.set bindings ~key:as_ ~data:value);
+        Set_once.Atomic.set_exn formals_env (Env.with_bindings lambda_env bindings)
+    done;
+    Env.with_bindings lambda_env bindings
+  in
+  if nargs_in_apply < nargs_in_lambda
+  then
+    Lambda
+      { args = Iarray.sub arg_names ~pos:nargs_bound ~len:(nargs_in_lambda - nargs_bound)
+      ; body
+      ; env = lambda_env
+      ; loc = lambda_loc
+      }
+  else (
     let res = eval par ~env:lambda_env body in
     if nargs_in_apply = nargs_in_lambda
     then res
     else
       (* over-application: apply the result to the remaining arguments *)
       apply par ~env ~loc res args_vs ~first_arg:(first_arg + nargs_in_lambda))
-  else
-    (* under-application: any formals are destructured once [func_v] is fully applied. *)
-    partially_apply ~env:lambda_env ~loc func_v ~arity:nargs_in_lambda args_vs ~first_arg
 
 and apply_builtin par ~env ~loc func_v (builtin : Builtin.t) args_vs ~first_arg =
   let arity =
@@ -875,7 +880,7 @@ and delay par ~env (expr : Ast.expr) =
 
 let maybe_autocall par ~loc value ~args =
   match Value.recursive_force par value with
-  | Lambda ({ args = lambda_args; body = _; env = _ } as lambda) as func_v
+  | Lambda ({ args = lambda_args; body = _; env = _ } as lambda)
     when Iarray.length lambda_args >= 1 ->
     let arg1 = Iarray.unsafe_get lambda_args 0 in
     (match arg1 with
@@ -889,7 +894,6 @@ let maybe_autocall par ~loc value ~args =
          par
          ~env:(Env.create ~directory:File_path.Absolute.root)
          ~loc
-         func_v
          lambda
          [: Attrs { attrs = autocall_args } :]
          ~first_arg:0

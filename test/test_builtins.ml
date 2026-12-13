@@ -2020,6 +2020,9 @@ let%expect_test "builtins.functionArgs" =
   [%expect {| { x = false; y = true; } |}];
   test_parse_and_eval {|builtins.functionArgs ({ x, y ? 7 }: z: x + y + z)|};
   [%expect {| { x = false; y = true; } |}];
+  (* A partially applied function's arguments are the next one's *)
+  test_parse_and_eval {|builtins.functionArgs ((z: { x, y ? 7 }: x + y + z) 1)|};
+  [%expect {| { x = false; y = true; } |}];
   test_parse_and_eval {|builtins.functionArgs builtins.map|};
   [%expect {| { } |}];
   require_does_raise (fun () -> test_parse_and_eval {|builtins.functionArgs 4|});
