@@ -38,6 +38,11 @@ CLOSED: [2026-12-06 Sun 17:06]
 Nix gives a file in the store the context of those of its store path's references that
 appear in it. That needs the references of store paths that are on disk, which the
 read-only store doesn't know, so for now the result never has context.
+** TODO ~<nix/...>~ files outside ~import~
+lib/corepkgs embeds them at /__corepkgs__, which only ~import~ reads. In Nix they're in
+an in-memory filesystem, so ~readFile~, ~pathExists~ and copying to the store work on
+them, and ~toString <nix/fetchurl.nix>~ is ~"/fetchurl.nix"~. Supporting that means paths
+that say which filesystem they're in.
 ** TODO ~unsafeGetAttrPos~ positions
 It always returns null, since attributes don't have positions. Nix gives where each
 attribute was defined, which nixpkgs uses for ~meta.position~ and similar. Positions

@@ -2307,8 +2307,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-search-path.nix)
-        (err
-         "eval-okay-search-path.nix:LINE:COL: error: TODO: the built-in files in <...>, like 'fetchurl.nix', aren't implemented"))
+        (err "eval-okay-search-path.nix:LINE:COL: error: assertion failed"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

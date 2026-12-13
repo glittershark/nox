@@ -32,6 +32,7 @@
   core_unix
   jsonaf
   memtrace
+  ocaml-embed-file
   conf-openssl
   filesystem
   (grace

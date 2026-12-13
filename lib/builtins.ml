@@ -640,11 +640,10 @@ let builtins =
            "TODO: search path entries that are URLs, like %{Diagnostic.quote url}, \
             aren't implemented"]
      | Not_found when String.is_prefix path ~prefix:"nix/" ->
-       Diagnostic.raise
-         ~loc
-         [%string
-           "TODO: the built-in files in <nix/...>, like %{Diagnostic.quote path}, aren't \
-            implemented"]
+       Value.Path
+         (Corepkgs.path
+            (* TODO: (String.chop_prefix_exn [@alloc stack]) *)
+            ((String.drop_prefix [@alloc stack]) path (String.length "nix/")))
      | Not_found ->
        Diagnostic.raise
          ~catchable:true

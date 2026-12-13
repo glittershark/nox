@@ -85,7 +85,7 @@ prefix. The path can be a path or a string:
       = value: 1
   [1]
 
-Fetching URLs in the search path, and the files in <nix/...>, aren't implemented yet:
+Fetching URLs in the search path isn't implemented yet:
 
   $ NIX_PATH=x=https://example.invalid/a.tar.gz nox eval -expr '<x>'
   error: TODO: search path entries that are URLs, like 'https://example.invalid/a.tar.gz', aren't implemented
@@ -94,9 +94,22 @@ Fetching URLs in the search path, and the files in <nix/...>, aren't implemented
       │  ^^^ 
   [1]
 
-  $ NIX_PATH= nox eval -expr '<nix/fetchurl.nix>'
-  error: TODO: the built-in files in <nix/...>, like 'nix/fetchurl.nix', aren't implemented
+<nix/fetchurl.nix> is built in, for when no entry has it. It makes a fixed-output
+derivation with Nix's builtin:fetchurl builder:
+
+  $ NIX_PATH= nox eval -expr '(import <nix/fetchurl.nix> { url = "https://example.com/a.tar"; sha256 = "0000000000000000000000000000000000000000000000000000"; }).drvPath'
+  "/nix/store/ah81jij6migxh7fv5d76ayws0rfl6h11-a.tar.drv"
+
+  $ NIX_PATH= nox eval -expr 'import <nix/nope.nix>'
+  error: cannot import '/__corepkgs__/nope.nix': No such file or directory
       ┌─ «string»:1:1
-    1 │  <nix/fetchurl.nix>
-      │  ^^^^^^^^^^^^^^^^^^ 
+    1 │  import <nix/nope.nix>
+      │  ^^^^^^^^^^^^^^^^^^^^^ 
   [1]
+
+An entry that has it takes precedence:
+
+  $ mkdir -p mynix/nix
+  $ echo '"mine"' > mynix/nix/fetchurl.nix
+  $ NIX_PATH=$PWD/mynix nox eval -expr 'import <nix/fetchurl.nix>'
+  "mine"

@@ -43,8 +43,11 @@ module Sources = struct
     | Null -> t.string_source
     | This path ->
       Hashtbl.find_or_add t.files path ~default:(fun () ->
-        Option.try_with (fun () ->
-          In_channel.read_all (File_path.Absolute.to_string path))
+        (match Corepkgs.contents path with
+         | This contents -> Some contents
+         | Null ->
+           Option.try_with (fun () ->
+             In_channel.read_all (File_path.Absolute.to_string path)))
         |> Option.map ~f:(source ~name:(t.display_path path)))
   ;;
 

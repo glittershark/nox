@@ -28,6 +28,15 @@
    config.ml
    (run gen_config/gen_config.exe %{ocaml-config:target}))))
 
+;; Nix's built-in files, which <nix/...> finds: see corepkgs.mli
+
+(rule
+ (deps
+  (glob_files corepkgs/*.nix))
+ (targets corepkgs_files.ml corepkgs_files.mli)
+ (action
+  (run %{bin:ocaml-embed-file} -with-alist -output corepkgs_files %{deps})))
+
 (library
  (name nox)
  (libraries
