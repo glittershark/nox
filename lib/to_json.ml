@@ -68,52 +68,83 @@ let jsonaf_to_string : (Jsonaf.t @ local -> string) @ portable =
   Obj.magic_portable Jsonaf.to_string
 ;;
 
-let to_json par ~env ~loc value =
-  let context = ref Null in
-  let add_context c = context := String_context.union_or_null !context c in
-  let rec convert value : Jsonaf.t =
-    match Value.recursive_force par value with
-    | Null -> `Null
-    | True -> `True
-    | False -> `False
-    | Integer i -> `Number (I64.to_string i)
-    | Float f -> float f
-    | (String s | String_with_context { s; context = _ }) as v ->
-      add_context (Value.context v);
-      string ~loc s
-    | Path p ->
-      let path = Store.add_path (Env.store env) ~loc p in
-      add_context (String_context.of_list [ Opaque { path } ]);
-      string ~loc path
-    | Attrs { attrs } as v when Map.mem attrs Ident.Predef.to_string ->
-      let #(s, c) =
-        Eval.coerce_to_string_with_context
-          par
-          ~env
-          ~loc
-          ~kind:Value.Coercion_kind.without_importing_paths
-          v
-      in
-      add_context c;
-      string ~loc s
-    | Attrs { attrs } ->
-      (match Map.find attrs Ident.Predef.out_path with
-       | Some out_path -> convert out_path
-       | None ->
-         (* Attrsets are ordered by name, which is the order Nix prints them in *)
-         `Object
-           (Map.fold attrs ~init:[] ~f:(fun ~key ~data acc ->
-              (Ident.name key, convert data) :: acc)
-            |> List.rev))
-    | List elts -> `Array (Iarray.to_list elts |> List.map ~f:convert)
-    | Builtin builtin ->
-      Diagnostic.raise
+(* A pair that can be returned from a parallel task *)
+let converted json context : Jsonaf.t * String_context.t or_null = json, context
+
+(* Lists and attrsets have their elements converted in parallel *)
+let rec convert par ~env ~loc value : #(Jsonaf.t * String_context.t or_null) =
+  match Value.recursive_force par value with
+  | Null -> #(`Null, Null)
+  | True -> #(`True, Null)
+  | False -> #(`False, Null)
+  | Integer i -> #(`Number (I64.to_string i), Null)
+  | Float f -> #(float f, Null)
+  | (String s | String_with_context { s; context = _ }) as v ->
+    #(string ~loc s, Value.context v)
+  | Path p ->
+    let path = Store.add_path (Env.store env) ~loc p in
+    #(string ~loc path, String_context.of_list [ Opaque { path } ])
+  | Attrs { attrs } as v when Map.mem attrs Ident.Predef.to_string ->
+    let #(s, context) =
+      Eval.coerce_to_string_with_context
+        par
+        ~env
         ~loc
-        [%string
-          "cannot convert the built-in function '%{Builtin.name builtin#Ident}' to JSON"]
-    | (Lambda _ | Thunk _) as v ->
-      Diagnostic.raise ~loc [%string "cannot convert %{Value.type_name v} to JSON"]
-  in
-  let json = convert value in
-  #(jsonaf_to_string json, !context)
+        ~kind:Value.Coercion_kind.without_importing_paths
+        v
+    in
+    #(string ~loc s, context)
+  | Attrs { attrs } ->
+    (match Map.find_or_null attrs Ident.Predef.out_path with
+     | This out_path -> convert par ~env ~loc out_path
+     | Null ->
+       let elements =
+         Parallel.Map.map par attrs ~f:(fun par ~key:_ ~data ->
+           let #(json, context) = convert par ~env ~loc data in
+           converted json context)
+       in
+       let context = stack_ (ref Null) in
+       (* Attrsets are ordered by name, which is the order Nix prints them in *)
+       let fields =
+         Map.fold_right elements ~init:[] ~f:(fun ~key ~data:(json, c) fields ->
+           context := String_context.union_or_null !context c;
+           (Ident.name key, json) :: fields)
+       in
+       #(`Object fields, !context))
+  | List elts ->
+    let elements =
+      Parallel.Arrays.Iarray.of_iarray elts
+      |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
+        let #(json, context) = convert par ~env ~loc elt in
+        converted json context)
+      |> Parallel.Arrays.Iarray.to_iarray
+    in
+    let context = stack_ (ref Null) in
+    let elements =
+      Iarray.fold_right elements ~init:[] ~f:(fun (json, c) elements ->
+        context := String_context.union_or_null !context c;
+        json :: elements)
+    in
+    #(`Array elements, !context)
+  | Builtin builtin ->
+    (match
+       Diagnostic.raise
+         ~loc
+         [%string
+           "cannot convert the built-in function '%{Builtin.name builtin#Ident}' to JSON"]
+     with
+     | (_ : Nothing.t) -> .)
+  | (Lambda _ | Thunk _) as v ->
+    (match
+       Diagnostic.raise ~loc [%string "cannot convert %{Value.type_name v} to JSON"]
+     with
+     | (_ : Nothing.t) -> .)
+;;
+
+let to_jsonaf par ~env ~loc value = convert par ~env ~loc value [@nontail]
+let to_string = jsonaf_to_string
+
+let to_json par ~env ~loc value =
+  let #(json, context) = to_jsonaf par ~env ~loc value in
+  #(to_string json, context)
 ;;
