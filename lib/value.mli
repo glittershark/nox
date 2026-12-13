@@ -42,7 +42,7 @@ type t = Types.value =
   | List of t iarray
   | Lambda of Lambda.t
   | Builtin of Types.builtin
-  | Thunk of t Parallel.Lazy.t
+  | Thunk of t Thunk.t
 [@@deriving sexp_of, quickcheck]
 
 val thunk : (Parallel.t @ local -> t) @ once portable -> t

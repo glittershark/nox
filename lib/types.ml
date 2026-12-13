@@ -20,7 +20,7 @@ type value =
   | List of value iarray
   | Lambda of lambda
   | Builtin of builtin
-  | Thunk of value Parallel.Lazy.t
+  | Thunk of value Thunk.t
 [@@deriving sexp_of]
 
 and attrs = { attrs : value Ident.Map.t } [@@unboxed] [@@deriving sexp_of]

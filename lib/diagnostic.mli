@@ -6,8 +6,8 @@ open! Core
     code that they're about.
 
     These are plain immutable data, so that they can be raised in one domain and re-raised
-    in another, as [Parallel.fork_join2] and [Parallel.Lazy.force] do. They're only
-    converted to grace diagnostics, which aren't portable, for display, by [Report]. *)
+    in another, as [Parallel.fork_join2] and [Thunk.force] do. They're only converted to
+    grace diagnostics, which aren't portable, for display, by [Report]. *)
 
 module Label : sig
   (** A secondary location related to an error, with a message saying how it's related *)

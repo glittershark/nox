@@ -30,7 +30,7 @@ module T = struct
     | List of t iarray
     | Lambda of lambda [@quickcheck.do_not_generate]
     | Builtin of Builtin.t [@quickcheck.do_not_generate]
-    | Thunk of t Parallel.Lazy.t
+    | Thunk of t Thunk.t
   [@@deriving sexp_of, quickcheck]
 
   and attrs = Types.attrs = { attrs : t Map.M(Ident).t }
@@ -76,17 +76,17 @@ module Lambda = struct
 end
 
 let force par : t -> t = function
-  | Thunk lzy -> Parallel.Lazy.force par lzy
+  | Thunk lzy -> Thunk.force par lzy
   | t -> t
 ;;
 
 let rec recursive_force par : t -> t = function
-  | Thunk lzy -> Parallel.Lazy.force par lzy |> recursive_force par
+  | Thunk lzy -> Thunk.force par lzy |> recursive_force par
   | t -> t
 ;;
 
 let rec deep_force par : t -> t = function
-  | Thunk lzy -> Parallel.Lazy.force par lzy |> deep_force par
+  | Thunk lzy -> Thunk.force par lzy |> deep_force par
   | List vs ->
     vs
     |> Parallel.Arrays.Iarray.of_iarray
@@ -179,7 +179,7 @@ let rec describe t =
      | Attrs { attrs } -> attrs_to_string attrs ~f:describe
      | List l -> list_to_string l ~f:describe
      | Thunk lzy ->
-       (match Parallel.Lazy.peek lzy with
+       (match Thunk.peek lzy with
         | This v -> describe v
         | Null -> "«thunk»")
      | _ -> assert false)
@@ -404,7 +404,7 @@ let rec compare (par : Parallel.t @ local) ~loc v1 v2 =
 ;;
 
 let less_than par ~loc v1 v2 = compare par ~loc v1 v2 < 0
-let thunk f : t = Thunk (Parallel.Lazy.from_fun f)
+let thunk f : t = Thunk (Thunk.from_fun f)
 let of_bool b : t = if b then True else False
 
 module Round_trippable = struct
@@ -424,7 +424,7 @@ module Round_trippable = struct
     | List of T.t iarray
     | Lambda of lambda
     | Builtin of Builtin.t
-    | Thunk of T.t Parallel.Lazy.t
+    | Thunk of T.t Thunk.t
   [@@deriving sexp_of]
 
   (* Whether we generate each constructor. This is exhaustive so that adding a constructor
@@ -484,7 +484,7 @@ module Round_trippable = struct
           (map_t_m (module Ident) Ident.quickcheck_generator sub)
           ~f:(fun attrs -> Attrs { attrs })
       ; map (list sub) ~f:(fun l -> List (Iarray.of_list l))
-      ; map (Parallel.Lazy.quickcheck_generator sub) ~f:(fun l -> Thunk l)
+      ; map (Thunk.quickcheck_generator sub) ~f:(fun l -> Thunk l)
       ]
     in
     recursive_union leaves ~f:nodes
@@ -518,8 +518,8 @@ let error_on_function_equality = Dynamic.make false
 
 let rec equal par ~loc a b =
   match a, b with
-  | Thunk t1, _ -> equal par ~loc (Parallel.Lazy.force par t1) b
-  | _, Thunk t2 -> equal par ~loc a (Parallel.Lazy.force par t2)
+  | Thunk t1, _ -> equal par ~loc (Thunk.force par t1) b
+  | _, Thunk t2 -> equal par ~loc a (Thunk.force par t2)
   | Null, Null -> true
   | Null, _ -> false
   | True, True | False, False -> true

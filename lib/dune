@@ -31,6 +31,8 @@
 (library
  (name nox)
  (libraries
+  await.kernel
+  await.sync
   core
   parallel
   parallel.scheduler
