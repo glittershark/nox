@@ -146,6 +146,56 @@ let%expect_test "paths" =
   [%expect {| /eval/foo |}]
 ;;
 
+let%expect_test "adding to a path" =
+  test_parse_and_eval {| /foo + "/bar" |};
+  [%expect {| /foo/bar |}];
+  test_parse_and_eval {| /foo + "bar" |};
+  [%expect {| /foobar |}];
+  test_parse_and_eval {| /foo + "/" |};
+  [%expect {| /foo |}];
+  test_parse_and_eval {| /foo + "" |};
+  [%expect {| /foo |}];
+  test_parse_and_eval {| /foo + "//a//b/" |};
+  [%expect {| /foo/a/b |}];
+  test_parse_and_eval {| /foo + "/../.." |};
+  [%expect {| / |}];
+  test_parse_and_eval {| /foo + "/./a/../b" |};
+  [%expect {| /foo/b |}];
+  test_parse_and_eval {| /. + "a" |};
+  [%expect {| /a |}];
+  test_parse_and_eval {| /foo + /bar |};
+  [%expect {| /foo/bar |}];
+  test_parse_and_eval {| /foo + { outPath = "/x"; } |};
+  [%expect {| /foo/x |}];
+  test_parse_and_eval {| /foo + { __toString = _: "/y"; } |};
+  [%expect {| /foo/y |}];
+  test_parse_and_eval {| /foo + "/bar" + "/baz" |};
+  [%expect {| /foo/bar/baz |}];
+  test_parse_and_eval ~compare_against_nix:false {| ./foo + "/bar" |};
+  [%expect {| /eval/directory/foo/bar |}];
+  require_does_raise (fun () -> test_parse_and_eval {| /foo + 1 |});
+  [%expect
+    {|
+    error: cannot coerce an integer to a string
+        ┌─ «string»:1:2
+      1 │   /foo + 1
+        │   ^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:2: cannot coerce an integer to a string")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| /foo + "${builtins.toFile "a" "b"}" |});
+  [%expect
+    {|
+    error: a string that refers to a store path cannot be appended to a path
+        ┌─ «string»:1:2
+      1 │   /foo + "${builtins.toFile "a" "b"}"
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: a string that refers to a store path cannot be appended to a path")
+    |}]
+;;
+
 let%expect_test "with" =
   test_parse_and_eval
     {|
@@ -2333,9 +2383,12 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
+      ("Wrong result"
         (path eval-okay-string.nix)
-        (err "eval-okay-string.nix:LINE:COL: error: cannot add a path to a path"))
+        (expected
+         "\"yescape: \\\"quote\\\" \\n \\\\end\\nof\\nlinefoobarblaatfoo$bar$\\\"$\\\"$\"")
+        (actual
+         "\"yescape: \\\"quote\\\" \\n \\\\end\\nof\\nlinefoobarblaatfoo\\$bar\\$\\\"\\$\\\"\\$\""))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

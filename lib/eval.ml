@@ -777,6 +777,24 @@ and plus par ~env ~loc lhs_v rhs_v =
       ~kind:Value.Coercion_kind.without_importing_paths
       lhs_v
       rhs_v
+  | Path path, _ ->
+    let #(s, context) =
+      coerce_to_string_with_context
+        par
+        ~env
+        ~loc
+        ~kind:Value.Coercion_kind.without_importing_paths
+        rhs_v
+    in
+    (match context with
+     | Null -> ()
+     | This _ ->
+       Diagnostic.raise
+         ~loc
+         "a string that refers to a store path cannot be appended to a path");
+    Path
+      (File_path.Absolute.of_string (File_path.Absolute.to_string path ^ s)
+       |> File_path.Absolute.simplify_dot_and_dot_dot_naively)
   | _ -> Value.plus par ~loc lhs_v rhs_v
 
 and concat_coerced par ~env ~loc ~kind v1 v2 =
