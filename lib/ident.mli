@@ -17,7 +17,7 @@ val to_string : t -> string
 (** A string literal for [s], escaped as Nix prints it *)
 val string_literal : string -> string
 
-(** Ordered by name *)
+(** Ordered by name. [equal], [=] and [<>] only compare ids. *)
 include%template Comparable.S_plain [@modality portable] with type t := t
 
 (** Fixed tables from identifiers, indexed directly by id. Ids are allocated sequentially,

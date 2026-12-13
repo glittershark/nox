@@ -95,6 +95,10 @@ let to_string =
 
 include%template Comparable.Make_plain [@modality portable] (T)
 
+let equal a b = I64.equal a.id b.id
+let ( = ) = equal
+let ( <> ) a b = not (equal a b)
+
 module Id_table = struct
   type 'a t =
     { min_id : i64
