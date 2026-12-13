@@ -151,8 +151,7 @@ let binding_names ~in_let (bindings : Ast.bindings) =
     Iarray.fold bindings ~init:0 ~f:(fun n binding ->
       match binding with
       | Plain _ -> n + 1
-      | Inherit attrs | Inherit_from { attrs; from = _ } -> n + Iarray.length attrs
-      | Inherit_resolved _ -> already_resolved ())
+      | Inherit attrs | Inherit_from { attrs; from = _ } -> n + Iarray.length attrs)
   in
   if max_names = 0
   then [::]
@@ -181,7 +180,6 @@ let binding_names ~in_let (bindings : Ast.bindings) =
           | Null ->
             Diagnostic.raise ~loc:attr.loc "dynamic attributes not allowed in inherit"
         done
-      | Inherit_resolved _ -> already_resolved ()
     done;
     Array.sort names ~pos:0 ~len ~compare:Ident.compare;
     (* Remove duplicates, like [a.b = 1; a.c = 2;] *)
@@ -197,6 +195,55 @@ let binding_names ~in_let (bindings : Ast.bindings) =
     in
     Iarray.unsafe_of_array__promise_no_mutation names)
 ;;
+
+(* A binding of a [let] or an attrset, while [layout] groups them *)
+module Entry = struct
+  type value =
+    | Binding of Ast.expr (** [path = e] *)
+    | Inherit of Ast.binding_value
+    (** [inherit] or [inherit (e)], whose [path] is one name *)
+
+  type t =
+    { path : Ast.attr iarray
+    ; value : value
+    ; index : int (** The position in the bindings, which orders those with one name *)
+    }
+
+  let dummy =
+    { path = [::]
+    ; value =
+        Inherit
+          (Inherited_from { source = 0; source_loc = Location.none; loc = Location.none })
+    ; index = 0
+    }
+  ;;
+
+  (* The name at [depth], or [Null] if it's dynamic *)
+  let name t ~depth : Ident.t or_null =
+    match (Iarray.get t.path depth).name with
+    | Ident_attr name -> This name
+    | String_attr _ -> Null
+  ;;
+
+  (* Whether there are more names after the one at [depth] *)
+  let is_nested t ~depth = Iarray.length t.path > depth + 1
+
+  (* Grouped by their names at [depth], dynamic ones last. A name's plain bindings and
+     [inherit]s come before its nested ones, and otherwise they're in order. *)
+  let compare ~depth a b =
+    match name a ~depth, name b ~depth with
+    | This x, This y ->
+      let c = Ident.compare x y in
+      if c <> 0
+      then c
+      else (
+        let c = Bool.compare (is_nested a ~depth) (is_nested b ~depth) in
+        if c <> 0 then c else Int.compare a.index b.index)
+    | This _, Null -> -1
+    | Null, This _ -> 1
+    | Null, Null -> Int.compare a.index b.index
+  ;;
+end
 
 let rec expr scope (e : Ast.expr) : Ast.expr =
   let unchanged_if cond (desc : Ast.expr_desc) : Ast.expr =
@@ -247,8 +294,9 @@ let rec expr scope (e : Ast.expr) : Ast.expr =
     let inner =
       Bindings { names = binding_names ~in_let:true bindings; parent = scope }
     in
-    let bindings = resolve_bindings ~outer:scope ~inner bindings in
-    { e with desc = Let { bindings; body = expr inner body } }
+    let layout = layout ~outer:scope ~inner bindings in
+    { e with desc = Let_resolved { layout; body = expr inner body } }
+  | Attrset_resolved _ | Let_resolved _ -> already_resolved ()
   | Lam { args; body; args_loc } ->
     (* Each argument has its own frame, inside the previous one's *)
     let inner = stack_ (ref scope) in
@@ -289,10 +337,9 @@ let rec expr scope (e : Ast.expr) : Ast.expr =
       then Bindings { names = binding_names ~in_let:false bindings; parent = scope }
       else scope
     in
-    let bindings' = resolve_bindings ~outer:scope ~inner bindings in
-    unchanged_if
-      (phys_equal bindings bindings')
-      (Attrset { attrs = bindings'; recursive })
+    { e with
+      desc = Attrset_resolved { layout = layout ~outer:scope ~inner bindings; recursive }
+    }
   | Select { source; path; default } ->
     let source' = expr scope source in
     let path' = attrs scope path in
@@ -339,33 +386,160 @@ and attr scope (attr : Ast.attr) : Ast.attr =
 
 and attrs scope path = map_sharing path ~f:(fun a -> attr scope a)
 
-(* The bindings of a [let] or an attrset, which are evaluated in [inner], except for
-   [inherit]s, which look their attributes up in [outer], the scope around them *)
-and resolve_bindings ~outer ~inner (bindings : Ast.bindings) =
-  map_sharing bindings ~f:(fun (binding : Ast.binding) : Ast.binding ->
+(* The layout of the bindings of a [let] or an attrset (see [Ast.layout]). They're
+   evaluated in [inner], except for [inherit]s, which look their names up in [outer], the
+   scope around them. *)
+and layout ~outer ~inner (bindings : Ast.bindings) : Ast.layout =
+  let n_entries, n_sources =
+    Iarray.fold bindings ~init:(0, 0) ~f:(fun (n, sources) binding ->
+      match binding with
+      | Plain _ -> n + 1, sources
+      | Inherit names -> n + Iarray.length names, sources
+      | Inherit_from { attrs; from = _ } -> n + Iarray.length attrs, sources + 1)
+  in
+  let entries = Array.create ~len:n_entries Entry.dummy in
+  let n = stack_ (ref 0) in
+  let add path value =
+    entries.(!n) <- { path; value; index = !n };
+    incr n
+  in
+  let add_inherited names ~(value : Ast.attr -> Ident.t -> Ast.binding_value) =
+    Iarray.iter (attrs outer names) ~f:(fun (attr : Ast.attr) ->
+      match attr.name with
+      | Ident_attr name -> add [: attr :] (Inherit (value attr name))
+      | String_attr _ ->
+        Diagnostic.raise ~loc:attr.loc "dynamic attributes not allowed in inherit")
+    [@nontail]
+  in
+  let sources = Vec.create ~initial_capacity:n_sources () in
+  Iarray.iter bindings ~f:(fun (binding : Ast.binding) ->
     match binding with
-    | Plain (path, e) ->
-      let path' = attrs inner path in
-      let e' = expr inner e in
-      if phys_equal path path' && phys_equal e e' then binding else Plain (path', e')
-    | Inherit inherited ->
-      let inherited = attrs outer inherited in
-      Inherit_resolved
-        { attrs = inherited
-        ; values =
-            Iarray.map inherited ~f:(fun (attr : Ast.attr) : Ast.expr ->
-              match attr.name with
-              | Ident_attr name -> { desc = ident outer name; loc = attr.loc }
-              | String_attr _ ->
-                Diagnostic.raise ~loc:attr.loc "dynamic attributes not allowed in inherit")
-        }
-    | Inherit_from { from; attrs = inherited } ->
-      let from' = expr inner from in
-      let inherited' = attrs outer inherited in
-      if phys_equal from from' && phys_equal inherited inherited'
-      then binding
-      else Inherit_from { from = from'; attrs = inherited' }
-    | Inherit_resolved _ -> already_resolved ())
+    | Plain (path, e) -> add (attrs inner path) (Binding (expr inner e))
+    | Inherit names ->
+      add_inherited names ~value:(fun attr name ->
+        Inherited { desc = ident outer name; loc = attr.loc })
+    | Inherit_from { from; attrs = names } ->
+      let source = Vec.length sources in
+      Vec.push_back sources (expr inner from);
+      add_inherited names ~value:(fun attr _ ->
+        Inherited_from { source; source_loc = from.loc; loc = attr.loc }));
+  group_bindings
+    entries
+    ~depth:0
+    ~pos:0
+    ~len:n_entries
+    ~inherit_sources:(Vec.to_iarray sources)
+
+(* The layout of [entries.(pos) .. entries.(pos + len - 1)], using their names from
+   [depth] on, which sorts them. Bindings with the same static name are grouped, so
+   [a.b = 1; a.c = 2;] defines one [a], and the last of several [a = e] is used. An
+   inherited name can't be bound any other way. *)
+and group_bindings (entries : Entry.t array) ~depth ~pos ~len ~inherit_sources
+  : Ast.layout
+  =
+  Array.sort entries ~pos ~len ~compare:(Entry.compare ~depth);
+  let stop = pos + len in
+  let static_stop =
+    let rec find i =
+      if i < stop && Entry.name entries.(i) ~depth |> Or_null.is_this
+      then find (i + 1)
+      else i
+    in
+    find pos
+  in
+  let same_name i j =
+    match Entry.name entries.(i) ~depth, Entry.name entries.(j) ~depth with
+    | This a, This b -> Ident.equal a b
+    | _ -> assert false
+  in
+  (* Where each group starts, then [static_stop] *)
+  let group_starts =
+    let mutable n_groups = 0 in
+    for i = pos to static_stop - 1 do
+      if i = pos || not (same_name (i - 1) i) then n_groups <- n_groups + 1
+    done;
+    let starts = Array.create ~len:(n_groups + 1) static_stop in
+    let mutable group = 0 in
+    for i = pos to static_stop - 1 do
+      if i = pos || not (same_name (i - 1) i)
+      then (
+        starts.(group) <- i;
+        group <- group + 1)
+    done;
+    starts
+  in
+  let nested_layout ~pos ~len =
+    group_bindings entries ~depth:(depth + 1) ~pos ~len ~inherit_sources:[::]
+  in
+  let group_value ~start ~stop : Ast.binding_value =
+    let rec last_inherit i =
+      if i < start
+      then Null
+      else (
+        match entries.(i).value with
+        | Inherit _ -> This i
+        | Binding _ -> last_inherit (i - 1))
+    in
+    match last_inherit (stop - 1) with
+    | This i when stop - start = 1 ->
+      (match entries.(i).value with
+       | Inherit value -> value
+       | Binding _ -> assert false)
+    | This i ->
+      let name = Entry.name entries.(i) ~depth |> Or_null.value_exn in
+      Diagnostic.raise
+        ~loc:(Iarray.get entries.(i).path depth).loc
+        [%string "attribute %{Diagnostic.quote (Ident.name name)} already defined"]
+    | Null ->
+      let rec first_nested i =
+        if i < stop && not (Entry.is_nested entries.(i) ~depth)
+        then first_nested (i + 1)
+        else i
+      in
+      let nested = first_nested start in
+      let plain : Ast.plain or_null =
+        if nested = start
+        then Null
+        else (
+          let { Entry.path; value; index = _ } = entries.(nested - 1) in
+          match value with
+          | Binding value -> This { value; loc = (Iarray.get path depth).loc }
+          | Inherit _ -> assert false)
+      in
+      (match plain with
+       | This { value; loc = _ } when nested = stop -> Value value
+       | _ ->
+         Nested
+           { plain
+           ; nested_loc = (Iarray.get entries.(nested).path depth).loc
+           ; attrs = nested_layout ~pos:nested ~len:(stop - nested)
+           })
+  in
+  { static =
+      Iarray.init
+        (Array.length group_starts - 1)
+        ~f:(fun group ->
+          let start = group_starts.(group) in
+          let stop = group_starts.(group + 1) in
+          { Ast.name = Entry.name entries.(start) ~depth |> Or_null.value_exn
+          ; value = group_value ~start ~stop
+          })
+  ; inherit_sources
+  ; dynamic =
+      Iarray.init (stop - static_stop) ~f:(fun i ->
+        let i = static_stop + i in
+        let { Entry.path; value; index = _ } = entries.(i) in
+        let attr = Iarray.get path depth in
+        let value : Ast.binding_value =
+          match value with
+          | Inherit _ -> assert false
+          | Binding e when not (Entry.is_nested entries.(i) ~depth) -> Value e
+          | Binding _ ->
+            Nested
+              { plain = Null; nested_loc = attr.loc; attrs = nested_layout ~pos:i ~len:1 }
+        in
+        { Ast.attr; value })
+  }
 ;;
 
 let expr ~toplevel e = expr (Toplevel toplevel) e

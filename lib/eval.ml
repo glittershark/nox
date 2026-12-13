@@ -71,19 +71,8 @@ let unresolved ident =
   raise_s [%message "Eval: unresolved identifier; see [Resolve]" (ident : Ident.t)]
 ;;
 
-let unresolved_inherit (attrs : Ast.attr iarray) =
-  raise_s [%message "Eval: unresolved inherit; see [Resolve]" (attrs : Ast.attr iarray)]
-;;
-
-(* The values of [m], in key order *)
-let map_data m =
-  let values = Array.create ~len:(Map.length m) Value.Null in
-  let (_ : int) =
-    Map.fold m ~init:0 ~f:(fun ~key:_ ~data i ->
-      values.(i) <- data;
-      i + 1)
-  in
-  Iarray.unsafe_of_array__promise_no_mutation values
+let unresolved_bindings (bindings : Ast.bindings) =
+  raise_s [%message "Eval: unresolved bindings; see [Resolve]" (bindings : Ast.bindings)]
 ;;
 
 let is_interp : Ast.string_part -> bool = function
@@ -247,15 +236,14 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     else eval par ~env else_
   | Lam { args; body; args_loc } -> Lambda { args; body; env; loc = args_loc }
   | Apply { func; args } -> eval_apply par ~env ~loc:expr.loc func args
-  | Let { bindings; body } ->
-    let #(_, env) = eval_attrset par ~env ~loc:expr.loc ~recursive:true bindings in
-    eval par ~env body
+  | Let_resolved { layout; body } -> eval par ~env:(eval_let par ~env layout) body
+  | Let { bindings; body = _ } | Attrset { attrs = bindings; recursive = _ } ->
+    unresolved_bindings bindings
   | List lst ->
     (* Elements are lazy. *)
     List (Iarray.map lst ~f:(fun expr -> delay par ~env expr))
-  | Attrset { attrs; recursive } ->
-    let #(attrs, _) = eval_attrset par ~env ~loc:expr.loc ~recursive attrs in
-    Attrs attrs
+  | Attrset_resolved { layout; recursive } ->
+    Attrs { attrs = eval_attrset par ~env ~recursive layout }
   | Select { source = source_expr; path; default } ->
     let source = eval par ~env source_expr in
     Iarray.fold_until
@@ -502,188 +490,139 @@ and apply_builtin par ~env ~loc func_v (builtin : Builtin.t) args_vs ~first_arg 
       apply par ~env ~loc res args_vs ~first_arg:(first_arg + arity))
   else partially_apply ~env ~loc func_v ~arity args_vs ~first_arg
 
-(* The attrs of an attrset, and the environment its bindings are evaluated in: [env], or
-   for a recursive attrset (or a [let]), [env] with a frame of the attributes with static
-   names, in [Ident.Map] order (see [Resolve]). Dynamic names are evaluated in that
-   environment, but aren't in it. *)
-and eval_attrset par ~env ~loc ~recursive bindings : #(Value.Attrs.t * Env.t) =
-  (* The frame of a recursive attrset is made once the static attributes have been
-     collected, so the bindings reach it through this *)
-  let frame = if recursive then This (Set_once.Atomic.create ()) else Null in
-  let binding_env () =
-    match frame with
-    | This frame -> Set_once.Atomic.get_exn frame
-    | Null -> env
-  in
-  (* Like [delay ~env:(binding_env ())], but [binding_env ()] isn't available until the
-     static attributes have been collected *)
-  let delay_binding par (expr : Ast.expr) =
-    match frame with
-    | Null -> delay par ~env expr
-    | This frame ->
-      (match expr.desc with
-       | Lit v -> v
-       (* A variable from outside the attrset can be looked up now *)
-       | Var { depth; index; ident = _ } when depth > 0 ->
-         Env.lookup env ~depth:(depth - 1) ~index
-       | _ -> Value.thunk (fun par -> eval par ~env:(Set_once.Atomic.get_exn frame) expr))
-  in
-  let already_defined ?labels ~loc (key : Ident.t) =
-    Diagnostic.raise
-      ?labels
-      ~loc
-      [%string "attribute %{Diagnostic.quote (Ident.name key)} already defined"]
-  in
-  let dynamic_already_defined ~loc (key : Ident.t) =
-    Diagnostic.raise
-      ~loc
-      [%string "dynamic attribute %{Diagnostic.quote (Ident.name key)} already defined"]
-  in
-  (* Add the bindings [path = expr] in [entries] with static names to [m]. Bindings with
-     the same name are grouped, so [a.b = 1; a.c = 2;] defines one [a]. [a.b = e] means
-     [a = { b = e; }], so nested attrsets are lazy, with any dynamic names in them
-     evaluated in [binding_env]. *)
-  let rec add_static par m (entries : (Ast.attr list * Ast.expr) list) =
-    let groups =
-      List.filter_map entries ~f:(fun (path, expr) ->
-        match path with
-        | [] -> None
-        | attr :: rest ->
-          (match static_attr_name attr with
-           | Null -> None
-           | This key -> Some (key, (attr, (rest, expr)))))
-      |> Ident.Map.of_alist_multi
-    in
-    Map.fold groups ~init:m ~f:(fun ~key ~data:group m ->
-      let value =
-        List.fold group ~init:None ~f:(fun value (_, (rest, expr)) ->
-          match rest with
-          | [] -> Some (delay_binding par expr)
-          | _ :: _ -> value)
-      in
-      let nested, plain =
-        List.partition_tf group ~f:(fun (_, (rest, _)) -> not (List.is_empty rest))
-      in
-      (* Where to report [key] being both a nested attrset and something else: at the
-         first nested one's name, and the last plain one's, whose value is used *)
-      let nested_loc =
-        match nested with
-        | ((attr : Ast.attr), _) :: _ -> attr.loc
-        | [] -> loc
-      in
-      let plain_labels : Diagnostic.Label.t list =
-        match List.last plain with
-        | Some ((attr : Ast.attr), _) ->
-          [ { loc = attr.loc; message = "also defined here" } ]
-        | None -> []
-      in
-      let nested = List.map nested ~f:snd in
-      let data =
-        match value, nested with
-        | Some value, [] -> value
-        | _ ->
-          Value.thunk (fun par ->
-            let init =
-              match Option.map ~f:(Value.recursive_force par) value with
-              | None -> Ident.Map.empty
-              | Some (Value.Attrs { attrs }) -> attrs
-              | _ -> already_defined ~labels:plain_labels ~loc:nested_loc key
-            in
-            Value.Attrs { attrs = nested_attrs par ~init nested })
-      in
-      Map.set m ~key ~data)
-    [@nontail]
-  (* Add the bindings in [entries] with dynamic names to [m], evaluating their names in
-     [name_env]. These are never merged with other bindings. *)
-  and add_dynamic par ~name_env m (entries : (Ast.attr list * Ast.expr) list) =
-    List.fold entries ~init:m ~f:(fun m (path, expr) ->
-      match path with
-      | [] -> m
-      | attr :: rest ->
-        (match static_attr_name attr with
-         | This _ -> m
-         | Null ->
-           (match eval_binding_name par ~env:name_env attr with
-            | Null -> m
-            | This key ->
-              let data =
-                match rest with
-                | [] -> delay_binding par expr
-                | rest ->
-                  Value.thunk (fun par ->
-                    Value.Attrs
-                      { attrs = nested_attrs par ~init:Ident.Map.empty [ rest, expr ] })
-              in
-              (match Map.add m ~key ~data with
-               | `Ok m -> m
-               | `Duplicate -> dynamic_already_defined ~loc:attr.loc key))))
-    [@nontail]
-  (* The attrs of a nested attrset, which nix evaluates like a non-recursive attrset in
-     [binding_env]: static names first, then dynamic ones *)
-  and nested_attrs par ~init entries =
-    let m = add_static par init entries in
-    add_dynamic par ~name_env:(binding_env ()) m entries
-  in
-  let entries =
-    Iarray.fold_right bindings ~init:[] ~f:(fun binding entries ->
-      match binding with
-      | Plain (attrpath, expr) -> (Iarray.to_list attrpath, expr) :: entries
-      | Inherit _ | Inherit_resolved _ | Inherit_from _ -> entries)
-  in
-  (* Static names first, so that they're in scope when evaluating dynamic names *)
-  let static_attrs =
-    (* TODO: parallel fold with recursive merge *)
-    Iarray.fold
-      bindings
-      ~init:(add_static par Ident.Map.empty entries)
-      ~f:(fun res binding ->
-        match binding with
-        | Plain _ -> res
-        | Inherit attrs -> unresolved_inherit attrs
-        | Inherit_resolved { attrs; values } ->
-          (* Names in [inherit] are always static; nix rejects dynamic ones *)
-          Iarray.foldi attrs ~init:res ~f:(fun i res (attr : Ast.attr) ->
-            let ident = eval_attr par ~env attr in
-            let data = delay par ~env (Iarray.unsafe_get values i) in
-            match Map.add res ~key:ident ~data with
-            | `Ok m -> m
-            | `Duplicate -> already_defined ~loc:attr.loc ident)
-          [@nontail]
-        | Inherit_from { from; attrs } ->
-          let from_loc = from.loc in
-          let from = delay_binding par from in
-          Iarray.fold attrs ~init:res ~f:(fun res (attr : Ast.attr) ->
-            let ident = eval_attr par ~env attr in
-            let attr_loc = attr.loc in
-            let data =
-              Value.thunk (fun par ->
-                Value.Attrs.find_exn
-                  (Value.to_attrs_exn par ~loc:from_loc from)
-                  ~loc:attr_loc
-                  ident)
-            in
-            match Map.add res ~key:ident ~data with
-            | `Ok m -> m
-            | `Duplicate -> already_defined ~loc:attr_loc ident)
-          [@nontail])
-  in
-  let binding_env =
-    match frame with
-    | Null -> env
-    | This frame ->
-      let frame_env = Env.bind env (map_data static_attrs) in
-      Set_once.Atomic.set_exn frame frame_env;
-      frame_env
-  in
-  #( { Value.Attrs.attrs = add_dynamic par ~name_env:binding_env static_attrs entries }
-   , binding_env )
+(* The environment that the body of a [let] with [layout] is evaluated in: [env] with a
+   frame of its bindings, which are evaluated in that environment too *)
+and eval_let par ~env (layout : Ast.layout) =
+  let #(_, frame_env) = bind_static par ~env layout in
+  frame_env
 
-(* The name of [attr], if it doesn't depend on evaluation. [Resolve] has made every such
-   name an [Ident_attr]. *)
-and static_attr_name (attr : Ast.attr) : Ident.t or_null =
-  match attr.name with
-  | Ident_attr i -> This i
-  | String_attr _ -> Null
+(* The values of the static bindings of a recursive attrset or a [let] with [layout], in
+   order, and [env] with a frame of them, which they're evaluated in *)
+and bind_static par ~env (layout : Ast.layout) =
+  let frame = Set_once.Atomic.create () in
+  let frame' = This frame in
+  let sources = inherit_sources par ~env ~frame:frame' layout in
+  let values =
+    Iarray.map layout.static ~f:(fun { name; value } ->
+      binding_value par ~env ~frame:frame' ~sources name value)
+  in
+  let frame_env = Env.bind env values in
+  Set_once.Atomic.set_exn frame frame_env;
+  #(values, frame_env)
+
+(* The attrs of an attrset with [layout]. Its bindings are evaluated in [env], or for a
+   recursive attrset, in [env] with a frame of its static attributes, in name order (see
+   [Resolve]). Dynamic names are evaluated in that environment, but aren't in it. *)
+and eval_attrset par ~env ~recursive (layout : Ast.layout) =
+  let static = layout.static in
+  if recursive
+  then (
+    let #(values, frame_env) = bind_static par ~env layout in
+    let attrs =
+      Ident.Map.of_increasing_iterator_unchecked ~len:(Iarray.length static) ~f:(fun i ->
+        (Iarray.unsafe_get static i).name, Iarray.unsafe_get values i)
+    in
+    (* The frame is set, so it's the environment *)
+    add_dynamic par ~env:frame_env ~frame:Null attrs layout.dynamic)
+  else (
+    let sources = inherit_sources par ~env ~frame:Null layout in
+    let attrs =
+      Ident.Map.of_increasing_iterator_unchecked ~len:(Iarray.length static) ~f:(fun i ->
+        let { Ast.name; value } = Iarray.unsafe_get static i in
+        name, binding_value par ~env ~frame:Null ~sources name value)
+    in
+    add_dynamic par ~env ~frame:Null attrs layout.dynamic)
+
+(* Each [inherit (e)]'s [e] *)
+and inherit_sources par ~env ~frame (layout : Ast.layout) =
+  Iarray.map layout.inherit_sources ~f:(fun e -> delay_binding par ~env ~frame e)
+  [@nontail]
+
+(* Like [delay ~env], but in the frame of a recursive attrset or a [let], if there is one.
+   It isn't set until the static attributes have been made. *)
+and delay_binding par ~env ~frame (expr : Ast.expr) =
+  match frame with
+  | Null -> delay par ~env expr
+  | This frame ->
+    (match expr.desc with
+     | Lit v -> v
+     (* A variable from outside the attrset can be looked up now *)
+     | Var { depth; index; ident = _ } when depth > 0 ->
+       Env.lookup env ~depth:(depth - 1) ~index
+     | _ -> Value.thunk (fun par -> eval par ~env:(Set_once.Atomic.get_exn frame) expr))
+
+(* The environment that the bindings of an attrset are evaluated in *)
+and binding_env ~env ~frame =
+  match frame with
+  | This frame -> Set_once.Atomic.get_exn frame
+  | Null -> env
+
+(* The value of the binding [name] with [value]. [sources] are the values of the layout's
+   [inherit_sources]. *)
+and binding_value par ~env ~frame ~sources name (value : Ast.binding_value) =
+  match value with
+  | Value e -> delay_binding par ~env ~frame e
+  | Inherited e -> delay par ~env e
+  | Inherited_from { source; source_loc; loc } ->
+    let from = Iarray.get sources source in
+    Value.thunk (fun par ->
+      Value.Attrs.find_exn (Value.to_attrs_exn par ~loc:source_loc from) ~loc name)
+  | Nested { plain; nested_loc; attrs } ->
+    Value.thunk (fun par ->
+      let init =
+        match plain with
+        | Null -> Ident.Map.empty
+        | This { value; loc } ->
+          (match Value.recursive_force par (delay_binding par ~env ~frame value) with
+           | Attrs { attrs } -> attrs
+           | _ ->
+             Diagnostic.raise
+               ~labels:[ { loc; message = "also defined here" } ]
+               ~loc:nested_loc
+               [%string "attribute %{Diagnostic.quote (Ident.name name)} already defined"])
+      in
+      Value.Attrs { attrs = nested_attrs par ~env ~frame ~init attrs })
+
+(* The attrs of a nested attrset, like [{ b = 1; }] for [a.b = 1;], which is evaluated
+   like a non-recursive attrset in the enclosing attrset's scope. Its static attributes
+   replace those in [init], but its dynamic ones can't. *)
+and nested_attrs par ~env ~frame ~init (layout : Ast.layout) =
+  let static = layout.static in
+  let attrs =
+    if Map.is_empty init
+    then
+      Ident.Map.of_increasing_iterator_unchecked ~len:(Iarray.length static) ~f:(fun i ->
+        let { Ast.name; value } = Iarray.unsafe_get static i in
+        name, binding_value par ~env ~frame ~sources:[::] name value)
+    else
+      Iarray.fold static ~init ~f:(fun attrs { name; value } ->
+        Map.set
+          attrs
+          ~key:name
+          ~data:(binding_value par ~env ~frame ~sources:[::] name value))
+  in
+  add_dynamic par ~env ~frame attrs layout.dynamic
+
+(* [attrs] with the bindings in [dynamic] added. Their names are evaluated in the
+   attrset's scope, and can't be ones it already has. *)
+and add_dynamic par ~env ~frame attrs (dynamic : Ast.dynamic_binding iarray) =
+  if Iarray.is_empty dynamic
+  then attrs
+  else (
+    let name_env = binding_env ~env ~frame in
+    Iarray.fold dynamic ~init:attrs ~f:(fun attrs { attr; value } ->
+      match eval_binding_name par ~env:name_env attr with
+      | Null -> attrs
+      | This key ->
+        let data = binding_value par ~env ~frame ~sources:[::] key value in
+        (match Map.add attrs ~key ~data with
+         | `Ok attrs -> attrs
+         | `Duplicate ->
+           Diagnostic.raise
+             ~loc:attr.loc
+             [%string
+               "dynamic attribute %{Diagnostic.quote (Ident.name key)} already defined"]))
+    [@nontail])
 
 (* The name bound by a binding in an attrset, or [Null] if the binding should be skipped.
    A dynamic name like [${e}] that evaluates to [null] skips the binding.

@@ -62,6 +62,14 @@ and expr_desc = Types.expr_desc =
       }
   | List of expr iarray
   | Attrset of attrset_expr
+  | Attrset_resolved of
+      { layout : layout
+      ; recursive : bool
+      } (** An [Attrset] after [Resolve] *)
+  | Let_resolved of
+      { layout : layout
+      ; body : expr
+      } (** A [Let] after [Resolve] *)
   | Select of
       { source : expr
       ; path : attr_path
@@ -93,16 +101,62 @@ and bindings = binding iarray [@@deriving sexp_of]
 and binding = Types.binding =
   | Plain of (attr_path * expr)
   | Inherit of attr iarray
-  | Inherit_resolved of
-      { attrs : attr iarray
-      ; values : expr iarray
-      }
-  (** An [Inherit] after [Resolve]: [values] are the attrs looked up in the scope
-      enclosing the attrset or [let] *)
   | Inherit_from of
       { from : expr
       ; attrs : attr iarray
       }
+
+(** The bindings of an attrset or a [let] after [Resolve], grouped by name, so that
+    evaluating them only has to make their values *)
+and layout = Types.layout =
+  { static : static_binding iarray
+  (** The bindings with static names, sorted by name without duplicates. In a recursive
+      attrset or a [let], slot [i] of its frame is [static.(i)]. *)
+  ; inherit_sources : expr iarray
+  (** The [e] of each [inherit (e) ...], evaluated once for all of its names *)
+  ; dynamic : dynamic_binding iarray
+  (** The bindings whose first name is dynamic, in order. They're added after the static
+      ones, and aren't merged with any other binding. *)
+  }
+[@@deriving sexp_of]
+
+and static_binding = Types.static_binding =
+  { name : Ident.t
+  ; value : binding_value
+  }
+[@@deriving sexp_of]
+
+and dynamic_binding = Types.dynamic_binding =
+  { attr : attr
+  ; value : binding_value
+  }
+[@@deriving sexp_of]
+
+and binding_value = Types.binding_value =
+  | Value of expr
+  (** [name = e], evaluated in the attrset's scope. Of several, the last is used. *)
+  | Inherited of expr (** [inherit name]: [name], looked up in the enclosing scope *)
+  | Inherited_from of
+      { source : int (** The index in [inherit_sources] *)
+      ; source_loc : Location.t (** That source's, for errors *)
+      ; loc : Location.t (** The name's, for errors *)
+      } (** [inherit (e) name] *)
+  | Nested of
+      { plain : plain or_null
+      (** The last [name = e], if there is one: its value must be an attrset, which the
+          nested bindings are added to *)
+      ; nested_loc : Location.t
+      (** The first nested binding's name, for the error if [plain] isn't an attrset *)
+      ; attrs : layout
+      (** The bindings [name.rest = e], as the non-recursive attrset [{ rest = e; }] *)
+      } (** Bindings [name.rest = e], which make the attrset [name] *)
+[@@deriving sexp_of]
+
+and plain = Types.plain =
+  { value : expr
+  ; loc : Location.t (** The name's *)
+  }
+[@@deriving sexp_of]
 
 and bin_op = Types.bin_op =
   | Eq

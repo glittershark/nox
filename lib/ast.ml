@@ -53,6 +53,14 @@ and expr_desc = Types.expr_desc =
       }
   | List of expr iarray
   | Attrset of attrset_expr
+  | Attrset_resolved of
+      { layout : layout
+      ; recursive : bool
+      }
+  | Let_resolved of
+      { layout : layout
+      ; body : expr
+      }
   | Select of
       { source : expr
       ; path : attr_path
@@ -84,14 +92,50 @@ and bindings = binding iarray [@@deriving sexp_of]
 and binding = Types.binding =
   | Plain of (attr_path * expr)
   | Inherit of attr iarray
-  | Inherit_resolved of
-      { attrs : attr iarray
-      ; values : expr iarray
-      }
   | Inherit_from of
       { from : expr
       ; attrs : attr iarray
       }
+[@@deriving sexp_of]
+
+and layout = Types.layout =
+  { static : static_binding iarray
+  ; inherit_sources : expr iarray
+  ; dynamic : dynamic_binding iarray
+  }
+[@@deriving sexp_of]
+
+and static_binding = Types.static_binding =
+  { name : Ident.t
+  ; value : binding_value
+  }
+[@@deriving sexp_of]
+
+and dynamic_binding = Types.dynamic_binding =
+  { attr : attr
+  ; value : binding_value
+  }
+[@@deriving sexp_of]
+
+and binding_value = Types.binding_value =
+  | Value of expr
+  | Inherited of expr
+  | Inherited_from of
+      { source : int
+      ; source_loc : Location.t [@sexp_drop_if Fn.const true]
+      ; loc : Location.t [@sexp_drop_if Fn.const true]
+      }
+  | Nested of
+      { plain : plain or_null
+      ; nested_loc : Location.t [@sexp_drop_if Fn.const true]
+      ; attrs : layout
+      }
+[@@deriving sexp_of]
+
+and plain = Types.plain =
+  { value : expr
+  ; loc : Location.t [@sexp_drop_if Fn.const true]
+  }
 [@@deriving sexp_of]
 
 and bin_op = Types.bin_op =

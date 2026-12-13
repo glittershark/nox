@@ -123,6 +123,14 @@ and expr_desc =
       }
   | List of expr iarray
   | Attrset of attrset_expr
+  | Attrset_resolved of
+      { layout : layout
+      ; recursive : bool
+      }
+  | Let_resolved of
+      { layout : layout
+      ; body : expr
+      }
   | Select of
       { source : expr
       ; path : attr_path
@@ -151,14 +159,45 @@ and bindings = binding iarray
 and binding =
   | Plain of (attr_path * expr)
   | Inherit of attr iarray
-  | Inherit_resolved of
-      { attrs : attr iarray
-      ; values : expr iarray
-      }
   | Inherit_from of
       { from : expr
       ; attrs : attr iarray
       }
+
+and layout =
+  { static : static_binding iarray
+  ; inherit_sources : expr iarray
+  ; dynamic : dynamic_binding iarray
+  }
+
+and static_binding =
+  { name : Ident.t
+  ; value : binding_value
+  }
+
+and dynamic_binding =
+  { attr : attr
+  ; value : binding_value
+  }
+
+and binding_value =
+  | Value of expr
+  | Inherited of expr
+  | Inherited_from of
+      { source : int
+      ; source_loc : Location.t
+      ; loc : Location.t
+      }
+  | Nested of
+      { plain : plain or_null
+      ; nested_loc : Location.t
+      ; attrs : layout
+      }
+
+and plain =
+  { value : expr
+  ; loc : Location.t
+  }
 
 and bin_op =
   | Eq

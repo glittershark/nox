@@ -30,6 +30,12 @@ CLOSED: [2026-11-30 Mon 14:48]
 ** TODO ~->~
 ** TODO ~//~
 ** TODO Detect infinite recursion
+** TODO Reject repeated plain bindings
+~{ a = 1; a = 2; }~ and ~let a = 1; a = 2; in a~ keep the last binding, but Nix rejects
+them with "attribute 'a' already defined" when parsing, as it does when one of them is
+~${"a"}~. ~Resolve.group_bindings~ already raises that for a clash with an ~inherit~, and
+the same check would cover these, but it needs to still allow a plain binding followed by
+nested ones, like ~a = { }; a.b = 1;~.
 * Builtins
 ** DONE ~import~
 CLOSED: [2026-12-06 Sun 17:06]
@@ -99,3 +105,8 @@ barrier, even when the barrier has nothing to do (the old value is immediate or 
 isn't marking, and the new value is immediate or the block is young). Thunk.force makes
 two such calls per thunk: about 2.7% of a sequential evaluation of lib/tests/misc.nix,
 plus 1.2% in caml_modify. Inlining the barrier's fast path would avoid most of them.
+** TODO Map.of_increasing_iterator_unchecked's ~f returns a heap tuple (janestreet/base)
+Its [f] has type [int -> 'k * 'v], so each key allocates a 3-word tuple that's discarded
+as soon as the node is made. Eval.eval_attrset builds every attrset this way: 0.52 M
+words, 1.2% of allocation, for nixpkgs' hello.drvPath. Returning the pair locally or as
+an unboxed tuple would avoid it.

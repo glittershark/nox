@@ -1479,9 +1479,6 @@ let test_locations ?file source =
           go_attr_path path;
           go e
         | Inherit attrs -> go_attr_path attrs
-        | Inherit_resolved { attrs; values } ->
-          go_attr_path attrs;
-          Iarray.iter values ~f:go
         | Inherit_from { from; attrs } ->
           go from;
           go_attr_path attrs)
@@ -1515,6 +1512,8 @@ let test_locations ?file source =
       go body
     | List es -> Iarray.iter es ~f:go
     | Attrset { attrs; recursive = _ } -> go_bindings attrs
+    (* Only [Resolve] makes these *)
+    | Attrset_resolved _ | Let_resolved _ -> assert false
     | Select { source; path; default } ->
       go source;
       go_attr_path path;
