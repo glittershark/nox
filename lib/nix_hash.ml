@@ -9,13 +9,20 @@ module Algorithm = struct
     | Sha512
   [@@deriving compare, equal, sexp_of, enumerate, globalize]
 
-  (* Nix's [parseHashAlgo]. Nix also has BLAKE3, behind an experimental feature. *)
-  let parse_exn ~loc = function
-    | "md5" -> Md5
-    | "sha1" -> Sha1
-    | "sha256" -> Sha256
-    | "sha512" -> Sha512
-    | algorithm ->
+  (* Nix's [parseHashAlgoOpt]. Nix also has BLAKE3, behind an experimental feature. *)
+  let of_string : string -> t or_null = function
+    | "md5" -> This Md5
+    | "sha1" -> This Sha1
+    | "sha256" -> This Sha256
+    | "sha512" -> This Sha512
+    | _ -> Null
+  ;;
+
+  (* Nix's [parseHashAlgo] *)
+  let parse_exn ~loc algorithm =
+    match of_string algorithm with
+    | This algorithm -> algorithm
+    | Null ->
       Diagnostic.raise
         ~loc
         [%string
@@ -67,6 +74,7 @@ type t =
 [@@deriving compare, equal, sexp_of, globalize]
 
 let algorithm t = t.algorithm
+let zero algorithm = { algorithm; raw = String.make (Algorithm.size algorithm) '\000' }
 let to_raw_string t = t.raw
 
 (* libcrypto's hashes, from nix_hash_stubs.c, which hash a string into bytes of the

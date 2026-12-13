@@ -605,6 +605,22 @@ end
 
 let error_on_function_equality = Dynamic.make false
 
+let is_null par v =
+  match recursive_force par v with
+  | Null -> true
+  | _ -> false
+;;
+
+(* Nix's [EvalState::isDerivation]: whether [attrs] has [type = "derivation"] *)
+let is_derivation par attrs =
+  match Map.find_or_null attrs Ident.Predef.type_ with
+  | Null -> false
+  | This type_ ->
+    (match recursive_force par type_ with
+     | String s | String_with_context { s; context = _ } -> String.equal s "derivation"
+     | _ -> false)
+;;
+
 let rec equal par ~loc a b =
   match a, b with
   | Thunk t1, _ -> equal par ~loc (Thunk.force par t1) b
@@ -626,12 +642,22 @@ let rec equal par ~loc a b =
   | Path p1, Path p2 -> File_path.Absolute.equal p1 p2
   | Path _, _ -> false
   | Attrs a1, Attrs a2 ->
-    Map.length a1.attrs = Map.length a2.attrs
-    && (Map.for_alli a1.attrs ~f:(fun ~key ~data ->
-          match Map.find a2.attrs key with
-          | None -> false
-          | Some data2 -> equal_or_same par ~loc data data2)
-    [@nontail])
+    (* Derivations are equal if their outputs are, which also avoids comparing their
+       cyclic attributes *)
+    (match
+       #( Map.find_or_null a1.attrs Ident.Predef.out_path
+        , Map.find_or_null a2.attrs Ident.Predef.out_path )
+     with
+     | #(This out1, This out2)
+       when is_derivation par a1.attrs && is_derivation par a2.attrs ->
+       equal par ~loc out1 out2
+     | _ ->
+       Map.length a1.attrs = Map.length a2.attrs
+       && (Map.for_alli a1.attrs ~f:(fun ~key ~data ->
+             match Map.find_or_null a2.attrs key with
+             | Null -> false
+             | This data2 -> equal_or_same par ~loc data data2)
+       [@nontail]))
   | Attrs _, _ -> false
   | List l1, List l2 ->
     Iarray.length l1 = Iarray.length l2

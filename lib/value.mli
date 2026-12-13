@@ -106,6 +106,9 @@ val force : Parallel.t @ local -> t -> t
 (** Force as many layers of thunks as necessary until a normal-form value is reached *)
 val recursive_force : Parallel.t @ local -> t -> t
 
+(** Whether the value is [null], once forced *)
+val is_null : Parallel.t @ local -> t -> bool
+
 (** Force every thunk reachable from a value through lists and attrsets, as
     [builtins.deepSeq] does, and return the value, with its outermost thunks forced. This
     terminates on cyclic values, such as derivations. Values nested more than 10,000 deep

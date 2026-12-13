@@ -15,6 +15,9 @@ module Algorithm : sig
   (** ["md5"], ["sha1"], ["sha256"] or ["sha512"] *)
   val parse_exn : loc:Location.t -> string -> t
 
+  (** [parse_exn], but [Null] for an unknown algorithm *)
+  val of_string : string -> t or_null
+
   val to_string : t -> string
 
   (** The size of a hash, in bytes *)
@@ -36,6 +39,9 @@ end
 type t : immutable_data [@@deriving compare, equal, sexp_of, globalize]
 
 val algorithm : t -> Algorithm.t
+
+(** A hash of all zero bytes, used in place of an empty hash *)
+val zero : Algorithm.t -> t
 
 (** The hash's bytes *)
 val to_raw_string : t -> string

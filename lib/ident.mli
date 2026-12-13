@@ -36,21 +36,38 @@ end
 
 (** Identifiers used by the evaluator, interned once at startup *)
 module Predef : sig
+  val all : t
   val all_outputs : t
+  val args : t
+  val builder : t
+  val content_addressed : t
+  val drv_attrs : t
+  val drv_path : t
   val functor_ : t
   val hash : t
   val hash_algo : t
+  val ignore_nulls : t
+  val impure : t
+  val json : t
   val key : t
+  val name : t
   val operator : t
   val out_path : t
+  val output_hash : t
+  val output_hash_algo : t
+  val output_hash_mode : t
+  val output_name : t
   val outputs : t
   val path : t
   val prefix : t
   val right : t
   val start_set : t
+  val structured_attrs : t
   val success : t
+  val system : t
   val to_hash_format : t
   val to_string : t
+  val type_ : t
   val value : t
   val wrong : t
 end

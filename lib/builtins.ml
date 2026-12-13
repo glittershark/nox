@@ -329,6 +329,17 @@ let toplevel_builtins =
        { attrs =
            Iarray.fold list ~init:attrs.attrs ~f:(fun set attr -> Map.remove set attr)
        })
+  ; mk1 "derivation" Derivation_builtins.derivation
+  ; mk1 "derivationStrict" Derivation_builtins.derivation_strict
+  ; (mk1 "placeholder"
+     @@ fun par ~env:_ ~loc output ->
+     (* A string that the builder replaces with the path of [output] *)
+     let output = Value.string_without_context_exn par ~loc output in
+     Value.String
+       ("/"
+        ^ Nix_hash.to_string
+            (Nix_hash.digest_string Sha256 ("nix-output:" ^ output))
+            Nix32))
   ]
 ;;
 
@@ -1172,6 +1183,36 @@ let builtins =
            Ident.Map.of_alist_exn
              [ Ident.Predef.success, Value.of_bool success; Ident.Predef.value, value ]
        })
+  ; (mk1 "unsafeDiscardOutputDependency"
+     @@ fun par ~env ~loc s ->
+     (* Depend on a derivation's file, rather than on all of its outputs *)
+     let #(s, context) =
+       Eval.coerce_to_string_with_context
+         par
+         ~env
+         ~loc
+         ~kind:Value.Coercion_kind.for_string_interpolation
+         s
+     in
+     let context =
+       match context with
+       | Null -> Null
+       | This context ->
+         let elements = String_context.elements context in
+         if not
+              (Iarray.exists elements ~f:(function
+                | Drv_deep _ -> true
+                | Opaque _ | Built _ -> false))
+         then This context
+         else
+           Iarray.fold_right elements ~init:[] ~f:(fun element acc ->
+             (match (element : String_context.Element.t) with
+              | Drv_deep { drv_path } -> String_context.Element.Opaque { path = drv_path }
+              | Opaque _ | Built _ -> element)
+             :: acc) (* TODO: Remove intermediary list *)
+           |> String_context.of_list
+     in
+     Value.create_string_with_context s context)
   ; (mk1 "unsafeDiscardStringContext"
      @@ fun par ~env ~loc s ->
      Value.String
