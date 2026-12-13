@@ -4,12 +4,20 @@ open! Ox
 module T = struct
   type t =
     { id : i64
+    ; prefix : int (** See [prefix] *)
     ; name : string
     }
 
   (* Interning makes equal names have equal ids, so only distinct identifiers need their
-     names compared *)
-  let compare a b = if I64.equal a.id b.id then 0 else String.compare a.name b.name
+     names compared, and most of those differ in their prefixes *)
+  let compare a b =
+    if I64.equal a.id b.id
+    then 0
+    else (
+      let c = Int.compare a.prefix b.prefix in
+      if c <> 0 then c else String.compare a.name b.name)
+  ;;
+
   let sexp_of_t t = String.sexp_of_t t.name
 end
 
@@ -21,11 +29,26 @@ let table : (string, t) Portable_lockfree_htbl.t =
 
 let next_id = Atomic.make 0
 
+(* The first 7 bytes of [name], padded with zeros, as a non-negative integer, so comparing
+   two prefixes compares those bytes in [String.compare]'s order. Names with equal
+   prefixes, including ["a"] and ["a\000"], still need comparing. *)
+let prefix name =
+  let len = Int.min (String.length name) 7 in
+  let rec go i acc =
+    if i = 7
+    then acc
+    else go (i + 1) ((acc lsl 8) lor if i < len then Char.to_int name.[i] else 0)
+  in
+  go 0 0
+;;
+
 let of_string name =
   match Portable_lockfree_htbl.find table name with
   | This t -> t
   | Null ->
-    let t = { id = I64.of_int (Atomic.fetch_and_add next_id 1); name } in
+    let t =
+      { id = I64.of_int (Atomic.fetch_and_add next_id 1); prefix = prefix name; name }
+    in
     (match Portable_lockfree_htbl.add table ~key:name ~data:t with
      | Null -> t
      | This t -> t)
@@ -81,7 +104,7 @@ let to_string =
   let is_valid_first_char chr =
     Char.is_alpha chr || [%equal: char] chr '_' || [%equal: char] chr '\''
   in
-  fun { name = s; id = _ } ->
+  fun { name = s; id = _; prefix = _ } ->
     if String.is_empty s
        || Core.Set.mem keywords s
        || not

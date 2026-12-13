@@ -33,3 +33,28 @@ let%expect_test "[Id_table.of_alist_exn] raises on duplicates" =
   require_does_raise (fun () -> Ident.Id_table.of_alist_exn [ x, 1; x, 2 ]);
   [%expect {| ("Ident.Id_table.of_alist_exn: duplicate" (key x)) |}]
 ;;
+
+let%expect_test "[compare] agrees with [String.compare] on names" =
+  let check a b =
+    require_equal
+      (module Int)
+      (Int.sign (Ident.compare (Ident.of_string a) (Ident.of_string b)) |> Sign.to_int)
+      (Int.sign (String.compare a b) |> Sign.to_int)
+      ~message:(Sexp.to_string [%sexp (a : string), (b : string)])
+  in
+  let%quick_test prop (a : string) (b : string) = check a b in
+  (* Names that only differ after their 7-byte prefixes, or in padding *)
+  List.iter
+    [ "abcdefgh", "abcdefgi"
+    ; "abcdefg", "abcdefgh"
+    ; "a", "a\000"
+    ; "a\000", "a\000\000"
+    ; "", "\000"
+    ; "\255", "a"
+    ; "python3Packages", "python311Packages"
+    ]
+    ~f:(fun (a, b) ->
+      check a b;
+      check b a);
+  [%expect {| |}]
+;;
