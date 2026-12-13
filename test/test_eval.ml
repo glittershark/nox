@@ -1022,6 +1022,46 @@ let%expect_test "lexical scoping" =
   [%expect {| [ 5 16 ] |}]
 ;;
 
+let%expect_test "variables in nested scopes" =
+  (* Each kind of scope has a frame: arguments, [let], [with] and [rec] *)
+  test_parse_and_eval
+    {| (x: let y = 2; in with { z = 3; }; rec { w = x + y + z; v = w; }.v) 1 |};
+  [%expect {| 6 |}];
+  test_parse_and_eval {| with { a = 1; b = 2; }; with { a = 3; }; [ a b ] |};
+  [%expect {| [ 3 2 ] |}];
+  test_parse_and_eval
+    {| let a = 1; in with { a = 2; }; let b = a; in with { a = 3; }; [ a b ] |};
+  [%expect {| [ 1 1 ] |}];
+  test_parse_and_eval {| with { true = 1; }; true |};
+  [%expect {| true |}];
+  test_parse_and_eval {| rec { a = 1; f = a: a; b = f 2; }.b |};
+  [%expect {| 2 |}];
+  test_parse_and_eval {| with { x = 1; }; { inherit x; } |};
+  [%expect {| { x = 1; } |}];
+  require_does_raise (fun () -> test_parse_and_eval {| with { }; y |});
+  [%expect
+    {|
+    error: undefined variable 'y'
+        ┌─ «string»:1:12
+      1 │   with { }; y
+        │             ^
+    (Nox.Diagnostic.Error "1:12: undefined variable 'y'")
+    |}]
+;;
+
+let%expect_test "arguments of curried functions" =
+  test_parse_and_eval
+    {| (a: { b ? a + 1, c ? b * 2 }@args: [ a b c (args.b or 0) ]) 1 { } |};
+  [%expect {| [ 1 2 4 0 ] |}];
+  test_parse_and_eval
+    {| let f = a: { b }: a + b; g = f 1; in [ (g { b = 2; }) (g { b = 3; }) ] |};
+  [%expect {| [ 3 4 ] |}];
+  (* A builtin applied to too few arguments is a function of the rest *)
+  test_parse_and_eval
+    {| let g = builtins.foldl' (a: b: a * 10 + b); h = g 1; in [ (g 0 [ 1 2 3 ]) (h [ 2 ]) ] |};
+  [%expect {| [ 123 12 ] |}]
+;;
+
 let%expect_test "assert" =
   test_parse_and_eval "assert true; 4";
   [%expect {| 4 |}];

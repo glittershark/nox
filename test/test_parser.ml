@@ -1479,12 +1479,15 @@ let test_locations ?file source =
           go_attr_path path;
           go e
         | Inherit attrs -> go_attr_path attrs
+        | Inherit_resolved { attrs; values } ->
+          go_attr_path attrs;
+          Iarray.iter values ~f:go
         | Inherit_from { from; attrs } ->
           go from;
           go_attr_path attrs)
     in
     match e.desc with
-    | Lit _ | Ident _ -> ()
+    | Lit _ | Ident _ | Var _ | With_var _ -> ()
     | String_lit { parts } | Path_lit { parts } -> go_parts parts
     | Bin_op { lhs; op = _; rhs } ->
       go lhs;

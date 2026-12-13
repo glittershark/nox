@@ -17,16 +17,6 @@ val to_string : t -> string
 (** Ordered by name *)
 include%template Comparable.S_plain [@modality portable] with type t := t
 
-(** Maps from identifiers that are cheaper than [Map]s, but can't be iterated over *)
-module Id_map : sig
-  type ident := t
-  type 'a t : immutable_data with 'a
-
-  val empty : 'a t
-  val set : 'a t -> key:ident -> data:'a -> 'a t
-  val find : 'a t -> ident -> 'a or_null
-end
-
 (** Fixed tables from identifiers, indexed directly by id. Ids are allocated sequentially,
     so a table of identifiers interned together, like at startup, is small and dense. *)
 module Id_table : sig

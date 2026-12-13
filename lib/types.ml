@@ -58,11 +58,18 @@ and builtin =
 
 (* Env *)
 and env =
-  { bindings : (value Ident.Id_map.t[@sexp.opaque])
-  ; toplevel : (value Ident.Id_table.t[@sexp.opaque])
-  ; withs : value list
-  ; directory : File_path.Absolute.t
-  }
+  | Root of
+      { toplevel : (value Ident.Id_table.t[@sexp.opaque])
+      ; directory : File_path.Absolute.t
+      }
+  | Frame1 of
+      { value : value
+      ; parent : env
+      }
+  | Frame of
+      { values : value iarray
+      ; parent : env
+      }
 
 (* Ast *)
 and expr =
@@ -73,6 +80,15 @@ and expr =
 and expr_desc =
   | Lit of value
   | Ident of Ident.t
+  | Var of
+      { ident : Ident.t
+      ; depth : int
+      ; index : int
+      }
+  | With_var of
+      { ident : Ident.t
+      ; withs : int iarray
+      }
   | String_lit of { parts : string_part iarray }
   | Path_lit of { parts : string_part iarray }
   | Bin_op of
@@ -134,6 +150,10 @@ and bindings = binding iarray
 and binding =
   | Plain of (attr_path * expr)
   | Inherit of attr iarray
+  | Inherit_resolved of
+      { attrs : attr iarray
+      ; values : expr iarray
+      }
   | Inherit_from of
       { from : expr
       ; attrs : attr iarray

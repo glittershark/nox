@@ -22,8 +22,9 @@ end
    rather than at the partial application, which is all we know about here. *)
 let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
   let nargs_in_apply = Iarray.length args_vs - first_arg in
+  let nextra = arity - nargs_in_apply in
   let extra_args =
-    Iarray.init (arity - nargs_in_apply) ~f:(fun i ->
+    Iarray.init nextra ~f:(fun i ->
       (* TODO: pre-define? *)
       Ident.of_string [%string "arg %{i#Int}"])
   in
@@ -39,7 +40,14 @@ let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
                         (if i < nargs_in_apply
                          then (* TODO: unsafe *)
                            Lit (Iarray.get args_vs (first_arg + i))
-                         else Ident (Iarray.get extra_args (i - nargs_in_apply)))
+                         else (
+                           (* Each parameter has a frame, and the last is innermost *)
+                           let extra = i - nargs_in_apply in
+                           Var
+                             { ident = Iarray.get extra_args extra
+                             ; depth = nextra - 1 - extra
+                             ; index = 0
+                             }))
                     ; loc
                     })
               }
@@ -57,6 +65,25 @@ let defined_here ~(loc : Location.t) ~(lambda_loc : Location.t) : Diagnostic.Lab
   if lambda_loc.start.pos_cnum = loc.start.pos_cnum
   then []
   else [ { loc = lambda_loc; message = "the function is defined here" } ]
+;;
+
+let unresolved ident =
+  raise_s [%message "Eval: unresolved identifier; see [Resolve]" (ident : Ident.t)]
+;;
+
+let unresolved_inherit (attrs : Ast.attr iarray) =
+  raise_s [%message "Eval: unresolved inherit; see [Resolve]" (attrs : Ast.attr iarray)]
+;;
+
+(* The values of [m], in key order *)
+let map_data m =
+  let values = Array.create ~len:(Map.length m) Value.Null in
+  let (_ : int) =
+    Map.fold m ~init:0 ~f:(fun ~key:_ ~data i ->
+      values.(i) <- data;
+      i + 1)
+  in
+  Iarray.unsafe_of_array__promise_no_mutation values
 ;;
 
 let is_interp : Ast.string_part -> bool = function
@@ -111,7 +138,9 @@ let concat_parts parts ~(value_at : (int -> Value.t) @ local) =
 let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   match expr.desc with
   | Lit v -> v
-  | Ident ident -> Env.find_exn par env ~loc:expr.loc ~ident
+  | Ident ident -> unresolved ident
+  | Var { depth; index; ident = _ } -> Env.lookup env ~depth ~index
+  | With_var { ident; withs } -> Env.find_with par env ~loc:expr.loc ~ident ~withs
   | String_lit { parts } ->
     let #(s, context) = eval_string_parts par ~env parts in
     Value.create_string_with_context s context
@@ -219,16 +248,14 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   | Lam { args; body; args_loc } -> Lambda { args; body; env; loc = args_loc }
   | Apply { func; args } -> eval_apply par ~env ~loc:expr.loc func args
   | Let { bindings; body } ->
-    let { Value.Attrs.attrs = bindings } =
-      eval_attrset par ~env ~loc:expr.loc ~recursive:true bindings
-    in
-    let env = Env.merge env bindings in
+    let #(_, env) = eval_attrset par ~env ~loc:expr.loc ~recursive:true bindings in
     eval par ~env body
   | List lst ->
     (* Elements are lazy. *)
     List (Iarray.map lst ~f:(fun expr -> delay par ~env expr))
   | Attrset { attrs; recursive } ->
-    eval_attrset par ~env ~loc:expr.loc ~recursive attrs |> Attrs
+    let #(attrs, _) = eval_attrset par ~env ~loc:expr.loc ~recursive attrs in
+    Attrs attrs
   | Select { source = source_expr; path; default } ->
     let source = eval par ~env source_expr in
     Iarray.fold_until
@@ -275,8 +302,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     Path path
   | With { attrs; body } ->
     let attrs = delay par ~env attrs in
-    let env = Env.add_with env ~attrs in
-    eval par ~env body
+    eval par ~env:(Env.bind1 env attrs) body
   | Assert { cond; body } ->
     if cond |> eval par ~env |> Value.to_bool_exn par ~loc:cond.loc
     then eval par ~env body
@@ -298,8 +324,8 @@ and eval_apply par ~env ~loc func args =
    common cases *)
 and apply1 par ~env ~loc func_v arg =
   match Value.recursive_force par func_v with
-  | Lambda { args = [: Plain ident :]; body; env = lambda_env; loc = _ } ->
-    eval par ~env:(Env.set lambda_env ~ident ~value:arg) body
+  | Lambda { args = [: Plain _ :]; body; env = lambda_env; loc = _ } ->
+    eval par ~env:(Env.bind1 lambda_env arg) body
   | Builtin (Builtin1 { name = _; impl }) -> impl par ~env ~loc arg
   | _ -> apply par ~env ~loc func_v [: arg :] ~first_arg:0
 
@@ -353,62 +379,17 @@ and apply_lambda
   let nargs_in_apply = Iarray.length args_vs - first_arg in
   let nargs_bound = Int.min nargs_in_apply nargs_in_lambda in
   let lambda_env =
-    (* The bindings are added to the map, and the environment is made once at the end *)
-    let mutable bindings = Env.bindings lambda_env in
+    let mutable lambda_env = lambda_env in
     (* TODO: do this in parallel? *)
     for i = 0 to nargs_bound - 1 do
       let value = Iarray.unsafe_get args_vs (first_arg + i) in
-      match Iarray.unsafe_get arg_names i with
-      | Plain ident -> bindings <- Ident.Id_map.set bindings ~key:ident ~data:value
-      | Formals { formals; ellipsis; as_ } ->
-        let%tydi { attrs } =
-          match Value.recursive_force par value with
-          | Attrs attrs -> attrs
-          | v ->
-            Value.type_error
-              ~loc
-              ~labels:(defined_here ~loc ~lambda_loc)
-              ~expected:"a set"
-              v
-        in
-        (* Defaults can refer to any of the formals, and to [as_], so they're evaluated in
-           the environment with all of those bound *)
-        let formals_env = Set_once.Atomic.create () in
-        if not ellipsis
-        then
-          Map.iter_keys attrs ~f:(fun name ->
-            if not (Iarray.exists formals ~f:(fun formal -> Ident.equal formal.name name))
-            then
-              Diagnostic.raise
-                ~loc
-                ~labels:(defined_here ~loc ~lambda_loc)
-                ("function called with unexpected argument "
-                 ^ Diagnostic.quote (Ident.name name)));
-        for f_idx = 0 to Iarray.length formals - 1 do
-          let%tydi { name; default } = Iarray.unsafe_get formals f_idx in
-          let value =
-            match Map.find_or_null attrs name with
-            | This v -> v
-            | Null ->
-              (match default with
-               | Null ->
-                 Diagnostic.raise
-                   ~loc
-                   ~labels:(defined_here ~loc ~lambda_loc)
-                   ("function called without required argument "
-                    ^ Diagnostic.quote (Ident.name name))
-               | This default ->
-                 Value.thunk (fun par ->
-                   eval par ~env:(Set_once.Atomic.get_exn formals_env) default))
-          in
-          bindings <- Ident.Id_map.set bindings ~key:name ~data:value
-        done;
-        (match as_ with
-         | Null -> ()
-         | This as_ -> bindings <- Ident.Id_map.set bindings ~key:as_ ~data:value);
-        Set_once.Atomic.set_exn formals_env (Env.with_bindings lambda_env bindings)
+      lambda_env
+      <- (match Iarray.unsafe_get arg_names i with
+          | Plain _ -> Env.bind1 lambda_env value
+          | Formals formals ->
+            bind_formals par ~env:lambda_env ~loc ~lambda_loc formals value)
     done;
-    Env.with_bindings lambda_env bindings
+    lambda_env
   in
   if nargs_in_apply < nargs_in_lambda
   then
@@ -425,6 +406,76 @@ and apply_lambda
     else
       (* over-application: apply the result to the remaining arguments *)
       apply par ~env ~loc res args_vs ~first_arg:(first_arg + nargs_in_lambda))
+
+(* [env] with a frame for [formals], bound to [value]: the formals in order, then [as_] *)
+and bind_formals
+  par
+  ~env
+  ~loc
+  ~lambda_loc
+  ({ formals; ellipsis; as_ } : Ast.formals)
+  value
+  =
+  let%tydi { attrs } =
+    match Value.recursive_force par value with
+    | Attrs attrs -> attrs
+    | v ->
+      Value.type_error ~loc ~labels:(defined_here ~loc ~lambda_loc) ~expected:"a set" v
+  in
+  if not ellipsis
+  then
+    Map.iter_keys attrs ~f:(fun name ->
+      if not (Iarray.exists formals ~f:(fun formal -> Ident.equal formal.name name))
+      then
+        Diagnostic.raise
+          ~loc
+          ~labels:(defined_here ~loc ~lambda_loc)
+          ("function called with unexpected argument "
+           ^ Diagnostic.quote (Ident.name name)));
+  (* Defaults can refer to any of the formals, and to [as_], so they're evaluated in the
+     frame being made, which they reach through [frame] once it's set *)
+  let uses_default ({ name; default } : Ast.formal) =
+    match default with
+    | Null -> false
+    | This _ -> not (Map.mem attrs name)
+  in
+  let frame =
+    if Iarray.exists formals ~f:uses_default
+    then This (Set_once.Atomic.create ())
+    else Null
+  in
+  let nformals = Iarray.length formals in
+  let nslots =
+    match as_ with
+    | Null -> nformals
+    | This _ -> nformals + 1
+  in
+  let values =
+    Iarray.init nslots ~f:(fun i ->
+      if i = nformals
+      then value
+      else (
+        let%tydi { name; default } = Iarray.unsafe_get formals i in
+        match Map.find_or_null attrs name with
+        | This v -> v
+        | Null ->
+          (match default, frame with
+           | Null, _ ->
+             Diagnostic.raise
+               ~loc
+               ~labels:(defined_here ~loc ~lambda_loc)
+               ("function called without required argument "
+                ^ Diagnostic.quote (Ident.name name))
+           | This default, This frame ->
+             Value.thunk (fun par ->
+               eval par ~env:(Set_once.Atomic.get_exn frame) default)
+           | This _, Null -> assert false)))
+  in
+  let env = Env.bind env values in
+  (match frame with
+   | This frame -> Set_once.Atomic.set_exn frame env
+   | Null -> ());
+  env
 
 and apply_builtin par ~env ~loc func_v (builtin : Builtin.t) args_vs ~first_arg =
   let arity =
@@ -451,46 +502,31 @@ and apply_builtin par ~env ~loc func_v (builtin : Builtin.t) args_vs ~first_arg 
       apply par ~env ~loc res args_vs ~first_arg:(first_arg + arity))
   else partially_apply ~env ~loc func_v ~arity args_vs ~first_arg
 
-and eval_attrset par ~env ~loc ~recursive bindings =
-  (* The attributes with static names. In a recursive attrset, these are in scope in the
-     bindings, and dynamic names are evaluated in that scope. *)
-  let static_set_once = Set_once.Atomic.create () in
-  (* The names in scope in the bindings, of a recursive attrset. Bindings with dynamic
-     names, like ["${x}" = ...], aren't in scope. *)
-  let scope =
-    if not recursive
-    then Ident.Set.empty
-    else
-      Iarray.fold bindings ~init:Ident.Set.empty ~f:(fun scope binding ->
-        let add scope attr =
-          match static_attr_name attr with
-          | This name -> Set.add scope name
-          | Null -> scope
-        in
-        match binding with
-        | Plain (attrpath, _) -> add scope (Iarray.get attrpath 0)
-        | Inherit attrs | Inherit_from { from = _; attrs } ->
-          Iarray.fold attrs ~init:scope ~f:add)
+(* The attrs of an attrset, and the environment its bindings are evaluated in: [env], or
+   for a recursive attrset (or a [let]), [env] with a frame of the attributes with static
+   names, in [Ident.Map] order (see [Resolve]). Dynamic names are evaluated in that
+   environment, but aren't in it. *)
+and eval_attrset par ~env ~loc ~recursive bindings : #(Value.Attrs.t * Env.t) =
+  (* The frame of a recursive attrset is made once the static attributes have been
+     collected, so the bindings reach it through this *)
+  let frame = if recursive then This (Set_once.Atomic.create ()) else Null in
+  let binding_env () =
+    match frame with
+    | This frame -> Set_once.Atomic.get_exn frame
+    | Null -> env
   in
-  let binding_env =
-    if recursive
-    then
-      (* Bound like [let], not [with], so that they take precedence over any [with] *)
-      Portable_lazy.from_fun (fun () ->
-        Env.merge env (Set_once.Atomic.get_exn static_set_once))
-    else Portable_lazy.from_val env
-  in
-  (* Like [delay ~env:binding_env], but [binding_env] can't be forced until the static
-     attributes have been collected *)
+  (* Like [delay ~env:(binding_env ())], but [binding_env ()] isn't available until the
+     static attributes have been collected *)
   let delay_binding par (expr : Ast.expr) =
-    if not recursive
-    then delay par ~env expr
-    else (
-      match expr.desc with
-      | Lit v -> v
-      (* Names other than the attrset's own resolve the same way outside of it *)
-      | Ident ident when not (Set.mem scope ident) -> delay par ~env expr
-      | _ -> Value.thunk (fun par -> eval par ~env:(Portable_lazy.force binding_env) expr))
+    match frame with
+    | Null -> delay par ~env expr
+    | This frame ->
+      (match expr.desc with
+       | Lit v -> v
+       (* A variable from outside the attrset can be looked up now *)
+       | Var { depth; index; ident = _ } when depth > 0 ->
+         Env.lookup env ~depth:(depth - 1) ~index
+       | _ -> Value.thunk (fun par -> eval par ~env:(Set_once.Atomic.get_exn frame) expr))
   in
   let already_defined ?labels ~loc (key : Ident.t) =
     Diagnostic.raise
@@ -586,13 +622,13 @@ and eval_attrset par ~env ~loc ~recursive bindings =
      [binding_env]: static names first, then dynamic ones *)
   and nested_attrs par ~init entries =
     let m = add_static par init entries in
-    add_dynamic par ~name_env:(Portable_lazy.force binding_env) m entries
+    add_dynamic par ~name_env:(binding_env ()) m entries
   in
   let entries =
     Iarray.fold_right bindings ~init:[] ~f:(fun binding entries ->
       match binding with
       | Plain (attrpath, expr) -> (Iarray.to_list attrpath, expr) :: entries
-      | Inherit _ | Inherit_from _ -> entries)
+      | Inherit _ | Inherit_resolved _ | Inherit_from _ -> entries)
   in
   (* Static names first, so that they're in scope when evaluating dynamic names *)
   let static_attrs =
@@ -603,12 +639,12 @@ and eval_attrset par ~env ~loc ~recursive bindings =
       ~f:(fun res binding ->
         match binding with
         | Plain _ -> res
-        | Inherit attrs ->
+        | Inherit attrs -> unresolved_inherit attrs
+        | Inherit_resolved { attrs; values } ->
           (* Names in [inherit] are always static; nix rejects dynamic ones *)
-          Iarray.fold attrs ~init:res ~f:(fun res (attr : Ast.attr) ->
+          Iarray.foldi attrs ~init:res ~f:(fun i res (attr : Ast.attr) ->
             let ident = eval_attr par ~env attr in
-            (* Not [Env.find_exn], which would force any [with] *)
-            let data = delay par ~env { desc = Ident ident; loc = attr.loc } in
+            let data = delay par ~env (Iarray.unsafe_get values i) in
             match Map.add res ~key:ident ~data with
             | `Ok m -> m
             | `Duplicate -> already_defined ~loc:attr.loc ident)
@@ -631,27 +667,23 @@ and eval_attrset par ~env ~loc ~recursive bindings =
             | `Duplicate -> already_defined ~loc:attr_loc ident)
           [@nontail])
   in
-  Set_once.Atomic.set_exn static_set_once static_attrs;
-  { Value.Attrs.attrs =
-      add_dynamic par ~name_env:(Portable_lazy.force binding_env) static_attrs entries
-  }
+  let binding_env =
+    match frame with
+    | Null -> env
+    | This frame ->
+      let frame_env = Env.bind env (map_data static_attrs) in
+      Set_once.Atomic.set_exn frame frame_env;
+      frame_env
+  in
+  #( { Value.Attrs.attrs = add_dynamic par ~name_env:binding_env static_attrs entries }
+   , binding_env )
 
-(* The name of [attr], if it doesn't depend on evaluation *)
+(* The name of [attr], if it doesn't depend on evaluation. [Resolve] has made every such
+   name an [Ident_attr]. *)
 and static_attr_name (attr : Ast.attr) : Ident.t or_null =
   match attr.name with
   | Ident_attr i -> This i
-  | String_attr parts ->
-    if Iarray.for_all parts ~f:(function
-         | Lit _ -> true
-         | Interp _ -> false)
-    then
-      This
-        (Ident.of_string
-           (Iarray.fold parts ~init:"" ~f:(fun acc part ->
-              match part with
-              | Lit s -> acc ^ s
-              | Interp _ -> assert false)))
-    else Null
+  | String_attr _ -> Null
 
 (* The name bound by a binding in an attrset, or [Null] if the binding should be skipped.
    A dynamic name like [${e}] that evaluates to [null] skips the binding.
@@ -902,7 +934,7 @@ and eval_cheap par ~env (expr : Ast.expr) : Value.t or_null =
   | Lit v -> This v
   | Lam _ -> This (eval par ~env expr)
   (* Looking up an identifier bound by [with] forces the attrset *)
-  | Ident ident -> Env.find_bound env ~ident
+  | Var { depth; index; ident = _ } -> This (Env.lookup env ~depth ~index)
   | _ -> Null
 
 (* Like [thunk], but evaluate [expr] immediately if that's cheap, to avoid allocating a
@@ -937,3 +969,9 @@ let maybe_autocall par ~loc value ~args =
 ;;
 
 let apply par ~env ~loc func args = apply par ~env ~loc func args
+
+let eval par ~env expr =
+  match (env : Env.t) with
+  | Root { toplevel; directory = _ } -> eval par ~env (Resolve.expr ~toplevel expr)
+  | Frame1 _ | Frame _ -> raise_s [%message "Eval.eval: the environment has frames"]
+;;

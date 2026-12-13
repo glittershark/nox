@@ -80,60 +80,6 @@ let to_string =
 
 include%template Comparable.Make_plain [@modality portable] (T)
 
-(* A little-endian Patricia tree on ids (Okasaki and Gill, "Fast Mergeable Integer Maps").
-   Branching on the lowest bit where keys differ keeps it balanced, as ids are allocated
-   sequentially. Keys are unboxed, so the bit operations don't need to untag and retag. *)
-module Id_map = struct
-  open I64.O
-
-  type 'a t =
-    | Empty
-    | Leaf of i64 * 'a
-    (* [Branch (prefix, bit, zero, one)]: every key in [zero] and [one] has the bits below
-       [bit] equal to [prefix], and [bit] clear in [zero] and set in [one] *)
-    | Branch of i64 * i64 * 'a t * 'a t
-
-  let empty = Empty
-  let is_clear key ~bit = key land bit = #0L
-  let prefix key ~bit = key land (bit - #1L)
-
-  let join key0 t0 key1 t1 =
-    let bit =
-      let diff = key0 lxor key1 in
-      diff land I64.neg diff
-    in
-    if is_clear key0 ~bit
-    then Branch (prefix key0 ~bit, bit, t0, t1)
-    else Branch (prefix key0 ~bit, bit, t1, t0)
-  ;;
-
-  let rec set_id t ~key ~data =
-    match t with
-    | Empty -> Leaf (key, data)
-    | Leaf (key', _) ->
-      if key = key' then Leaf (key, data) else join key (Leaf (key, data)) key' t
-    | Branch (prefix', bit, zero, one) ->
-      if prefix key ~bit <> prefix'
-      then join key (Leaf (key, data)) prefix' t
-      else if is_clear key ~bit
-      then Branch (prefix', bit, set_id zero ~key ~data, one)
-      else Branch (prefix', bit, zero, set_id one ~key ~data)
-  ;;
-
-  let[@inline] set t ~key ~data = set_id t ~key:key.id ~data
-
-  (* Only the leaf's key needs checking: if the key isn't in [t], whichever leaf the key's
-     bits lead to has a different key *)
-  let rec find_id t key =
-    match t with
-    | Empty -> Null
-    | Leaf (key', data) -> if key = key' then This data else Null
-    | Branch (_, bit, zero, one) -> find_id (if is_clear key ~bit then zero else one) key
-  ;;
-
-  let[@inline] find t key = find_id t key.id
-end
-
 module Id_table = struct
   type 'a t =
     { min_id : i64

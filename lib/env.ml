@@ -2,62 +2,71 @@ open! Core
 open! Import
 
 type t = Types.env =
-  { bindings : Value.t Ident.Id_map.t
-  ; toplevel : Value.t Ident.Id_table.t
-  ; withs : Value.t list
-  ; directory : File_path.Absolute.t
-  }
-[@@deriving fields ~getters]
+  | Root of
+      { toplevel : Value.t Ident.Id_table.t
+      ; directory : File_path.Absolute.t
+      }
+  | Frame1 of
+      { value : Value.t
+      ; parent : t
+      }
+  | Frame of
+      { values : Value.t iarray
+      ; parent : t
+      }
 
-let create ~directory =
-  { bindings = Ident.Id_map.empty
-  ; toplevel = Ident.Id_table.empty
-  ; withs = []
-  ; directory
-  }
+let create ~directory = Root { toplevel = Ident.Id_table.empty; directory }
+
+let with_toplevel t toplevel =
+  match t with
+  | Root { toplevel = _; directory } -> Root { toplevel; directory }
+  | Frame1 _ | Frame _ -> raise_s [%message "Env.with_toplevel: not a root"]
 ;;
 
-let with_toplevel t toplevel = { t with toplevel }
-let with_bindings t bindings = { t with bindings }
-
-let[@inline] set t ~ident ~value =
-  { t with bindings = Ident.Id_map.set t.bindings ~key:ident ~data:value }
+let rec root t =
+  match t with
+  | Root { toplevel; directory } -> #(toplevel, directory)
+  | Frame1 { parent; value = _ } | Frame { parent; values = _ } -> root parent
 ;;
 
-let add_with t ~attrs = { t with withs = attrs :: t.withs }
-
-let merge t bindings =
-  { t with
-    bindings =
-      Map.fold bindings ~init:t.bindings ~f:(fun ~key ~data bindings ->
-        Ident.Id_map.set bindings ~key ~data)
-  }
+let toplevel t =
+  let #(toplevel, _) = root t in
+  toplevel
 ;;
 
-let[@inline] find_bound t ~ident =
-  match Ident.Id_map.find t.bindings ident with
-  | This res -> This res
-  | Null -> Ident.Id_table.find t.toplevel ident
+let directory t =
+  let #(_, directory) = root t in
+  directory
 ;;
 
-let[@inline] find par t ~loc ~ident =
-  match find_bound t ~ident with
-  | This res -> This res
-  | Null ->
-    List.find_map_or_null t.withs ~f:(fun attrs ->
+let[@inline] bind t values = Frame { values; parent = t }
+let[@inline] bind1 t value = Frame1 { value; parent = t }
+
+let rec lookup t ~depth ~index =
+  match t with
+  | Frame1 { value; parent } ->
+    if depth = 0 then value else lookup parent ~depth:(depth - 1) ~index
+  | Frame { values; parent } ->
+    if depth = 0
+    then Iarray.unsafe_get values index
+    else lookup parent ~depth:(depth - 1) ~index
+  | Root _ -> raise_s [%message "Env.lookup: past the root" (depth : int) (index : int)]
+;;
+
+let find_with par t ~loc ~ident ~withs =
+  let found =
+    Iarray.find_map_or_null withs ~f:(fun depth ->
       (* TODO: A [with] of something that isn't an attrset should be reported at the
-         [with] expression, not at the identifier that made us force it. [withs] would
-         need to record where each one came from. *)
-      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
+         [with] expression, not at the identifier that made us force it. *)
+      let { Value.Attrs.attrs } =
+        Value.to_attrs_exn par ~loc (lookup t ~depth ~index:0)
+      in
       Map.find_or_null attrs ident)
-    [@nontail]
-;;
-
-let[@inline] find_exn par t ~loc ~ident =
-  match find par t ~loc ~ident with
+  in
+  match found with
+  | This v -> v
   | Null ->
     Diagnostic.raise
       ~loc
       [%string "undefined variable %{Diagnostic.quote (Ident.name ident)}"]
-  | This v -> v
 ;;

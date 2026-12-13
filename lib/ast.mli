@@ -11,6 +11,22 @@ type expr = Types.expr =
 and expr_desc = Types.expr_desc =
   | Lit of Types.value
   | Ident of Ident.t
+  (** An identifier as parsed. [Resolve] replaces it with [Var], [With_var], or a [Lit] of
+      a toplevel value, so the evaluator never sees it. *)
+  | Var of
+      { ident : Ident.t
+      ; depth : int
+      ; index : int
+      }
+  (** A variable bound by a [let], a function argument or a recursive attrset: slot
+      [index] of the frame [depth] frames out from the current one *)
+  | With_var of
+      { ident : Ident.t
+      ; withs : int iarray
+      }
+  (** A variable that isn't bound lexically, nor at the toplevel, so it's looked up in the
+      attrsets of the enclosing [with]s, which are in the frames at the depths in [withs],
+      innermost first. It's undefined if [withs] is empty or none of them has it. *)
   | String_lit of { parts : string_part iarray }
   | Path_lit of { parts : string_part iarray }
   | Bin_op of
@@ -77,6 +93,12 @@ and bindings = binding iarray [@@deriving sexp_of]
 and binding = Types.binding =
   | Plain of (attr_path * expr)
   | Inherit of attr iarray
+  | Inherit_resolved of
+      { attrs : attr iarray
+      ; values : expr iarray
+      }
+  (** An [Inherit] after [Resolve]: [values] are the attrs looked up in the scope
+      enclosing the attrset or [let] *)
   | Inherit_from of
       { from : expr
       ; attrs : attr iarray
