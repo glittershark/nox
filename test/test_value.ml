@@ -20,7 +20,9 @@ end
 let%expect_test "weird ident printing" =
   let test s = s |> Nox.Ident.of_string |> Nox.Ident.to_string |> print_endline in
   test "$";
-  [%expect {| "\$" |}];
+  [%expect {| "$" |}];
+  test "${}";
+  [%expect {| "\${}" |}];
   test "\\";
   [%expect {| "\\" |}];
   test "in";

@@ -144,17 +144,6 @@ let rec deep_seq_children ~loc par nesting v ~force : Thunk.Deep_force.t =
 
 let deep_seq par ~loc v = Thunk.deep_force par 0 v ~children:(deep_seq_children ~loc)
 
-let escape_string s =
-  let out = Buffer.create (String.length s) in
-  String.iter s ~f:(function
-    | ('"' | '$' | '\\') as c ->
-      Buffer.add_char out '\\';
-      Buffer.add_char out c
-    | '\n' -> Buffer.add_string out "\\n"
-    | c -> Buffer.add_char out c);
-  Buffer.contents out
-;;
-
 let create_string_with_context s (context : String_context.t or_null) : t =
   match context with
   | Null -> String s
@@ -192,9 +181,7 @@ let scalar_to_string : t -> string or_null = function
      prints NaN with its sign, which OCaml's [%g] doesn't. *)
   | Float f when Float.is_nan f -> This (if Float.ieee_negative f then "-nan" else "nan")
   | Float f -> This (sprintf "%g" f)
-  | String s | String_with_context { s; context = _ } ->
-    let escaped = escape_string s in
-    This [%string {|"%{escaped}"|}]
+  | String s | String_with_context { s; context = _ } -> This (Ident.string_literal s)
   | Path p -> This (File_path.Absolute.to_string p)
   | Builtin builtin -> This [%string "«primop %{Builtin.name builtin#Ident}»"]
   | Lambda _ -> This "<lambda>"

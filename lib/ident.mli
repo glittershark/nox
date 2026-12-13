@@ -14,6 +14,9 @@ val name : t -> string
 (** The identifier as it would be written in Nix source, quoted if necessary *)
 val to_string : t -> string
 
+(** A string literal for [s], escaped as Nix prints it *)
+val string_literal : string -> string
+
 (** Ordered by name *)
 include%template Comparable.S_plain [@modality portable] with type t := t
 

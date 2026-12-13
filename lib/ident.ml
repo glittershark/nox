@@ -58,11 +58,26 @@ let keywords =
     [ "assert"; "else"; "if"; "in"; "inherit"; "let"; "rec"; "then"; "with" ]
 ;;
 
+let string_literal s =
+  let out = Buffer.create (String.length s + 2) in
+  Buffer.add_char out '"';
+  String.iteri s ~f:(fun i c ->
+    match c with
+    | '"' | '\\' ->
+      Buffer.add_char out '\\';
+      Buffer.add_char out c
+    (* Only [${] would start an interpolation *)
+    | '$' when i + 1 < String.length s && Char.equal s.[i + 1] '{' ->
+      Buffer.add_string out "\\$"
+    | '\n' -> Buffer.add_string out "\\n"
+    | '\r' -> Buffer.add_string out "\\r"
+    | '\t' -> Buffer.add_string out "\\t"
+    | c -> Buffer.add_char out c);
+  Buffer.add_char out '"';
+  Buffer.contents out
+;;
+
 let to_string =
-  let escape_string =
-    String.Escaping.escape ~escapeworthy:[ '"'; '$'; '\\' ] ~escape_char:'\\'
-    |> (Staged.unstage [@mode portable])
-  in
   let is_valid_first_char chr =
     Char.is_alpha chr || [%equal: char] chr '_' || [%equal: char] chr '\''
   in
@@ -74,7 +89,7 @@ let to_string =
              && String.for_all s ~f:(fun char ->
                Char.is_alphanum char || List.mem ~equal:[%equal: char] [ '-'; '_' ] char)
             )
-    then "\"" ^ escape_string s ^ "\""
+    then string_literal s
     else s
 ;;
 
