@@ -39,7 +39,7 @@ module Sources = struct
   ;;
 
   let find t (loc : Location.t) =
-    match loc.file with
+    match Location.file loc with
     | Null -> t.string_source
     | This path ->
       Hashtbl.find_or_add t.files path ~default:(fun () ->
@@ -59,8 +59,8 @@ module Sources = struct
       | Some (`String { Grace.Source.content; name = _ } as source) ->
         (* Clamp to the source, in case it has changed since it was parsed *)
         let length = String.length content in
-        let start = Int.min loc.start.pos_cnum length in
-        let stop = Int.clamp_exn loc.end_.pos_cnum ~min:start ~max:length in
+        let start = Int.min loc.start length in
+        let stop = Int.clamp_exn loc.end_ ~min:start ~max:length in
         Some
           (Grace.Range.create
              ~source
@@ -73,7 +73,7 @@ module Sources = struct
   let describe t (loc : Location.t) =
     let line, column = Location.start_line_and_column loc in
     let file =
-      match loc.file with
+      match Location.file loc with
       | Null -> string_source_name
       | This path -> t.display_path path
     in

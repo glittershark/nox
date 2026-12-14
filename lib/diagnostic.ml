@@ -27,7 +27,7 @@ let to_string_compact { message; loc; labels = _; notes = _; catchable = _ } =
   else (
     let line, column = Location.start_line_and_column loc in
     let file =
-      match loc.file with
+      match Location.file loc with
       | Null -> ""
       | This file -> File_path.Absolute.to_string file ^ ":"
     in

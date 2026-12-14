@@ -1,6 +1,6 @@
 {
 open Core
-open Menhir_parser_portable
+open Tokens
 
 exception LexError of string
 
@@ -74,19 +74,6 @@ let unread lexbuf n =
     { lexbuf.lex_curr_p with pos_cnum = lexbuf.lex_curr_p.pos_cnum - n }
 
 
-(* Record the newlines in the current match [s], for a token that can span
-   several lines *)
-let new_lines lexbuf s =
-  let start = lexbuf.Lexing.lex_start_p.pos_cnum in
-  String.iteri s ~f:(fun i c ->
-    if Char.equal c '\n'
-    then
-      lexbuf.lex_curr_p <-
-        { lexbuf.lex_curr_p with
-          pos_lnum = lexbuf.lex_curr_p.pos_lnum + 1
-        ; pos_bol = start + i + 1
-        })
-
 let null_byte () =
   failwith
     "input string cannot be represented as Nix string because it contains null bytes"
@@ -126,7 +113,7 @@ rule token st = parse
   | whitespace+
     { token st lexbuf }
   | newline
-    { Lexing.new_line lexbuf; token st lexbuf }
+    { token st lexbuf }
   | '#' { comment st lexbuf }
   | "/*" { open_delimiter st lexbuf ~length:2; block_comment st lexbuf }
   | '(' { LPAR }
@@ -175,9 +162,8 @@ rule token st = parse
   | '"' { open_delimiter st lexbuf ~length:1; push st String; STRING_START }
   (* If the first line of an indented string is blank, it's not part of the
      string *)
-  | "''" (' '* '\n')? as s
+  | "''" (' '* '\n')?
     { open_delimiter st lexbuf ~length:2;
-      new_lines lexbuf s;
       push st Ind_string;
       IND_STRING_START
     }
@@ -209,14 +195,14 @@ rule token st = parse
   | _ as chr { illegal chr }
 
 and comment st = parse
-  | newline { Lexing.new_line lexbuf; token st lexbuf }
+  | newline { token st lexbuf }
   | eof { EOF }
   | [^ '\r' '\n']+ { comment st lexbuf }
 
 (* Block comments don't nest: the first "*/" ends the comment *)
 and block_comment st = parse
   | "*/" { close_delimiter st; token st lexbuf }
-  | newline { Lexing.new_line lexbuf; block_comment st lexbuf }
+  | newline { block_comment st lexbuf }
   | eof { unterminated st "unterminated block comment" }
   | [^ '*' '\r' '\n']+ | '*' { block_comment st lexbuf }
 
@@ -228,7 +214,7 @@ and string_token st = parse
   | "\\n" { STRING_PART "\n" }
   | "\\r" { STRING_PART "\r" }
   | "\\t" { STRING_PART "\t" }
-  | '\\' (newline as nl) { Lexing.new_line lexbuf; STRING_PART nl }
+  | '\\' (newline as nl) { STRING_PART nl }
   (* Must come before the escape rule below, which matches "\\\000" equally long *)
   | '\\'? '\000' { null_byte () }
   (* Escaped backslash, quote, dollar sign, or any other character *)
@@ -236,7 +222,7 @@ and string_token st = parse
   (* "$${" is the literal text "$${" *)
   | "$$" { STRING_PART "$$" }
   | '$' { STRING_PART "$" }
-  | newline as nl { Lexing.new_line lexbuf; STRING_PART nl }
+  | newline as nl { STRING_PART nl }
   | [^ '"' '\\' '$' '\r' '\n' '\000']+ as s { STRING_PART s }
   | eof { unterminated st "unterminated string" }
 
@@ -254,15 +240,13 @@ and ind_string_token st = parse
   | "''\\t" { IND_STRING_ESCAPE "\t" }
   | ("''\\")? '\000' { null_byte () }
   | "''\\" (_ as c)
-    { if Char.equal c '\n' then Lexing.new_line lexbuf;
-      IND_STRING_ESCAPE (String.of_char c)
-    }
+    { IND_STRING_ESCAPE (String.of_char c) }
   | '$' { STRING_PART "$" }
   | '\'' { STRING_PART "'" }
   | ( [^ '$' '\'' '\000']
     | '$' [^ '{' '\'' '\000']
     | '\'' [^ '\'' '$' '\000'] )+ as s
-    { new_lines lexbuf s; STRING_PART s }
+    { STRING_PART s }
   | eof { unterminated st "unterminated indented string" }
 
 (* The rest of a path, after the initial [PATH] token *)

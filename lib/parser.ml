@@ -22,26 +22,30 @@ let lexbuf_of_string source : Lexing.lexbuf =
   }
 ;;
 
-let parse_string ?file source =
-  let lexbuf = lexbuf_of_string source in
-  (* So that the locations in the AST carry the file name. [Location.of_positions] relies
-     on it coming from [File_path.Absolute.to_string]. *)
-  let file = Option.value_map file ~default:"" ~f:File_path.Absolute.to_string in
-  Lexing.set_filename lexbuf file;
+let parse_string ?file contents =
+  let lexbuf = lexbuf_of_string contents in
+  let source = Location.Source.create ~file:(Or_null.of_option file) contents in
   (* All of the lexer's state is in [lexbuf] and [state], which belong to this parse *)
   let state = Lexer.State.create () in
+  let loc ~start ~end_ : Location.t = { source; start; end_ } in
   (* The location of the token which was being lexed or parsed *)
   let error msg =
     Diagnostic.raise
-      ~loc:(Location.of_positions (lexbuf.lex_start_p, lexbuf.lex_curr_p))
+      ~loc:(loc ~start:lexbuf.lex_start_p.pos_cnum ~end_:lexbuf.lex_curr_p.pos_cnum)
       msg
   in
-  try Menhir_parser_portable.expr_eof (Lexer.next_token state) lexbuf with
+  let module Parser =
+    Menhir_parser_portable.Make (struct
+      let source = source
+    end)
+  in
+  try Parser.expr_eof (Lexer.next_token state) lexbuf with
   | Lexer.LexError msg -> error msg
   | Lexer.LexError_at { message; start; length } ->
-    let end_ = { start with pos_cnum = start.pos_cnum + length } in
-    Diagnostic.raise ~loc:(Location.of_positions (start, end_)) message
-  | Menhir_parser_portable.Error ->
+    Diagnostic.raise
+      ~loc:(loc ~start:start.pos_cnum ~end_:(start.pos_cnum + length))
+      message
+  | Parser.Error ->
     (match Lexing.lexeme lexbuf with
      | "" -> error "syntax error, unexpected end of file"
      | token -> error ("syntax error, unexpected " ^ Diagnostic.quote token))

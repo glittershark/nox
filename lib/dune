@@ -2,25 +2,28 @@
  (modules lexer))
 
 (menhir
- (modules menhir_parser)
+ (modules tokens)
+ (flags --only-tokens)
+ (explain false))
+
+(menhir
+ (modules tokens menhir_parser)
+ (merge_into menhir_parser)
+ (flags --external-tokens Tokens)
  (explain true))
 
-; Menhir's generated interface doesn't say that the parser is portable, and the menhir
-; stanza can't change it. So we compile the generated code a second time, against the
-; same interface with [@@ portable] added, for the compiler to check that it is. Use
+; Menhir can't mark the parser functor portable. So we compile the generated code a
+; second time, with the functor marked, for the compiler to check that it is. Use
 ; [Menhir_parser_portable], not [Menhir_parser].
 
 (rule
  (action
-  (copy menhir_parser.ml menhir_parser_portable.ml)))
-
-(rule
- (action
   (with-stdout-to
-   menhir_parser_portable.mli
-   (progn
-    (echo "@@ portable\n")
-    (cat menhir_parser.mli)))))
+   menhir_parser_portable.ml
+   (run
+    sed
+    "s/^module Make$/module (Make @ portable)/"
+    %{dep:menhir_parser.ml}))))
 
 (rule
  (action

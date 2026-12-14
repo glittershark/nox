@@ -5,22 +5,12 @@ open! Expect_test_helpers_core
    evaluation errors don't use much *)
 
 let source = "let\n  x = 1;\n  y = x + true;\nin\ny\n"
+let source_ = Nox.Location.Source.create ~file:Null source
 
 (* The location of [sub] (which must appear exactly once) in [source] *)
-let loc sub =
+let loc sub : Nox.Location.t =
   let start = String.substr_index_exn source ~pattern:sub in
-  let position cnum : Lexing.position =
-    let before = String.prefix source cnum in
-    { pos_fname = ""
-    ; pos_lnum = 1 + String.count before ~f:(Char.equal '\n')
-    ; pos_bol =
-        (match String.rindex before '\n' with
-         | Some i -> i + 1
-         | None -> 0)
-    ; pos_cnum = cnum
-    }
-  in
-  Nox.Location.of_positions (position start, position (start + String.length sub))
+  { source = source_; start; end_ = start + String.length sub }
 ;;
 
 let diagnostic =

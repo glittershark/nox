@@ -1,17 +1,3 @@
-%token EOF LPAR RPAR LCURLY RCURLY LSQUARE RSQUARE LET IN SEMI COLN PLUS
-%token MINUS IF THEN ELSE EQUAL DOT OR DOLLAR_CURLY WITH EQEQ NEQ
-%token ANDAND OROR LE GT LEQ GEQ IMPL REC INHERIT QUESTION ELLIPSIS COMMA AT
-%token STRING_START STRING_END UPDATE NOT MUL DIV CONCAT NEGATE BANG ASSERT
-%token IND_STRING_START IND_STRING_END
-%token <string> STRING_PART
-%token <string> IND_STRING_ESCAPE
-%token <string> IDENT
-%token <string> PATH
-%token PATH_END
-%token <string> SEARCH_PATH
-%token <int64> INT
-%token <float> FLOAT
-
 %right IMPL
 %left OROR
 %left ANDAND
@@ -27,19 +13,25 @@
 
 %start <Types.expr> expr_eof
 
+(* The source being parsed, which locations point into *)
+%parameter<S : sig val source : Location.Source.t end>
+
 %{
 open! Core
 
+let location ((start : Lexing.position), (end_ : Lexing.position)) : Location.t =
+  { source = S.source; start = start.pos_cnum; end_ = end_.pos_cnum }
+
 let expr loc (desc : Types.expr_desc) : Types.expr =
-  { desc; loc = Location.of_positions loc }
+  { desc; loc = location loc }
 
 (* [${e}]. It's static (the same as [a]) if [e] is a string literal without
    interpolation, like [${"a"}]. Otherwise it's represented the same way as ["${e}"]. *)
 let attr loc (name : Types.attr_name) : Types.attr =
-  { name; loc = Location.of_positions loc }
+  { name; loc = location loc }
 
 let lam loc ~args_loc args body =
-  expr loc (Lam { args; body; args_loc = Location.of_positions args_loc })
+  expr loc (Lam { args; body; args_loc = location args_loc })
   |> Ast.uncurry_lambda
 
 let dynamic_attr loc (e : Types.expr) : Types.attr =

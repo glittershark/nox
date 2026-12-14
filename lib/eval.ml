@@ -62,7 +62,7 @@ let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
    reported at the call site [loc]. Unless the call site is the function itself, as when
    autocalling a file's function. *)
 let defined_here ~(loc : Location.t) ~(lambda_loc : Location.t) : Diagnostic.Label.t list =
-  if lambda_loc.start.pos_cnum = loc.start.pos_cnum
+  if lambda_loc.start = loc.start
   then []
   else [ { loc = lambda_loc; message = "the function is defined here" } ]
 ;;
