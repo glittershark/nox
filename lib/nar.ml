@@ -85,7 +85,14 @@ let write_contents ~loc ~write ~buf path ~size =
 ;;
 
 let dump path ~loc ~write =
-  let buf = Bytes.create 65536 in
+  (* Big enough for the largest file so far, up to 64 KiB. Most files are small, and a
+     buffer that size would be allocated directly in the major heap. *)
+  let buf = ref (Bytes.create 0) in
+  let buf_for_size size =
+    let len = Int.min size 65536 in
+    if Bytes.length !buf < len then buf := Bytes.create len;
+    !buf
+  in
   let write_string s = write_string ~write s in
   let rec write_node path =
     let stats =
@@ -105,7 +112,7 @@ let dump path ~loc ~write =
        write_string "contents";
        let size = Int64.to_int_exn stats.st_size in
        write_length ~write size;
-       write_contents ~loc ~write ~buf path ~size;
+       write_contents ~loc ~write ~buf:(buf_for_size size) path ~size;
        write_padding ~write size
      | S_LNK ->
        write_string "symlink";

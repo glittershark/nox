@@ -131,17 +131,34 @@ let references t =
     ~compare:String.compare
 ;;
 
+(* [s] from [i] on, escaped, where the characters from [start] to [i] don't need escaping
+   and haven't been added yet. Runs of characters that don't need escaping are added at
+   once. *)
+let rec add_escaped buf s ~start i =
+  if i = String.length s
+  then Buffer.add_substring buf s ~pos:start ~len:(i - start)
+  else (
+    let escaped =
+      match String.unsafe_get s i with
+      | '"' -> "\\\""
+      | '\\' -> "\\\\"
+      | '\n' -> "\\n"
+      | '\r' -> "\\r"
+      | '\t' -> "\\t"
+      | _ -> ""
+    in
+    if String.is_empty escaped
+    then add_escaped buf s ~start (i + 1)
+    else (
+      Buffer.add_substring buf s ~pos:start ~len:(i - start);
+      Buffer.add_string buf escaped;
+      add_escaped buf s ~start:(i + 1) (i + 1)))
+;;
+
 (* Nix's [printString]: quoted, with escapes *)
 let add_string buf s =
   Buffer.add_char buf '"';
-  String.iter s ~f:(function
-    | ('"' | '\\') as c ->
-      Buffer.add_char buf '\\';
-      Buffer.add_char buf c
-    | '\n' -> Buffer.add_string buf "\\n"
-    | '\r' -> Buffer.add_string buf "\\r"
-    | '\t' -> Buffer.add_string buf "\\t"
-    | c -> Buffer.add_char buf c);
+  add_escaped buf s ~start:0 0;
   Buffer.add_char buf '"'
 ;;
 
