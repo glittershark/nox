@@ -5,7 +5,7 @@ open! Import
 type lambda = Types.lambda =
   { args : Ast.argument iarray
   ; body : (Ast.expr[@sexp.opaque])
-  ; env : Types.env
+  ; env : (Types.env[@sexp.opaque])
   ; loc : Location.t [@sexp_drop_if Fn.const true]
   }
 [@@deriving sexp_of]
@@ -30,19 +30,79 @@ module T = struct
     | List of t iarray
     | Lambda of lambda [@quickcheck.do_not_generate]
     | Builtin of Builtin.t [@quickcheck.do_not_generate]
-    | Thunk of t Thunk.t
-  [@@deriving sexp_of, quickcheck]
+    | Thunk of { mutable state : t Thunk.repr [@atomic] }
 
-  and attrs = Types.attrs = { attrs : t Map.M(Ident).t }
-  [@@unboxed] [@@deriving sexp_of, quickcheck ~portable]
+  and attrs = Types.attrs = { attrs : t Map.M(Ident).t } [@@unboxed]
+
+  let rec sexp_of_t : t -> Sexp.t = function
+    | Null -> Atom "Null"
+    | True -> Atom "True"
+    | False -> Atom "False"
+    | Integer i -> List [ Atom "Integer"; [%sexp_of: i64] i ]
+    | Float f -> List [ Atom "Float"; [%sexp_of: float] f ]
+    | String s -> List [ Atom "String"; [%sexp_of: string] s ]
+    | String_with_context { s; context } ->
+      List
+        [ Atom "String_with_context"
+        ; List [ Atom "s"; [%sexp_of: string] s ]
+        ; List [ Atom "context"; [%sexp_of: String_context.t] context ]
+        ]
+    | Path p -> List [ Atom "Path"; [%sexp_of: File_path.Absolute.t] p ]
+    | Attrs attrs -> List [ Atom "Attrs"; sexp_of_attrs attrs ]
+    | List l -> List [ Atom "List"; [%sexp_of: t iarray] l ]
+    | Lambda l -> List [ Atom "Lambda"; [%sexp_of: lambda] l ]
+    | Builtin b -> List [ Atom "Builtin"; [%sexp_of: Builtin.t] b ]
+    | Thunk thunk -> List [ Atom "Thunk"; Thunk.sexp_of_repr sexp_of_t thunk.state ]
+
+  and sexp_of_attrs { attrs } =
+    Sexp.List [ List [ Atom "attrs"; [%sexp_of: t Map.M(Ident).t] attrs ] ]
+  ;;
 end
 
 include T
 
-module Attrs = struct
-  type t = Types.attrs = { attrs : T.t Map.M(Ident).t }
-  [@@unboxed] [@@deriving sexp_of ~portable, quickcheck ~portable]
+let quickcheck_generator =
+  let module G = Base_quickcheck.Generator in
+  let leaves : (float * t G.t) list @ portable =
+    [ 1., (G.return [@mode portable]) Null
+    ; 1., (G.return [@mode portable]) True
+    ; 1., (G.return [@mode portable]) False
+    ; ( 1.
+      , (G.map [@mode portable]) Int64.quickcheck_generator ~f:(fun i ->
+          Integer (I64.unbox i)) )
+    ; 1., (G.map [@mode portable]) Float.gen_normal ~f:(fun f -> Float f)
+    ; 1., (G.map [@mode portable]) String.quickcheck_generator ~f:(fun s -> String s)
+    ; ( 1.
+      , (G.map [@mode portable])
+          ((G.both [@mode portable])
+             String.quickcheck_generator
+             String_context.quickcheck_generator)
+          ~f:(fun (s, context) -> String_with_context { s; context }) )
+    ; ( 1.
+      , (G.map [@mode portable]) File_path.Absolute.quickcheck_generator ~f:(fun p ->
+          Path p) )
+    ]
+  in
+  let nodes (sub : t G.t @ portable) : (float * t G.t) list @ portable =
+    [ ( 1.
+      , (G.map [@mode portable])
+          ((G.map_t_m [@mode portable]) (module Ident) Ident.quickcheck_generator sub)
+          ~f:(fun attrs -> Attrs { attrs }) )
+    ; ( 1.
+      , (G.map [@mode portable]) ((G.list [@mode portable]) sub) ~f:(fun l ->
+          List (Iarray.of_list l)) )
+    ; 1., (G.map [@mode portable]) sub ~f:(fun v -> Thunk { state = Thunk.computed v })
+    ]
+  in
+  (G.weighted_recursive_union [@mode portable]) leaves ~f:nodes
+;;
 
+let quickcheck_shrinker = Base_quickcheck.Shrinker.atomic
+
+module Attrs = struct
+  type t = Types.attrs = { attrs : T.t Map.M(Ident).t } [@@unboxed]
+
+  let sexp_of_t = T.sexp_of_attrs
   let empty = { attrs = Ident.Map.empty }
 
   let get_empty () =
@@ -76,12 +136,12 @@ module Lambda = struct
 end
 
 let force par : t -> t = function
-  | Thunk lzy -> Thunk.force par lzy
+  | Thunk thunk -> Thunk.force par [%atomic.loc thunk.state]
   | t -> t
 ;;
 
 let rec recursive_force par : t -> t = function
-  | Thunk lzy -> Thunk.force par lzy |> recursive_force par
+  | Thunk thunk -> Thunk.force par [%atomic.loc thunk.state] |> recursive_force par
   | t -> t
 ;;
 
@@ -97,7 +157,7 @@ let rec deep_force_children ~loc par nesting v ~force : Thunk.Deep_force.t =
   then Diagnostic.raise ~loc "stack overflow; max-call-depth exceeded";
   let nesting = nesting + 1 in
   match v with
-  | Thunk thunk -> force par nesting thunk
+  | Thunk _ -> force par nesting v
   | List vs ->
     Parallel.Arrays.Iarray.fold
       par
@@ -126,9 +186,16 @@ let rec deep_force_children ~loc par nesting v ~force : Thunk.Deep_force.t =
   | Builtin _ -> Thunk.Deep_force.forced
 ;;
 
+(* Where the state of the thunk [v] is *)
+let thunk_state (v : t) =
+  match v with
+  | Thunk thunk -> exclave_ [%atomic.loc thunk.state]
+  | _ -> assert false
+;;
+
 let deep_force par ~loc v =
   let v = recursive_force par v in
-  Thunk.deep_force par 0 v ~children:(deep_force_children ~loc);
+  Thunk.deep_force par 0 v ~children:(deep_force_children ~loc) ~loc:thunk_state;
   v
 ;;
 
@@ -196,8 +263,8 @@ let rec describe t =
     (match t with
      | Attrs { attrs } -> attrs_to_string attrs ~f:describe
      | List l -> list_to_string l ~f:describe
-     | Thunk lzy ->
-       (match Thunk.peek lzy with
+     | Thunk thunk ->
+       (match Thunk.peek thunk.state with
         | This v -> describe v
         | Null -> "«thunk»")
      | _ -> assert false)
@@ -442,7 +509,7 @@ let rec compare (par : Parallel.t @ local) ~loc v1 v2 =
 ;;
 
 let less_than par ~loc v1 v2 = compare par ~loc v1 v2 < 0
-let thunk f : t = Thunk (Thunk.from_fun f)
+let thunk f : t = Thunk { state = Thunk.uncomputed f }
 let of_bool b : t = if b then True else False
 
 module Round_trippable = struct
@@ -462,8 +529,9 @@ module Round_trippable = struct
     | List of T.t iarray
     | Lambda of lambda
     | Builtin of Builtin.t
-    | Thunk of T.t Thunk.t
-  [@@deriving sexp_of]
+    | Thunk of { mutable state : T.t Thunk.repr [@atomic] }
+
+  let sexp_of_t = T.sexp_of_t
 
   (* Whether we generate each constructor. This is exhaustive so that adding a constructor
      forces a decision about it, which [Variants.fold] used to do, before [ppx_variants]
@@ -522,7 +590,7 @@ module Round_trippable = struct
           (map_t_m (module Ident) Ident.quickcheck_generator sub)
           ~f:(fun attrs -> Attrs { attrs })
       ; map (list sub) ~f:(fun l -> List (Iarray.of_list l))
-      ; map (Thunk.quickcheck_generator sub) ~f:(fun l -> Thunk l)
+      ; map sub ~f:(fun v -> Thunk { state = Thunk.computed v })
       ]
     in
     recursive_union leaves ~f:nodes
@@ -623,8 +691,8 @@ let is_derivation par attrs =
 
 let rec equal par ~loc a b =
   match a, b with
-  | Thunk t1, _ -> equal par ~loc (Thunk.force par t1) b
-  | _, Thunk t2 -> equal par ~loc a (Thunk.force par t2)
+  | Thunk _, _ -> equal par ~loc (force par a) b
+  | _, Thunk _ -> equal par ~loc a (force par b)
   | Null, Null -> true
   | Null, _ -> false
   | True, True | False, False -> true

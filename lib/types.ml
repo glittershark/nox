@@ -20,10 +20,9 @@ type value =
   | List of value iarray
   | Lambda of lambda
   | Builtin of builtin
-  | Thunk of value Thunk.t
-[@@deriving sexp_of]
+  | Thunk of { mutable state : value Thunk.repr [@atomic] }
 
-and attrs = { attrs : value Ident.Map.t } [@@unboxed] [@@deriving sexp_of]
+and attrs = { attrs : value Ident.Map.t } [@@unboxed]
 
 and lambda =
   { args : argument iarray
@@ -31,7 +30,6 @@ and lambda =
   ; env : (env[@sexp.opaque])
   ; loc : Location.t
   }
-[@@deriving sexp_of]
 
 and builtin =
   | Builtin1 of
@@ -241,3 +239,53 @@ and formals =
   ; ellipsis : bool
   ; as_ : Ident.t or_null
   }
+
+let rec sexp_of_value : value -> Sexp.t = function
+  | Null -> Atom "Null"
+  | True -> Atom "True"
+  | False -> Atom "False"
+  | Integer i -> List [ Atom "Integer"; [%sexp_of: i64] i ]
+  | Float f -> List [ Atom "Float"; [%sexp_of: float] f ]
+  | String s -> List [ Atom "String"; [%sexp_of: string] s ]
+  | String_with_context { s; context } ->
+    List
+      [ Atom "String_with_context"
+      ; List [ Atom "s"; [%sexp_of: string] s ]
+      ; List [ Atom "context"; [%sexp_of: String_context.t] context ]
+      ]
+  | Path p -> List [ Atom "Path"; [%sexp_of: File_path.Absolute.t] p ]
+  | Attrs { attrs } ->
+    List
+      [ Atom "Attrs"
+      ; List [ List [ Atom "attrs"; [%sexp_of: value Ident.Map.t] attrs ] ]
+      ]
+  | List l -> List [ Atom "List"; [%sexp_of: value iarray] l ]
+  | Lambda _ -> List [ Atom "Lambda"; Atom "<opaque>" ]
+  | Builtin
+      ( Builtin1 { name; impl = _ }
+      | Builtin2 { name; impl = _ }
+      | Builtin3 { name; impl = _ } ) -> List [ Atom "Builtin"; [%sexp_of: Ident.t] name ]
+  | Thunk thunk -> List [ Atom "Thunk"; Thunk.sexp_of_repr sexp_of_value thunk.state ]
+;;
+
+let rec sexp_of_env : env -> Sexp.t = function
+  | Root { toplevel = _; directory; store = _ } ->
+    List
+      [ Atom "Root"
+      ; List [ Atom "toplevel"; Atom "<opaque>" ]
+      ; List [ Atom "directory"; [%sexp_of: File_path.Absolute.t] directory ]
+      ; List [ Atom "store"; Atom "<opaque>" ]
+      ]
+  | Frame1 { value; parent } ->
+    List
+      [ Atom "Frame1"
+      ; List [ Atom "value"; sexp_of_value value ]
+      ; List [ Atom "parent"; sexp_of_env parent ]
+      ]
+  | Frame { values; parent } ->
+    List
+      [ Atom "Frame"
+      ; List [ Atom "values"; [%sexp_of: value iarray] values ]
+      ; List [ Atom "parent"; sexp_of_env parent ]
+      ]
+;;

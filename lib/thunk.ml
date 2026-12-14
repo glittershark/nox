@@ -1,50 +1,52 @@
 open! Core
 open Await_kernel
 open! Ox
-module Awaitable = Await_sync.Await.Awaitable
+module Ivar = Await_sync.Await.Ivar
 
-(* The same state machine as [Await_sync.Lazy]:
+(* A thunk is a [repr Atomic.Loc.t] containing a lazy value.
+
+   It has the same states as [Await_sync.Lazy], represented as [repr]
 
    {v
-     [from_val]------------------------------------+--> Computed
-                                                   |
-     [from_fun] -> Uncomputed --[force]--> Computing --+--> Error
-                                   |               |
-                                   +--> Awaiters --+
+     [computed] -------------------------------------+--> Computed
+                                                     |
+     [uncomputed] -> Uncomputed --[force]--> Computing --+--> Error
+                                     |               |
+                                     +--> Waiting ---+
    v}
 
    [Computed] and [Error] are terminal, except that [deep_force] replaces [Computed] with
-   [Deeply_forced] once everything reachable from the value has been forced. [Awaiters]
-   means that another domain is waiting for the result, so it must be woken up.
+   [Deeply_forced] once everything reachable from the value has been forced. [Waiting]
+   means that other domains are waiting for the result in its ivar, which the domain
+   computing it fills. It's only allocated when that happens, which is rare.
 
    An uncomputed thunk's state is its function itself, rather than a block pointing to it,
    which saves allocating that block for every thunk. A function is a block with a closure
    (or infix) tag, which none of [state]'s constructors have, so [is_uncomputed] tells
    them apart.
 
-   The awaitable holds a [repr], which is either a [state] or a function. It mustn't have
+   The location holds a [repr], which is either a [state] or a function. It mustn't have
    type [state]: the compiler would then assume that it can't be a function, and treat
    calling it as unreachable. A [repr] is only converted to a [state] or a function once
    [is_uncomputed] has said which it is. *)
 type ('a : value_or_null) state =
   | Computing
-  | Awaiters
+  | Waiting of 'a state Ivar.t (** Filled with [Computed] or [Error] *)
   | Computed of 'a @@ contended portable
   | Deeply_forced of 'a @@ contended portable
   | Error of exn
 
-type repr : value mod contended portable
-type ('a : value_or_null) t = repr Awaitable.t
+type ('a : value_or_null) repr : value mod contended portable
 
 external repr_of_state
   : ('a : value_or_null).
-  'a state @ contended portable -> repr
+  'a state @ contended portable -> 'a repr
   @@ portable
   = "%identity"
 
 external state_of_repr
   : ('a : value_or_null).
-  repr -> 'a state @ contended portable
+  'a repr -> 'a state @ contended portable
   @@ portable
   = "%identity"
 
@@ -53,17 +55,21 @@ external state_of_repr
    so [once] is asserted away, as [Await_sync.Lazy] does. *)
 external repr_of_fun
   : ('a : value_or_null).
-  (Parallel.t @ local -> 'a @ contended portable) @ once portable -> repr
+  (Parallel.t @ local -> 'a @ contended portable) @ once portable -> 'a repr
   @@ portable
   = "%identity"
 
 external fun_of_repr
   : ('a : value_or_null).
-  repr -> (Parallel.t @ local -> 'a @ contended portable) @ portable
+  'a repr -> (Parallel.t @ local -> 'a @ contended portable) @ portable
   @@ portable
   = "%identity"
 
-external obj_of_repr : repr @ local -> Obj.t @ contended local @@ portable = "%identity"
+external obj_of_repr
+  : ('a : value_or_null).
+  'a repr @ local -> Obj.t @ contended local
+  @@ portable
+  = "%identity"
 
 (* The tag in the header of the block [obj], which is the word before it *)
 let[@inline] tag (obj : Obj.t @ contended local) =
@@ -82,62 +88,73 @@ let[@inline] is_uncomputed repr =
   Obj.is_block obj && tag obj >= Obj.closure_tag
 ;;
 
-let computing = repr_of_state Computing
-let awaiters = repr_of_state Awaiters
-let from_fun f = Awaitable.make (repr_of_fun f)
-let from_val v = Awaitable.make (repr_of_state (Computed v))
+let uncomputed f = repr_of_fun f
+let computed v = repr_of_state (Computed v)
 
-let peek t =
-  let repr = Awaitable.get t in
+let peek repr =
   if is_uncomputed repr
   then Null
   else (
     match state_of_repr repr with
     | Computed v | Deeply_forced v -> This v
-    | Computing | Awaiters | Error _ -> Null)
+    | Computing | Waiting _ | Error _ -> Null)
 ;;
 
-let rec force par t =
-  let repr = Awaitable.get t in
+let[@inline] result
+  : ('a : value_or_null). 'a state @ contended portable -> 'a @ contended portable
+  = function
+  | Computed v | Deeply_forced v -> v
+  | Error exn -> raise exn
+  | Computing | Waiting _ -> assert false
+;;
+
+let rec force par (loc : _ repr Atomic.Loc.t @ local) =
+  let repr = Atomic.Loc.get loc in
   if is_uncomputed repr
   then (
-    match Awaitable.compare_and_set t ~if_phys_equal_to:repr ~replace_with:computing with
-    | Compare_failed -> force par t
+    match
+      Atomic.Loc.compare_and_set
+        loc
+        ~if_phys_equal_to:repr
+        ~replace_with:(repr_of_state Computing)
+    with
+    | Compare_failed -> force par loc
     | Set_here ->
       let computed =
         try Computed ((fun_of_repr repr) par) with
         | exn -> Error exn
       in
-      (* Only this domain replaces [Computing], so the state was that or [Awaiters] *)
-      if phys_equal (Awaitable.exchange t (repr_of_state computed)) awaiters
-      then Awaitable.broadcast t;
-      (match computed with
-       | Computed v -> v
-       | Error exn -> raise exn
-       | Computing | Awaiters | Deeply_forced _ -> assert false))
+      (* Only this domain replaces [Computing], and others only replace it with [Waiting],
+         so the state was one of those *)
+      (match state_of_repr (Atomic.Loc.exchange loc (repr_of_state computed)) with
+       | Waiting ivar -> Ivar.fill_exn ivar computed
+       | Computing | Computed _ | Deeply_forced _ | Error _ -> ());
+      result computed)
   else (
     match state_of_repr repr with
     | Computed v | Deeply_forced v -> v
     | Error exn -> raise exn
     | Computing ->
-      (* Tell the domain computing it that someone's waiting *)
+      (* Tell the domain computing it where to put the result *)
+      let ivar = Ivar.create () in
       (match
-         Awaitable.compare_and_set t ~if_phys_equal_to:computing ~replace_with:awaiters
+         Atomic.Loc.compare_and_set
+           loc
+           ~if_phys_equal_to:repr
+           ~replace_with:(repr_of_state (Waiting ivar))
        with
-       | Compare_failed -> force par t
-       | Set_here -> wait par t)
-    | Awaiters -> wait par t)
+       | Set_here -> wait par ivar
+       | Compare_failed -> force par loc)
+    | Waiting ivar -> wait par ivar)
 
-(* Blocks until [t] is no longer [Awaiters], in the same way as [Parallel.Lazy.force] *)
-and wait par t =
+(* Blocks until [ivar] is filled, in the same way as [Parallel.Lazy.force] *)
+and wait par ivar =
   let w =
     (Await.Expert.create [@alloc stack])
       ~sync:(Parallel.sync par)
       ~terminator:Terminator.unkillable
   in
-  match Awaitable.await w t ~until_phys_unequal_to:awaiters with
-  | Signaled -> force par t
-  | Terminated -> raise Await.Terminated
+  result (Ivar.read w ivar)
 ;;
 
 module Deep_force = struct
@@ -149,93 +166,96 @@ module Deep_force = struct
   let combine = Int.min
 end
 
-(* The depth of [t] in [ancestors], the thunks being forced above it, where the last one
+(* The depth of [v] in [ancestors], the thunks being forced above it, where the last one
    has depth 0 *)
-let rec ancestor_depth ancestors t ~depth : int or_null =
+let rec ancestor_depth ancestors v ~depth : int or_null =
   match ancestors with
   | [] -> Null
   | ancestor :: ancestors ->
-    if phys_equal ancestor t
+    if phys_equal ancestor v
     then This depth
-    else ancestor_depth ancestors t ~depth:(depth - 1)
+    else ancestor_depth ancestors v ~depth:(depth - 1)
 ;;
 
-(* [t] is marked as [Deeply_forced], so that it's skipped from then on, once everything
-   reachable from it has been forced. That's only known if nothing below it reached one of
-   its own ancestors: they're still being forced, and might yet raise, and then [t] would
-   reach the error too. *)
-let rec deep_force_thunk (par : Parallel.t @ local) ctx t ~ancestors ~depth ~children
-  : Deep_force.t
+(* [v]'s thunk is marked as [Deeply_forced], so that it's skipped from then on, once
+   everything reachable from it has been forced. That's only known if nothing below it
+   reached one of its own ancestors: they're still being forced, and might yet raise, and
+   then [v] would reach the error too. *)
+let rec deep_force_thunk
+  : 'ctx ('a : value_or_null).
+  Parallel.t @ local
+  -> 'ctx
+  -> 'a @ contended portable
+  -> ancestors:'a list @ contended portable
+  -> depth:int
+  -> children:
+       (Parallel.t @ local
+        -> 'ctx
+        -> 'a @ contended portable
+        -> force:(Parallel.t @ local -> 'ctx -> 'a @ contended portable -> Deep_force.t)
+           @ portable
+        -> Deep_force.t)
+     @ portable
+  -> loc:('a @ contended portable -> 'a repr Atomic.Loc.t @ local) @ portable
+  -> Deep_force.t
   =
-  let repr = Awaitable.get t in
+  fun par ctx v ~ancestors ~depth ~children ~loc ->
+  let repr = Atomic.Loc.get (loc v) in
   let deeply_forced =
     (not (is_uncomputed repr))
     &&
     match state_of_repr repr with
     | Deeply_forced _ -> true
-    | Computing | Awaiters | Computed _ | Error _ -> false
+    | Computing | Waiting _ | Computed _ | Error _ -> false
   in
   if deeply_forced
   then Deep_force.forced
   else (
-    match ancestor_depth ancestors t ~depth:(depth - 1) with
+    match ancestor_depth ancestors v ~depth:(depth - 1) with
     | This depth -> depth
     | Null ->
       let reached =
-        children par ctx (force par t) ~force:(fun par ctx child ->
-          deep_force_thunk
-            par
-            ctx
-            child
-            ~ancestors:(t :: ancestors)
-            ~depth:(depth + 1)
-            ~children)
+        children
+          par
+          ctx
+          (force par (loc v))
+          ~force:(fun par ctx child ->
+            deep_force_thunk
+              par
+              ctx
+              child
+              ~ancestors:(v :: ancestors)
+              ~depth:(depth + 1)
+              ~children
+              ~loc)
       in
       if reached >= depth
       then (
-        (* [t] has been forced, so its state isn't uncomputed *)
-        let repr = Awaitable.get t in
+        (* [v] has been forced, so its state isn't uncomputed *)
+        let repr = Atomic.Loc.get (loc v) in
         (match state_of_repr repr with
-         | Computed v ->
+         | Computed forced ->
            (* If this fails, another domain marked it first *)
            ignore
-             (Awaitable.compare_and_set
-                t
+             (Atomic.Loc.compare_and_set
+                (loc v)
                 ~if_phys_equal_to:repr
-                ~replace_with:(repr_of_state (Deeply_forced v))
-              : Awaitable.Compare_failed_or_set_here.t)
-         | Computing | Awaiters | Deeply_forced _ | Error _ -> ());
+                ~replace_with:(repr_of_state (Deeply_forced forced))
+              : Atomic.Compare_failed_or_set_here.t)
+         | Computing | Waiting _ | Deeply_forced _ | Error _ -> ());
         Deep_force.forced)
       else reached)
 ;;
 
-let deep_force (par : Parallel.t @ local) ctx v ~children =
+let deep_force (par : Parallel.t @ local) ctx v ~children ~loc =
   ignore
-    (children par ctx v ~force:(fun par ctx t ->
-       deep_force_thunk par ctx t ~ancestors:[] ~depth:0 ~children)
+    (children par ctx v ~force:(fun par ctx v ->
+       deep_force_thunk par ctx v ~ancestors:[] ~depth:0 ~children ~loc)
      : Deep_force.t)
 ;;
 
-let sexp_of_t sexp_of_a t =
-  match peek t with
+let sexp_of_repr sexp_of_a repr =
+  match peek repr with
   | Null -> [%sexp "<thunk>"]
   | This v -> sexp_of_a v
 ;;
-
-[%%template
-[@@@mode.default p = (portable, nonportable)]
-
-let quickcheck_generator (type a : value mod contended portable) a =
-  (Quickcheck.Generator.map [@mode p]) ~f:(fun (a : a) -> from_val a) a
-;;
-
-let quickcheck_observer (type a : value mod contended portable) a =
-  (Quickcheck.Observer.unmap [@mode p]) ~f:(fun t : a -> force Parallel.sequential t) a
-;;
-
-let quickcheck_shrinker (type a : value mod contended portable) a =
-  (Quickcheck.Shrinker.map [@mode p])
-    a
-    ~f:(fun (a : a) -> from_val a)
-    ~f_inverse:(fun t : a -> force Parallel.sequential t)
-;;]

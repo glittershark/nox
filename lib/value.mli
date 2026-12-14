@@ -16,7 +16,7 @@ end
 
 module Attrs : sig
   type t = Types.attrs = { attrs : Types.value Ident.Map.t }
-  [@@unboxed] [@@deriving sexp_of, quickcheck]
+  [@@unboxed] [@@deriving sexp_of]
 
   val empty : t
   val get_empty : unit -> t
@@ -42,8 +42,8 @@ type t = Types.value =
   | List of t iarray
   | Lambda of Lambda.t
   | Builtin of Types.builtin
-  | Thunk of t Thunk.t
-[@@deriving sexp_of, quickcheck]
+  | Thunk of { mutable state : t Thunk.repr [@atomic] }
+[@@deriving sexp_of, quickcheck ~generator ~shrinker]
 
 val thunk : (Parallel.t @ local -> t) @ once portable -> t
 
