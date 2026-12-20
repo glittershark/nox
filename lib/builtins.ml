@@ -371,7 +371,8 @@ let toplevel_builtins =
 ;;
 
 let builtins =
-  [ (mk2 "addErrorContext"
+  [ (mk2 "add" @@ strict2 @@ fun par ~env:_ ~loc #(a, b) -> Value.add par ~loc a b)
+  ; (mk2 "addErrorContext"
      @@ fun par ~env ~loc #(message, v) ->
      (* Only forcing [v] is in the context, and the message is only evaluated if that
         raises *)

@@ -439,6 +439,8 @@ let plus par ~loc v1 v2 =
   | #(v1, v2) -> arith_forced ~loc v1 v2 ~op:"+" ~int:Checked.add ~float:Float.( + )
 ;;
 
+let add par ~loc v1 v2 = arith par ~loc v1 v2 ~op:"+" ~int:Checked.add ~float:Float.( + )
+
 let minus par ~loc v1 v2 =
   arith par ~loc v1 v2 ~op:"-" ~int:Checked.sub ~float:Float.( - )
 ;;

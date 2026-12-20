@@ -2156,6 +2156,60 @@ let%expect_test "builtins.addErrorContext" =
     |}]
 ;;
 
+let%expect_test "builtins.add" =
+  test_parse_and_eval "builtins.add 1 2";
+  [%expect {| 3 |}];
+  test_parse_and_eval "builtins.add 1 2.5";
+  [%expect {| 3.5 |}];
+  test_parse_and_eval "builtins.add 1.5 2";
+  [%expect {| 3.5 |}];
+  test_parse_and_eval "builtins.add 1.5 2.25";
+  [%expect {| 3.75 |}];
+  test_parse_and_eval "builtins.add (-3) 1";
+  [%expect {| -2 |}];
+  (* Partially applied *)
+  test_parse_and_eval "map (builtins.add 10) [ 1 2 3 ]";
+  [%expect {| [ 11 12 13 ] |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.add 9223372036854775807 1");
+  [%expect
+    {|
+    error: integer overflow in adding 9223372036854775807 + 1
+        ┌─ «string»:1:1
+      1 │  builtins.add 9223372036854775807 1
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: integer overflow in adding 9223372036854775807 + 1")
+    |}];
+  (* Only numbers are added: strings aren't concatenated, as they are by [+] *)
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.add "a" "b"|});
+  [%expect
+    {|
+    error: cannot add a string to a string
+        ┌─ «string»:1:1
+      1 │  builtins.add "a" "b"
+        │  ^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: cannot add a string to a string")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.add 1 "b"|});
+  [%expect
+    {|
+    error: cannot add a string to an integer
+        ┌─ «string»:1:1
+      1 │  builtins.add 1 "b"
+        │  ^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: cannot add a string to an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.add ./a "b"|});
+  [%expect
+    {|
+    error: cannot add a string to a path
+        ┌─ «string»:1:1
+      1 │  builtins.add ./a "b"
+        │  ^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: cannot add a string to a path")
+    |}]
+;;
+
 let%expect_test "builtins.getAttr" =
   test_parse_and_eval {|builtins.getAttr "a" { a = 1; b = 2; }|};
   [%expect {| 1 |}];

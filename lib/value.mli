@@ -84,6 +84,10 @@ end
     location of the operator's expression. *)
 
 val plus : Parallel.t @ local -> loc:Location.t -> t -> t -> t
+
+(** [plus] for numbers only (the semantics of [builtins.add]). *)
+val add : Parallel.t @ local -> loc:Location.t -> t -> t -> t
+
 val minus : Parallel.t @ local -> loc:Location.t -> t -> t -> t
 val div : Parallel.t @ local -> loc:Location.t -> t -> t -> t
 val mul : Parallel.t @ local -> loc:Location.t -> t -> t -> t

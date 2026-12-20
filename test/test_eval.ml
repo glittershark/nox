@@ -2039,7 +2039,8 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-arithmetic.nix)
-        (err "lib.nix:LINE:COL: error: undefined variable 'add'"))
+        (err
+         "eval-okay-arithmetic.nix:LINE:COL: error: attribute 'bitAnd' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2064,13 +2065,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-break.nix)
         (err "eval-okay-break.nix:LINE:COL: error: attribute 'break' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-builtins-add.nix)
-        (err "eval-okay-builtins-add.nix:LINE:COL: error: attribute 'add' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2109,13 +2103,6 @@ module%test Lang_tests = struct
         (path eval-okay-flake-ref-to-string.nix)
         (err
          "eval-okay-flake-ref-to-string.nix:LINE:COL: error: attribute 'flakeRefToString' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-float.nix)
-        (err "eval-okay-float.nix:LINE:COL: error: attribute 'add' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
