@@ -348,32 +348,25 @@ attr_path_elem:
   | DOLLAR_CURLY e=expr RCURLY { dynamic_attr $loc e }
   ;
 
+(* In reverse *)
 attr_path_aux:
-  | p=attr_path_aux DOT a=attr_path_elem
-    {
-      Vec.push_back p a;
-      p
-    }
-  | a=attr_path_elem
-    {
-      let p = Vec.create () in
-      Vec.push_back p a;
-      p
-    }
+  | p=attr_path_aux DOT a=attr_path_elem { a :: p }
+  | a=attr_path_elem { [ a ] }
 
 formal_set:
   | LCURLY f=formals COMMA ELLIPSIS RCURLY
-    { { formals = Vec.to_iarray f; ellipsis = true; as_ = Null } }
+    { { formals = Iarray.of_list_rev f; ellipsis = true; as_ = Null } }
   | LCURLY ELLIPSIS RCURLY
     { { formals = [: :]; ellipsis = true; as_ = Null } }
   | LCURLY f=formals COMMA? RCURLY
-    { { formals = Vec.to_iarray f; ellipsis = false; as_ = Null } }
+    { { formals = Iarray.of_list_rev f; ellipsis = false; as_ = Null } }
   | LCURLY RCURLY
     { { Ast.formals = [: :]; ellipsis = false; as_ = Null } }
 
+(* In reverse *)
 formals:
-  | accu=formals COMMA f=formal { Vec.push_back accu f; accu }
-  | f=formal { let accu = Vec.create () in Vec.push_back accu f; accu }
+  | accu=formals COMMA f=formal { f :: accu }
+  | f=formal { [ f ] }
 
 formal:
   | name=ident { { name; default = Null } }
