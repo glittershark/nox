@@ -12,3 +12,7 @@ val parse_string : ?file:File_path.Absolute.t -> string -> Ast.expr
 
 (** Parse the contents of the file at the given path *)
 val parse_file : File_path.Absolute.t -> Ast.expr
+
+module Attr_path : sig
+  val parse_string : string -> Ast.attr_path
+end

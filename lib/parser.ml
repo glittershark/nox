@@ -22,7 +22,11 @@ let lexbuf_of_string source : Lexing.lexbuf =
   }
 ;;
 
-let parse_string ?file contents =
+module type P = module type of Menhir_parser_portable.Make (struct
+    let source = Location.Source.create ~file:Null ""
+  end)
+
+let do_parse_string ?file contents parse =
   let lexbuf = lexbuf_of_string contents in
   let source = Location.Source.create ~file:(Or_null.of_option file) contents in
   (* All of the lexer's state is in [lexbuf] and [state], which belong to this parse *)
@@ -39,7 +43,7 @@ let parse_string ?file contents =
       let source = source
     end)
   in
-  try Parser.expr_eof (Lexer.next_token state) lexbuf with
+  try parse (module Parser : P) (Lexer.next_token state) lexbuf with
   | Lexer.LexError msg -> error msg
   | Lexer.LexError_at { message; start; length } ->
     Diagnostic.raise
@@ -49,6 +53,10 @@ let parse_string ?file contents =
     (match Lexing.lexeme lexbuf with
      | "" -> error "syntax error, unexpected end of file"
      | token -> error ("syntax error, unexpected " ^ Diagnostic.quote token))
+;;
+
+let parse_string ?file contents =
+  do_parse_string ?file contents (fun (module Parser : P) -> Parser.expr_eof)
 ;;
 
 let parse_file file =
@@ -62,3 +70,9 @@ let parse_file file =
   in
   parse_string ~file source
 ;;
+
+module Attr_path = struct
+  let parse_string contents =
+    do_parse_string contents (fun (module Parser : P) -> Parser.attr_path_eof)
+  ;;
+end

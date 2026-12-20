@@ -67,3 +67,22 @@ If -file is given a directory, it evaluates the `default.nix` file in that direc
   > EOF
   $ nox eval -f dir
   7
+
+# Evaluating attribute paths
+
+  $ cat > foo.nix <<EOF
+  > { x = 4;  
+  >   y.z = 7; 
+  > }
+  > EOF
+  $ nox eval -f foo.nix -attr x
+  4
+  $ nox eval -f foo.nix -attr x.y
+  error: expected a set but found an integer
+      = value: 4
+  [1]
+  $ nox eval -f foo.nix -attr y.z
+  7
+  $ nox eval -f foo.nix -attr z
+  error: attribute 'z' missing
+  [1]

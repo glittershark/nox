@@ -107,11 +107,41 @@ module Eval = struct
     ;;
   end
 
+  let maybe_select_attrset par attr value =
+    let loc = Location.none in
+    match attr with
+    | None -> value
+    | Some attr_path ->
+      Iarray.fold attr_path ~init:value ~f:(fun value (attr : Ast.attr) ->
+        let attr =
+          match attr.name with
+          | String_attr parts ->
+            Iarray.fold parts ~init:"" ~f:(fun acc part ->
+              match part with
+              | Interp _ ->
+                Diagnostic.raise ~loc "String interpolation not supported here"
+              | Lit s -> acc ^ s)
+            |> Ident.of_string
+          | Ident_attr id -> id
+        in
+        Value.Attrs.find_exn ~loc (Value.to_attrs_exn par ~loc value) attr)
+      [@nontail]
+  ;;
+
   let command =
     Command.basic
       ~summary:"Evaluate and print the result of a nix expression"
       (let%map_open.Command () = return ()
        and input = Input.param
+       and attr =
+         flag
+           "attr"
+           ~aliases:[ "-A" ]
+           (optional (Arg_type.create Parser.Attr_path.parse_string))
+           ~doc:
+             "ATTR_PATH Select an attribute from the top-level Nix expression being \
+              evaluated. The attribute path ATTR_PATH is a sequence of atribute names \
+              separated by dots."
        and autocall_args = Autocall_args.param
        and error_on_function_equality =
          flag
@@ -149,6 +179,7 @@ module Eval = struct
                match
                  eval par ~env expr
                  |> Eval.maybe_autocall par ~loc:expr.loc ~args:autocall_args
+                 |> maybe_select_attrset par attr
                  |> Value.recursive_force par
                  |> Value.to_string par
                with

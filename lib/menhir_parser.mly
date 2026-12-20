@@ -12,6 +12,7 @@
 %nonassoc NEGATE
 
 %start <Types.expr> expr_eof
+%start <Types.attr_path> attr_path_eof
 
 (* The source being parsed, which locations point into *)
 %parameter<S : sig val source : Location.Source.t end>
@@ -335,8 +336,11 @@ static_ind_string_part:
   | s=IND_STRING_ESCAPE { Escaped s }
   ;
 
+attr_path_eof:
+  p=attr_path; EOF { p }
+
 attr_path:
-  p=attr_path_aux { Vec.to_iarray p }
+  p=attr_path_aux { Iarray.of_list_rev p }
 
 (* An attribute in an attribute path, which unlike in [inherit] can be dynamic *)
 attr_path_elem:
