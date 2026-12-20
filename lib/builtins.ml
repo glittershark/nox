@@ -230,6 +230,42 @@ end
 (* SAFETY: This ref is not changed after toplevel initialization *)
 let import par ~store path = !(Obj.magic_uncontended import).portable par ~store path
 
+(* Nix's [addPath], for [builtins.path] and [builtins.filterSource]: add [path] to the
+   store, and return its store path as a string that refers to it. [filter] is a function
+   that's called with each path under [path], as a string, and what kind of file it is. *)
+let add_path par ~env ~loc ~name ~method_ ~(filter : Value.t or_null) ~hash path =
+  (* Named after the path before its symlinks are resolved *)
+  let name =
+    match name with
+    | This name -> name
+    | Null ->
+      (match File_path.Absolute.basename path with
+       | Some part -> File_path.Part.to_string part
+       | None -> "")
+  in
+  let path = Filesystem.resolve_symlinks ~loc path in
+  let filter =
+    match filter with
+    | Null -> Null
+    | This filter ->
+      This
+        (fun #(path, kind) ->
+          Eval.apply
+            par
+            ~env
+            ~loc
+            filter
+            [: String path; String (Filesystem.Entry_kind.to_string kind) :]
+          |> Value.to_bool_exn par ~loc)
+  in
+  let store_path =
+    Store.add_path_with (Env.store env) ~loc ~name ~method_ ~filter ~hash path
+  in
+  Value.create_string_with_context
+    (Store_path.to_string store_path)
+    (String_context.of_list [ Opaque { path = store_path } ])
+;;
+
 (* A builtin like [isList], which says whether its argument has a particular type *)
 let type_check name (has_type : Value.t -> bool) =
   mk1 name
@@ -723,6 +759,19 @@ let builtins =
          Eval.apply1 par ~env ~loc pred elt |> Value.to_bool_exn par ~loc)
        |> Parallel.Arrays.Iarray.to_iarray
        |> Value.List))
+  ; (mk2 "filterSource"
+     @@ fun par ~env ~loc #(filter, path) ->
+     let path = Eval.coerce_to_path par ~env ~loc path in
+     Value.check_function_exn par ~loc filter;
+     add_path
+       par
+       ~env
+       ~loc
+       ~name:Null
+       ~method_:Nar
+       ~filter:(This filter)
+       ~hash:Null
+       path [@nontail])
   ; (mk2 "findFile"
      @@ fun par ~env ~loc #(search_path, path) ->
      let entries = Search_path.of_value par ~env ~loc search_path in
@@ -1153,15 +1202,7 @@ let builtins =
        | This name -> Value.string_without_context_exn par ~loc name
        | Null -> ""
      in
-     (* Named after the path before its symlinks are resolved *)
-     let name =
-       if not (String.is_empty name)
-       then name
-       else (
-         match File_path.Absolute.basename path with
-         | Some part -> File_path.Part.to_string part
-         | None -> "")
-     in
+     let name = if String.is_empty name then Null else This name in
      let filter =
        match find "filter" with
        | This filter ->
@@ -1183,28 +1224,7 @@ let builtins =
           | "" -> This (Nix_hash.zero Sha256)
           | sha256 -> This (Nix_hash.parse_exn ~loc sha256 ~algorithm:(This Sha256)))
      in
-     let path = Filesystem.resolve_symlinks ~loc path in
-     (* The filter is called with each path as a string, and what kind of file it is *)
-     let filter =
-       match filter with
-       | Null -> Null
-       | This filter ->
-         This
-           (fun #(path, kind) ->
-             Eval.apply
-               par
-               ~env
-               ~loc
-               filter
-               [: String path; String (Filesystem.Entry_kind.to_string kind) :]
-             |> Value.to_bool_exn par ~loc)
-     in
-     let store_path =
-       Store.add_path_with (Env.store env) ~loc ~name ~method_ ~filter ~hash path
-     in
-     Value.create_string_with_context
-       (Store_path.to_string store_path)
-       (String_context.of_list [ Opaque { path = store_path } ]))
+     add_path par ~env ~loc ~name ~method_ ~filter ~hash path [@nontail])
   ; (mk1 "pathExists"
      @@ fun par ~env ~loc arg ->
      let path = Eval.coerce_to_path par ~env ~loc arg in
