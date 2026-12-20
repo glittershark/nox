@@ -645,6 +645,65 @@ let builtins =
            "'builtins.elemAt' called with index %{index#Int} on a list of size \
             %{length#Int}"]
      else Iarray.get list index)
+  ; (mk1 "fetchTarball"
+     @@ fun par ~env ~loc args ->
+     let string v = Value.string_without_context_exn par ~loc v in
+     let #(url, sha256, name) =
+       match Value.recursive_force par args with
+       | Attrs { attrs } ->
+         Map.iter_keys attrs ~f:(fun key ->
+           match Ident.name key with
+           | "url" | "sha256" | "name" -> ()
+           | name ->
+             Diagnostic.raise
+               ~loc
+               [%string "unsupported argument '%{name}' to 'fetchTarball'"]);
+         let find name =
+           match Map.find_or_null attrs (Ident.of_string name) with
+           | This v -> This (string v)
+           | Null -> Null
+         in
+         let url =
+           match find "url" with
+           | This url -> url
+           | Null -> Diagnostic.raise ~loc "'url' argument required"
+         in
+         #(url, find "sha256", find "name")
+       | url -> #(string url, Null, Null)
+     in
+     let url =
+       match String.chop_prefix url ~prefix:"channel:" with
+       | Some channel -> [%string "https://channels.nixos.org/%{channel}/nixexprs.tar.xz"]
+       | None -> url
+     in
+     let name =
+       match name with
+       | Null -> "source"
+       | This "" -> String.rsplit2 url ~on:'/' |> Option.value_map ~f:snd ~default:url
+       | This name -> name
+     in
+     let hash =
+       match sha256 with
+       | Null -> Null
+       (* An empty hash is one that isn't known yet, and fetching says what it is *)
+       | This "" -> This (Nix_hash.zero Sha256)
+       | This sha256 -> This (Nix_hash.parse_exn ~loc sha256 ~algorithm:(This Sha256))
+     in
+     let path =
+       Store.fetch_tarball
+         par
+         (Env.store env)
+         ~loc
+         ~name
+         ~url
+         ~hash:
+           (match hash with
+            | Null -> Null
+            | This hash -> This ([%globalize: Nix_hash.t] hash))
+     in
+     Value.create_string_with_context
+       (Store_path.to_string path)
+       (String_context.of_list [ Opaque { path } ]))
   ; (mk2 "filter"
      @@ fun par ~env ~loc #(pred, list) ->
      let list = Value.to_list_exn par ~loc list in

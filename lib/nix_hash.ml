@@ -7,7 +7,7 @@ module Algorithm = struct
     | Sha1
     | Sha256
     | Sha512
-  [@@deriving compare, equal, sexp_of, enumerate, globalize]
+  [@@deriving compare, equal, hash, sexp_of, enumerate, globalize]
 
   (* Nix's [parseHashAlgoOpt]. Nix also has BLAKE3, behind an experimental feature. *)
   let of_string : string -> t or_null = function
@@ -71,7 +71,7 @@ type t =
   { algorithm : Algorithm.t
   ; raw : string
   }
-[@@deriving compare, equal, sexp_of, globalize]
+[@@deriving compare, equal, hash, sexp_of, globalize]
 
 let algorithm t = t.algorithm
 let zero algorithm = { algorithm; raw = String.make (Algorithm.size algorithm) '\000' }

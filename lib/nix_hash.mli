@@ -10,7 +10,7 @@ module Algorithm : sig
     | Sha1
     | Sha256
     | Sha512
-  [@@deriving compare, equal, sexp_of, enumerate]
+  [@@deriving compare, equal, hash, sexp_of, enumerate]
 
   (** ["md5"], ["sha1"], ["sha256"] or ["sha512"] *)
   val parse_exn : loc:Location.t -> string -> t
@@ -36,7 +36,7 @@ module Format : sig
   val parse_exn : loc:Location.t -> string -> t
 end
 
-type t : immutable_data [@@deriving compare, equal, sexp_of, globalize]
+type t : immutable_data [@@deriving compare, equal, hash, sexp_of, globalize]
 
 val algorithm : t -> Algorithm.t
 
