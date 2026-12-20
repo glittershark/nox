@@ -65,3 +65,11 @@ val make_text
   -> contents:string @ local
   -> references:t iarray @ local
   -> t
+
+(** [make_text], given the SHA-256 of the contents *)
+val make_text_of_hash
+  :  loc:Location.t
+  -> name:string @ local
+  -> contents_hash:Nix_hash.t @ local
+  -> references:t iarray @ local
+  -> t

@@ -321,7 +321,11 @@ let add_derivation t ~loc (drv : Derivation.t) =
   let name = drv.name ^ ".drv" in
   let references = Derivation.references drv in
   let path =
-    Store_path.make_text ~loc ~name ~contents:(Derivation.to_aterm drv) ~references
+    Store_path.make_text_of_hash
+      ~loc
+      ~name
+      ~contents_hash:(Derivation.aterm_hash drv)
+      ~references
   in
   (* Computed now, since in read-only mode the derivation can't be read back to compute it
      when another derivation depends on it *)

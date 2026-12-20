@@ -63,6 +63,9 @@ val with_input_addressed_paths : t -> Store_path.t iarray -> t
 (** The derivation in Nix's ATerm format, as it's written to the store *)
 val to_aterm : t -> string
 
+(** The SHA-256 of [to_aterm t], without making the string *)
+val aterm_hash : t -> Nix_hash.t
+
 (** The store paths that the derivation refers to: its sources and input derivations,
     sorted, without duplicates *)
 val references : t -> Store_path.t iarray

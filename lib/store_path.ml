@@ -206,7 +206,7 @@ let make ~loc ~type_ ~hash ~(name @ local) =
 ;;
 
 (* Nix's [StoreDirConfig::makeTextPath]. The type includes the references, in order. *)
-let make_text ~loc ~(name @ local) ~(contents @ local) ~(references @ local) =
+let make_text_of_hash ~loc ~(name @ local) ~(contents_hash @ local) ~(references @ local) =
   (* ["text"], then [":"] and each reference *)
   let type_ =
     let length =
@@ -229,7 +229,15 @@ let make_text ~loc ~(name @ local) ~(contents @ local) ~(references @ local) =
        : int);
     Bytes.unsafe_to_string ~no_mutation_while_string_reachable:type_
   in
-  make ~loc ~type_ ~hash:(Nix_hash.digest_string Sha256 contents) ~name [@nontail]
+  make ~loc ~type_ ~hash:contents_hash ~name [@nontail]
+;;
+
+let make_text ~loc ~(name @ local) ~(contents @ local) ~(references @ local) =
+  make_text_of_hash
+    ~loc
+    ~name
+    ~contents_hash:(Nix_hash.digest_string Sha256 contents)
+    ~references [@nontail]
 ;;
 
 let is_derivation = Name.is_derivation

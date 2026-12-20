@@ -135,12 +135,65 @@ let references t =
     ~compare:Store_path.compare
 ;;
 
+(* Where a derivation's ATerm is written. Mostly it's only hashed, and then it goes to the
+   hash through a buffer on the stack, so that the text is never on the heap. *)
+module Sink = struct
+  type target =
+    | Hash of Nix_hash.Incremental.t
+    | Text of Buffer.t
+
+  type t =
+    { chunk : bytes (** What hasn't been hashed yet. Not used for [Text]. *)
+    ; mutable len : int (** How much of [chunk] is used *)
+    ; target : target @@ global
+    }
+
+  let chunk_size = 4096
+
+  let flush (t @ local) =
+    match t.target with
+    | Text (_ : Buffer.t) -> ()
+    | Hash hash ->
+      if t.len > 0
+      then (
+        Nix_hash.Incremental.add_substring
+          hash
+          (Bytes.unsafe_to_string ~no_mutation_while_string_reachable:t.chunk)
+          ~pos:0
+          ~len:t.len;
+        t.len <- 0)
+  ;;
+
+  let add_char (t @ local) c =
+    match t.target with
+    | Text buffer -> Buffer.add_char buffer c
+    | Hash (_ : Nix_hash.Incremental.t) ->
+      if t.len = chunk_size then flush t;
+      Bytes.unsafe_set t.chunk t.len c;
+      t.len <- t.len + 1
+  ;;
+
+  let add_substring (t @ local) s ~pos ~len =
+    match t.target with
+    | Text buffer -> Buffer.add_substring buffer s ~pos ~len
+    | Hash hash ->
+      if len > chunk_size - t.len then flush t;
+      if len >= chunk_size
+      then Nix_hash.Incremental.add_substring hash s ~pos ~len
+      else (
+        Bytes.From_string.blit ~src:s ~src_pos:pos ~dst:t.chunk ~dst_pos:t.len ~len;
+        t.len <- t.len + len)
+  ;;
+
+  let add_string (t @ local) s = add_substring t s ~pos:0 ~len:(String.length s)
+end
+
 (* [s] from [i] on, escaped, where the characters from [start] to [i] don't need escaping
    and haven't been added yet. Runs of characters that don't need escaping are added at
    once. *)
-let rec add_escaped buf s ~start i =
+let rec add_escaped (sink @ local) s ~start i =
   if i = String.length s
-  then Buffer.add_substring buf s ~pos:start ~len:(i - start)
+  then Sink.add_substring sink s ~pos:start ~len:(i - start)
   else (
     let escaped =
       match String.unsafe_get s i with
@@ -152,93 +205,112 @@ let rec add_escaped buf s ~start i =
       | _ -> ""
     in
     if String.is_empty escaped
-    then add_escaped buf s ~start (i + 1)
+    then add_escaped sink s ~start (i + 1)
     else (
-      Buffer.add_substring buf s ~pos:start ~len:(i - start);
-      Buffer.add_string buf escaped;
-      add_escaped buf s ~start:(i + 1) (i + 1)))
+      Sink.add_substring sink s ~pos:start ~len:(i - start);
+      Sink.add_string sink escaped;
+      add_escaped sink s ~start:(i + 1) (i + 1)))
 ;;
 
 (* Nix's [printString]: quoted, with escapes *)
-let add_string buf s =
-  Buffer.add_char buf '"';
-  add_escaped buf s ~start:0 0;
-  Buffer.add_char buf '"'
+let add_string (sink @ local) s =
+  Sink.add_char sink '"';
+  add_escaped sink s ~start:0 0;
+  Sink.add_char sink '"'
 ;;
 
 (* Nix's [printUnquotedString]: quoted, without escapes, for strings that are known not to
    need them, such as store paths *)
-let add_unquoted buf s =
-  Buffer.add_char buf '"';
-  Buffer.add_string buf s;
-  Buffer.add_char buf '"'
+let add_unquoted (sink @ local) s =
+  Sink.add_char sink '"';
+  Sink.add_string sink s;
+  Sink.add_char sink '"'
 ;;
 
-let add_list buf items ~(f @ local) =
-  Buffer.add_char buf '[';
+let add_list (sink @ local) items ~(f @ local) =
+  Sink.add_char sink '[';
   Iarray.iteri items ~f:(fun i item ->
-    if i > 0 then Buffer.add_char buf ',';
+    if i > 0 then Sink.add_char sink ',';
     f item);
-  Buffer.add_char buf ']'
+  Sink.add_char sink ']'
 ;;
 
-let add_pair buf (a, b) ~(f @ local) ~(g @ local) =
-  Buffer.add_char buf '(';
-  f buf a;
-  Buffer.add_char buf ',';
-  g buf b;
-  Buffer.add_char buf ')'
-;;
-
-let add_method_algo buf method_ hash =
-  Buffer.add_string buf (Method.prefix method_);
-  Buffer.add_string buf (Nix_hash.Algorithm.to_string (Nix_hash.algorithm hash))
+let add_method_algo (sink @ local) method_ hash =
+  Sink.add_string sink (Method.prefix method_);
+  Sink.add_string sink (Nix_hash.Algorithm.to_string (Nix_hash.algorithm hash))
 ;;
 
 (* Nix's [Derivation::unparse], with [input_drvs] given, so that they can be replaced with
    hashes *)
-let unparse t ~mask_outputs ~input_drvs =
-  let buf = Buffer.create 1024 in
-  Buffer.add_string buf "Derive([";
+let unparse (sink @ local) t ~mask_outputs ~input_drvs =
+  Sink.add_string sink "Derive([";
   Iarray.iteri t.outputs ~f:(fun i (name, (output : Output.t)) ->
-    if i > 0 then Buffer.add_char buf ',';
-    Buffer.add_char buf '(';
-    add_unquoted buf name;
-    Buffer.add_char buf ',';
-    add_unquoted buf (if mask_outputs then "" else Output.path output);
+    if i > 0 then Sink.add_char sink ',';
+    Sink.add_char sink '(';
+    add_unquoted sink name;
+    Sink.add_char sink ',';
+    add_unquoted sink (if mask_outputs then "" else Output.path output);
     (match output with
-     | Input_addressed _ | Deferred -> Buffer.add_string buf ",\"\",\"\""
+     | Input_addressed _ | Deferred -> Sink.add_string sink ",\"\",\"\""
      | Fixed { path = _; method_; hash } ->
-       Buffer.add_string buf ",\"";
-       add_method_algo buf method_ hash;
-       Buffer.add_string buf "\",";
-       add_unquoted buf (Nix_hash.to_string hash Base16));
-    Buffer.add_char buf ')');
-  Buffer.add_string buf "],";
-  add_list
-    buf
-    input_drvs
-    ~f:
-      (add_pair buf ~f:add_unquoted ~g:(fun buf outputs ->
-         add_list buf outputs ~f:(add_unquoted buf)));
-  Buffer.add_char buf ',';
-  add_list buf (t.input_srcs :> string iarray) ~f:(add_unquoted buf);
-  Buffer.add_char buf ',';
-  add_unquoted buf t.platform;
-  Buffer.add_char buf ',';
-  add_string buf t.builder;
-  Buffer.add_char buf ',';
-  add_list buf t.args ~f:(add_string buf);
-  Buffer.add_char buf ',';
-  add_list buf t.env ~f:(fun (name, value) ->
-    let value = if mask_outputs && is_output t name then "" else value in
-    add_pair buf (name, value) ~f:add_string ~g:add_string);
-  Buffer.add_char buf ')';
-  Buffer.contents buf
+       Sink.add_string sink ",\"";
+       add_method_algo sink method_ hash;
+       Sink.add_string sink "\",";
+       add_unquoted sink (Nix_hash.to_string hash Base16));
+    Sink.add_char sink ')');
+  Sink.add_string sink "],";
+  add_list sink input_drvs ~f:(fun (drv, outputs) ->
+    Sink.add_char sink '(';
+    add_unquoted sink drv;
+    Sink.add_char sink ',';
+    add_list sink outputs ~f:(fun output -> add_unquoted sink output);
+    Sink.add_char sink ')');
+  Sink.add_char sink ',';
+  add_list sink (t.input_srcs :> string iarray) ~f:(fun src -> add_unquoted sink src);
+  Sink.add_char sink ',';
+  add_unquoted sink t.platform;
+  Sink.add_char sink ',';
+  add_string sink t.builder;
+  Sink.add_char sink ',';
+  add_list sink t.args ~f:(fun arg -> add_string sink arg);
+  Sink.add_char sink ',';
+  add_list sink t.env ~f:(fun (name, value) ->
+    Sink.add_char sink '(';
+    add_string sink name;
+    Sink.add_char sink ',';
+    add_string sink (if mask_outputs && is_output t name then "" else value);
+    Sink.add_char sink ')');
+  Sink.add_char sink ')'
+;;
+
+(* The SHA-256 of the ATerm that [unparse] writes *)
+let unparse_hash t ~mask_outputs ~input_drvs =
+  let hash = Nix_hash.Incremental.create Sha256 in
+  let sink =
+    stack_
+      { Sink.chunk = (Bytes.create [@alloc stack]) Sink.chunk_size
+      ; len = 0
+      ; target = Hash hash
+      }
+  in
+  unparse sink t ~mask_outputs ~input_drvs;
+  Sink.flush sink;
+  Nix_hash.Incremental.finish hash
 ;;
 
 let to_aterm t =
+  let buffer = Buffer.create 1024 in
+  let sink = stack_ { Sink.chunk = Bytes.create 0; len = 0; target = Text buffer } in
   unparse
+    sink
+    t
+    ~mask_outputs:false
+    ~input_drvs:(t.input_drvs :> (string * string iarray) iarray);
+  Buffer.contents buffer
+;;
+
+let aterm_hash t =
+  unparse_hash
     t
     ~mask_outputs:false
     ~input_drvs:(t.input_drvs :> (string * string iarray) iarray)
@@ -309,6 +381,6 @@ let hash_modulo t ~loc ~mask_outputs ~input_hashes =
               [%string "no hash for output '%{output}' of derivation '%{t.name}'"]))
       |> group_by_key ~compare:String.compare
     in
-    let hash = sha256 (unparse t ~mask_outputs ~input_drvs) in
+    let hash = unparse_hash t ~mask_outputs ~input_drvs in
     Iarray.map t.outputs ~f:(fun (name, _) -> name, hash))
 ;;
