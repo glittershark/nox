@@ -575,6 +575,24 @@ let%expect_test "string interpolation uses weak coercion" =
     |}]
 ;;
 
+let%expect_test "builtins.langVersion" =
+  (* Not compared against nix, since that depends on which version is installed *)
+  test_parse_and_eval ~compare_against_nix:false "builtins.langVersion";
+  [%expect {| 6 |}];
+  test_parse_and_eval ~compare_against_nix:false "builtins.langVersion >= 5";
+  [%expect {| true |}];
+  (* It's only available under [builtins] *)
+  require_does_raise (fun () -> test_parse_and_eval "langVersion");
+  [%expect
+    {|
+    error: undefined variable 'langVersion'
+        ┌─ «string»:1:1
+      1 │  langVersion
+        │  ^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: undefined variable 'langVersion'")
+    |}]
+;;
+
 let%expect_test "builtins.nixVersion" =
   (* Not compared against nix, since that depends on which version is installed *)
   test_parse_and_eval ~compare_against_nix:false "builtins.nixVersion";

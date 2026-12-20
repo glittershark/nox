@@ -1070,6 +1070,8 @@ let builtins =
   ; (mk1 "length"
      @@ fun par ~env:_ ~loc list ->
      Value.of_int (Iarray.length (Value.to_list_exn par ~loc list)))
+  ; (* The version of the language, as of the nix whose behaviour we implement *)
+    Ident.of_string "langVersion", Value.of_int 6
   ; (mk2 "lessThan"
      @@ strict2
      @@ fun par ~env ~loc #(x, y) -> Value.of_bool (Value.less_than par ~loc x y))
