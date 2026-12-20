@@ -19,3 +19,8 @@ directory:
   > EOF
   $ nox eval -expr 'import ./outer/inner'
   3
+
+Importing a set with an outPath attribute works:
+
+  $ nox eval -expr "import { outPath = \"$(pwd)/one.nix\"; }"
+  1

@@ -311,7 +311,8 @@ let toplevel_builtins =
   ; Ident.of_string "null", Null
   ; (mk1 "import"
      @@ fun par ~env ~loc arg ->
-     let path = Value.to_path_exn par ~loc arg in
+     (* TODO: Realise path *)
+     let path = Eval.coerce_to_path par ~env ~loc arg in
      match import par ~store:(Env.store env) path with
      | value -> value
      (* TODO: Other errors from reading the file, such as [Unix_error]s, aren't located
