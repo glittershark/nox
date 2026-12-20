@@ -4,7 +4,7 @@ open! Core
 
 (** Source code that was parsed, which locations point into *)
 module Source : sig
-  type t : immutable_data
+  type t : value mod contended portable
 
   (** The source [contents], from [file], or not from a file if it's [Null] *)
   val create : file:File_path.Absolute.t or_null -> string -> t

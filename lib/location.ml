@@ -3,12 +3,10 @@ open! Core
 module Source = struct
   type t =
     { file : File_path.Absolute.t or_null
-    ; line_starts : int iarray
-    (** The offset of the start of each line: 0, then after each ["\r\n"], ["\r"] or
-        ["\n"] *)
+    ; line_starts : int iarray Portable_lazy.t (** The offset of the start of each line *)
     }
 
-  let create ~file contents =
+  let line_starts contents =
     let len = String.length contents in
     let n_lines =
       let mutable n = 1 in
@@ -32,24 +30,29 @@ module Source = struct
         line <- line + 1
       | _ -> ()
     done;
-    { file; line_starts = Iarray.unsafe_of_array__promise_no_mutation line_starts }
+    Iarray.unsafe_of_array__promise_no_mutation line_starts
+  ;;
+
+  let create ~file contents =
+    { file; line_starts = Portable_lazy.from_fun (fun () -> line_starts contents) }
   ;;
 
   let file t = t.file
-  let none = { file = Null; line_starts = [: 0 :] }
+  let none = { file = Null; line_starts = Portable_lazy.from_val [: 0 :] }
 
   (* The 1-based line and column of [offset] *)
   let line_and_column t offset =
+    let line_starts = Portable_lazy.force t.line_starts in
     (* The last line that starts at or before [offset] *)
     let rec search lo hi =
       if hi - lo <= 1
       then lo
       else (
         let mid = (lo + hi) / 2 in
-        if Iarray.get t.line_starts mid <= offset then search mid hi else search lo mid)
+        if Iarray.get line_starts mid <= offset then search mid hi else search lo mid)
     in
-    let line = search 0 (Iarray.length t.line_starts) in
-    line + 1, offset - Iarray.get t.line_starts line + 1
+    let line = search 0 (Iarray.length line_starts) in
+    line + 1, offset - Iarray.get line_starts line + 1
   ;;
 end
 
