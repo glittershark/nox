@@ -10,7 +10,7 @@ module Method : sig
   type t =
     | Flat (** The hash of a single file's contents *)
     | Nar (** The hash of the output serialised as a NAR *)
-  [@@deriving equal, sexp_of]
+  [@@deriving compare, equal, hash, sexp_of]
 end
 
 module Output : sig

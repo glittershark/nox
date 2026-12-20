@@ -27,14 +27,34 @@ val read_only : unit -> t
     isn't valid in a store path. *)
 val add_path : t -> loc:Location.t -> File_path.Absolute.t -> Store_path.t
 
+(** Nix's [addPath], exposed as [builtins.path]. This is like [add_path], but the store
+    path is named [name], and:
+
+    - If [method_] is [Flat], [path] must be a regular file, and its contents are hashed
+      instead of its NAR.
+    - If [filter] returns [false] for a file under [path], that file is skipped.
+    - If [hash] is given and its store path already exists, [path] isn't read. Otherwise,
+      it's an error if [path]'s hash isn't [hash].
+
+    Raises a diagnostic at [loc] as [add_path] does. *)
+val add_path_with
+  :  t
+  -> loc:Location.t
+  -> name:string
+  -> method_:Derivation.Method.t
+  -> filter:(#(string * Filesystem.Entry_kind.t) -> bool) or_null @ local
+  -> hash:Nix_hash.t or_null @ local
+  -> File_path.Absolute.t
+  -> Store_path.t
+
 (** The fetching part of [builtins.fetchTarball]: download the tarball at [url], unpack
     it, add what's in it to the real store as [name], and return its store path. If
     everything in the tarball is in one directory, that directory's contents are added,
     without the directory. This is done even by a read-only store, since what's fetched
     has to be there to be read.
 
-    With [hash], the hash of the NAR of the unpacked tarball, nothing is fetched if the
-    store path is already there, and it's an error if what's fetched has a different hash.
+    If [hash] is given and its store path already exists, nothing is fetched. Otherwise,
+    it's an error if the unpacked tarball's NAR hash isn't [hash].
 
     Each tarball is fetched once: fetching it again returns the same store path.
 

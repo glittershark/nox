@@ -20,6 +20,8 @@ module Entry_kind : sig
     | Symlink
     | Unknown (** Anything else, such as a FIFO or a device *)
 
+  val of_file_kind : Core_unix.file_kind -> t
+
   (** As [builtins.readDir] names it: ["regular"], ["directory"], ["symlink"] or
       ["unknown"] *)
   val to_string : t -> string

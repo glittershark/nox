@@ -84,7 +84,7 @@ let write_contents ~loc ~write ~buf path ~size =
     raise exn
 ;;
 
-let dump path ~loc ~write =
+let dump path ~loc ~filter ~write =
   (* Big enough for the largest file so far, up to 64 KiB. Most files are small, and a
      buffer that size would be allocated directly in the major heap. *)
   let buf = ref (Bytes.create 0) in
@@ -94,12 +94,12 @@ let dump path ~loc ~write =
     !buf
   in
   let write_string s = write_string ~write s in
-  let rec write_node path =
-    let stats =
-      try Core_unix.lstat path with
-      | Core_unix.Unix_error (error, _, _) ->
-        unix_error ~loc ~what:"getting status of" path error
-    in
+  let lstat path =
+    try Core_unix.lstat path with
+    | Core_unix.Unix_error (error, _, _) ->
+      unix_error ~loc ~what:"getting status of" path error
+  in
+  let rec write_node path (stats : Core_unix.stats) =
     write_string "(";
     write_string "type";
     (match stats.st_kind with
@@ -126,13 +126,23 @@ let dump path ~loc ~write =
      | S_DIR ->
        write_string "directory";
        List.iter (directory_entries ~loc path) ~f:(fun name ->
-         write_string "entry";
-         write_string "(";
-         write_string "name";
-         write_string name;
-         write_string "node";
-         write_node (path ^ "/" ^ name);
-         write_string ")")
+         let path = path ^ "/" ^ name in
+         let stats = lstat path in
+         let is_included =
+           match filter with
+           | Null -> true
+           | This filter ->
+             filter #(path, Filesystem.Entry_kind.of_file_kind stats.st_kind)
+         in
+         if is_included
+         then (
+           write_string "entry";
+           write_string "(";
+           write_string "name";
+           write_string name;
+           write_string "node";
+           write_node path stats;
+           write_string ")"))
      | S_CHR | S_BLK | S_FIFO | S_SOCK ->
        Diagnostic.raise
          ~loc
@@ -140,5 +150,6 @@ let dump path ~loc ~write =
     write_string ")"
   in
   write_string "nix-archive-1";
-  write_node (File_path.Absolute.to_string path) [@nontail]
+  let path = File_path.Absolute.to_string path in
+  write_node path (lstat path) [@nontail]
 ;;

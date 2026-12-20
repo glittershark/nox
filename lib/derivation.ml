@@ -5,7 +5,7 @@ module Method = struct
   type t =
     | Flat
     | Nar
-  [@@deriving equal, sexp_of]
+  [@@deriving compare, equal, hash, sexp_of]
 
   (* Nix's [ContentAddressMethod::renderPrefix] *)
   let prefix = function

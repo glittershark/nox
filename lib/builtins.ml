@@ -1099,6 +1099,82 @@ let builtins =
              ; Ident.Predef.wrong, Value.List (extract falses)
              ]
        })
+  ; (mk1 "path"
+     @@ fun par ~env ~loc args ->
+     let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc args in
+     Map.iter_keys attrs ~f:(fun key ->
+       match Ident.name key with
+       | "path" | "name" | "filter" | "recursive" | "sha256" -> ()
+       | name ->
+         Diagnostic.raise
+           ~loc
+           [%string "unsupported argument '%{name}' to 'builtins.path'"]);
+     let find name = Map.find_or_null attrs (Ident.of_string name) in
+     let path =
+       match find "path" with
+       | This path -> Eval.coerce_to_path par ~env ~loc path
+       | Null ->
+         Diagnostic.raise
+           ~loc
+           "missing required 'path' attribute in the first argument to 'builtins.path'"
+     in
+     let name =
+       match find "name" with
+       | This name -> Value.string_without_context_exn par ~loc name
+       | Null -> ""
+     in
+     (* Named after the path before its symlinks are resolved *)
+     let name =
+       if not (String.is_empty name)
+       then name
+       else (
+         match File_path.Absolute.basename path with
+         | Some part -> File_path.Part.to_string part
+         | None -> "")
+     in
+     let filter =
+       match find "filter" with
+       | This filter ->
+         Value.check_function_exn par ~loc filter;
+         This filter
+       | Null -> Null
+     in
+     let method_ : Derivation.Method.t =
+       match find "recursive" with
+       | This recursive when not (Value.to_bool_exn par ~loc recursive) -> Flat
+       | _ -> Nar
+     in
+     let hash =
+       match find "sha256" with
+       | Null -> Null
+       | This sha256 ->
+         (match Value.string_without_context_exn par ~loc sha256 with
+          (* An empty hash is one that isn't known yet *)
+          | "" -> This (Nix_hash.zero Sha256)
+          | sha256 -> This (Nix_hash.parse_exn ~loc sha256 ~algorithm:(This Sha256)))
+     in
+     let path = Filesystem.resolve_symlinks ~loc path in
+     (* The filter is called with each path as a string, and what kind of file it is *)
+     let filter =
+       match filter with
+       | Null -> Null
+       | This filter ->
+         This
+           (fun #(path, kind) ->
+             Eval.apply
+               par
+               ~env
+               ~loc
+               filter
+               [: String path; String (Filesystem.Entry_kind.to_string kind) :]
+             |> Value.to_bool_exn par ~loc)
+     in
+     let store_path =
+       Store.add_path_with (Env.store env) ~loc ~name ~method_ ~filter ~hash path
+     in
+     Value.create_string_with_context
+       (Store_path.to_string store_path)
+       (String_context.of_list [ Opaque { path = store_path } ]))
   ; (mk1 "pathExists"
      @@ fun par ~env ~loc arg ->
      let path = Eval.coerce_to_path par ~env ~loc arg in
