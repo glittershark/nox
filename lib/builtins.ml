@@ -418,64 +418,69 @@ let builtins =
      let { Value.Attrs.attrs = contexts } = Value.to_attrs_exn par ~loc contexts in
      (* The elements for each key. Keys are in order, and are usually canonical store
         paths, so the paths are usually in order already. *)
-     let paths =
-       Array.create
-         ~len:(Map.length contexts)
-         { String_context.By_path.path = ""
-         ; opaque = false
-         ; drv_deep = false
-         ; outputs = [::]
-         }
+     let parse_key key =
+       match Store_path.parse key with
+       | This path -> path
+       | Null ->
+         Diagnostic.raise
+           ~loc
+           [%string "context key %{Diagnostic.quote key} is not a store path"]
      in
-     let (_ : int) =
-       Map.fold contexts ~init:0 ~f:(fun ~key ~data:info i ->
-         let key = Ident.name key in
-         let path =
-           match Store_path.parse key with
-           | This path -> path
-           | Null ->
+     match Map.min_elt contexts with
+     | None -> Value.create_string_with_context string (Value.context s)
+     | Some (first, _) ->
+       (* Filled with a path that's replaced *)
+       let paths =
+         Array.create
+           ~len:(Map.length contexts)
+           { String_context.By_path.path = parse_key (Ident.name first)
+           ; opaque = false
+           ; drv_deep = false
+           ; outputs = [::]
+           }
+       in
+       let (_ : int) =
+         Map.fold contexts ~init:0 ~f:(fun ~key ~data:info i ->
+           let key = Ident.name key in
+           let path = parse_key key in
+           let not_a_derivation what =
              Diagnostic.raise
                ~loc
-               [%string "context key %{Diagnostic.quote key} is not a store path"]
-         in
-         let not_a_derivation what =
-           Diagnostic.raise
-             ~loc
-             [%string
-               "tried to add %{what} context of %{key}, which is not a derivation, to a \
-                string"]
-         in
-         let { Value.Attrs.attrs = info } = Value.to_attrs_exn par ~loc info in
-         let opaque =
-           match Map.find_or_null info Ident.Predef.path with
-           | This v -> Value.to_bool_exn par ~loc v
-           | Null -> false
-         in
-         let drv_deep =
-           match Map.find_or_null info Ident.Predef.all_outputs with
-           | This v when Value.to_bool_exn par ~loc v ->
-             if not (Store_path.is_derivation path) then not_a_derivation "all-outputs";
-             true
-           | _ -> false
-         in
-         let outputs =
-           match Map.find_or_null info Ident.Predef.outputs with
-           | This v ->
-             let outputs = Value.to_list_exn par ~loc v in
-             if (not (Iarray.is_empty outputs)) && not (Store_path.is_derivation path)
-             then not_a_derivation "derivation output";
-             Iarray.map outputs ~f:(Value.string_without_context_exn par ~loc)
-           | Null -> [::]
-         in
-         Array.unsafe_set paths i { path; opaque; drv_deep; outputs };
-         i + 1)
-     in
-     Value.create_string_with_context
-       string
-       (String_context.union_or_null
-          (Value.context s)
-          (String_context.of_by_path (Iarray.unsafe_of_array__promise_no_mutation paths)))
-    )
+               [%string
+                 "tried to add %{what} context of %{key}, which is not a derivation, to \
+                  a string"]
+           in
+           let { Value.Attrs.attrs = info } = Value.to_attrs_exn par ~loc info in
+           let opaque =
+             match Map.find_or_null info Ident.Predef.path with
+             | This v -> Value.to_bool_exn par ~loc v
+             | Null -> false
+           in
+           let drv_deep =
+             match Map.find_or_null info Ident.Predef.all_outputs with
+             | This v when Value.to_bool_exn par ~loc v ->
+               if not (Store_path.is_derivation path) then not_a_derivation "all-outputs";
+               true
+             | _ -> false
+           in
+           let outputs =
+             match Map.find_or_null info Ident.Predef.outputs with
+             | This v ->
+               let outputs = Value.to_list_exn par ~loc v in
+               if (not (Iarray.is_empty outputs)) && not (Store_path.is_derivation path)
+               then not_a_derivation "derivation output";
+               Iarray.map outputs ~f:(Value.string_without_context_exn par ~loc)
+             | Null -> [::]
+           in
+           Array.unsafe_set paths i { path; opaque; drv_deep; outputs };
+           i + 1)
+       in
+       Value.create_string_with_context
+         string
+         (String_context.union_or_null
+            (Value.context s)
+            (String_context.of_by_path
+               (Iarray.unsafe_of_array__promise_no_mutation paths))))
   ; (mk1 "attrNames"
      @@ fun par ~env:_ ~loc attrs ->
      let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
@@ -837,7 +842,8 @@ let builtins =
                ~len:(Iarray.length paths)
                ~f:(fun n ->
                  let (by_path : String_context.By_path.t) = Iarray.get paths n in
-                 Ident.of_string by_path.path, Value.Attrs { attrs = info by_path })
+                 ( Ident.of_string (Store_path.to_string by_path.path)
+                 , Value.Attrs { attrs = info by_path } ))
          })
   ; (mk1 "getEnv"
      @@ fun par ~env:_ ~loc name ->
@@ -1241,7 +1247,9 @@ let builtins =
              not_a_path [%string "!%{output}!%{Store_path.base_name drv_path}"])
      in
      let path = Store.add_text (Env.store env) ~loc ~name ~contents:string ~references in
-     Value.create_string_with_context path (String_context.of_list [ Opaque { path } ]))
+     Value.create_string_with_context
+       (Store_path.to_string path)
+       (String_context.of_list [ Opaque { path } ]))
   ; (mk2 "trace"
      @@ fun par ~env:_ ~loc:_ #(message, v) ->
      let message =

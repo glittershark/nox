@@ -3,10 +3,11 @@ open! Ox
 open Expect_test_helpers_core
 module String_context = Nox.Value.String_context
 
-let opaque name : String_context.Element.t =
-  Opaque { path = [%string "/nix/store/%{name}"] }
+let store_path name =
+  Nox.Store_path.of_string_exn [%string "/nix/store/%{String.make 32 '0'}-%{name}"]
 ;;
 
+let opaque name : String_context.Element.t = Opaque { path = store_path name }
 let context names = String_context.of_list (List.map names ~f:opaque)
 
 let elements : String_context.t or_null -> String_context.Element.t list = function
@@ -35,14 +36,14 @@ let%expect_test "[union_or_null]" =
   test_union (context []) (context [ "a" ]);
   [%expect
     {|
-    ((union ((Opaque (path /nix/store/a))))
+    ((union ((Opaque (path /nix/store/00000000000000000000000000000000-a))))
      (same_as_t1 false)
      (same_as_t2 true))
     |}];
   test_union (context [ "a" ]) (context []);
   [%expect
     {|
-    ((union ((Opaque (path /nix/store/a))))
+    ((union ((Opaque (path /nix/store/00000000000000000000000000000000-a))))
      (same_as_t1 true)
      (same_as_t2 false))
     |}];
@@ -50,10 +51,10 @@ let%expect_test "[union_or_null]" =
   [%expect
     {|
     ((union (
-       (Opaque (path /nix/store/a))
-       (Opaque (path /nix/store/b))
-       (Opaque (path /nix/store/c))
-       (Opaque (path /nix/store/d))))
+       (Opaque (path /nix/store/00000000000000000000000000000000-a))
+       (Opaque (path /nix/store/00000000000000000000000000000000-b))
+       (Opaque (path /nix/store/00000000000000000000000000000000-c))
+       (Opaque (path /nix/store/00000000000000000000000000000000-d))))
      (same_as_t1 false)
      (same_as_t2 false))
     |}];
@@ -61,11 +62,11 @@ let%expect_test "[union_or_null]" =
   [%expect
     {|
     ((union (
-       (Opaque (path /nix/store/a))
-       (Opaque (path /nix/store/b))
-       (Opaque (path /nix/store/c))
-       (Opaque (path /nix/store/d))
-       (Opaque (path /nix/store/e))))
+       (Opaque (path /nix/store/00000000000000000000000000000000-a))
+       (Opaque (path /nix/store/00000000000000000000000000000000-b))
+       (Opaque (path /nix/store/00000000000000000000000000000000-c))
+       (Opaque (path /nix/store/00000000000000000000000000000000-d))
+       (Opaque (path /nix/store/00000000000000000000000000000000-e))))
      (same_as_t1 false)
      (same_as_t2 false))
     |}];
@@ -73,9 +74,9 @@ let%expect_test "[union_or_null]" =
   [%expect
     {|
     ((union (
-       (Opaque (path /nix/store/a))
-       (Opaque (path /nix/store/b))
-       (Opaque (path /nix/store/c))))
+       (Opaque (path /nix/store/00000000000000000000000000000000-a))
+       (Opaque (path /nix/store/00000000000000000000000000000000-b))
+       (Opaque (path /nix/store/00000000000000000000000000000000-c))))
      (same_as_t1 true)
      (same_as_t2 false))
     |}];
@@ -83,9 +84,9 @@ let%expect_test "[union_or_null]" =
   [%expect
     {|
     ((union (
-       (Opaque (path /nix/store/a))
-       (Opaque (path /nix/store/b))
-       (Opaque (path /nix/store/c))))
+       (Opaque (path /nix/store/00000000000000000000000000000000-a))
+       (Opaque (path /nix/store/00000000000000000000000000000000-b))
+       (Opaque (path /nix/store/00000000000000000000000000000000-c))))
      (same_as_t1 false)
      (same_as_t2 true))
     |}];
@@ -93,8 +94,8 @@ let%expect_test "[union_or_null]" =
   [%expect
     {|
     ((union (
-       (Opaque (path /nix/store/a))
-       (Opaque (path /nix/store/b))))
+       (Opaque (path /nix/store/00000000000000000000000000000000-a))
+       (Opaque (path /nix/store/00000000000000000000000000000000-b))))
      (same_as_t1 true)
      (same_as_t2 false))
     |}]
@@ -133,7 +134,7 @@ let%expect_test "[union_or_null] of large contexts with shared elements" =
 
 let%expect_test "[of_by_path] is [of_list] of the same elements, and inverts [by_path]" =
   (* Paths and outputs from small sets, so that they repeat, in any order *)
-  let path i = [%string "/nix/store/%{i % 4#Int}"] in
+  let path i = store_path (Int.to_string (i % 4)) in
   let output i = [%string "out%{i % 3#Int}"] in
   let%quick_test prop (paths : (int * bool * bool * int list) list) =
     let by_path =

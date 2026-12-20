@@ -6,12 +6,12 @@ open! Core
 
 module Element : sig
   type t =
-    | Opaque of { path : string }
+    | Opaque of { path : Store_path.t }
     (** A store path, such as a source copied to the store *)
-    | Drv_deep of { drv_path : string }
+    | Drv_deep of { drv_path : Store_path.t }
     (** A derivation and all of its outputs, recursively *)
     | Built of
-        { drv_path : string
+        { drv_path : Store_path.t
         ; output : string
         } (** One output of a derivation *)
   [@@deriving compare, equal, sexp_of, quickcheck]
@@ -40,7 +40,7 @@ val first : t -> Element.t
 (** The elements for one path *)
 module By_path : sig
   type t =
-    { path : string
+    { path : Store_path.t
     ; opaque : bool (** Whether there's an [Opaque] element for [path] *)
     ; drv_deep : bool (** Whether there's a [Drv_deep] element for [path] *)
     ; outputs : string iarray (** The outputs of [Built] elements for [path], in order *)

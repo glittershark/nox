@@ -780,7 +780,7 @@ and coerce_to_string_with_context
     (match v with
      | Path p when kind.import_paths ->
        let path = Store.add_path (Env.store env) ~loc p in
-       #(path, String_context.of_list [ Opaque { path } ])
+       #(Store_path.to_string path, String_context.of_list [ Opaque { path } ])
      | Path p -> no_context (File_path.Absolute.to_string p)
      | Attrs { attrs } as self ->
        (match Map.find attrs Ident.Predef.to_string with

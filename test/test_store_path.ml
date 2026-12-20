@@ -58,7 +58,7 @@ end
 let hash = "0123456789abcdfghijklmnpqrsvwxyz"
 
 let test path =
-  print_s [%sexp (Store_path.parse path |> Or_null.to_option : string option)]
+  print_s [%sexp (Store_path.parse path |> Or_null.to_option : Store_path.t option)]
 ;;
 
 let%expect_test "parse" =
@@ -122,7 +122,9 @@ let%expect_test "[parse] agrees with the reference implementation" =
           (module struct
             type t = string option [@@deriving equal, sexp_of]
           end)
-          (Store_path.parse path |> Or_null.to_option)
+          (Store_path.parse path
+           |> Or_null.to_option
+           |> Option.map ~f:Store_path.to_string)
           (Reference.parse path)
           ~message:path)
   in

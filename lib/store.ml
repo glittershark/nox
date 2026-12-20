@@ -4,16 +4,16 @@ open! Import
 (* What's known about a store path that was added *)
 module Added = struct
   type t =
-    { references : string iarray
+    { references : Store_path.t iarray
     ; output_hashes : (string * string) iarray or_null
     (** For a derivation, its {!Derivation.hash_modulo} in base 16, by output *)
     }
 end
 
 type t =
-  { added_paths : (File_path.Absolute.t, string) Portable_lockfree_htbl.t
+  { added_paths : (File_path.Absolute.t, Store_path.t) Portable_lockfree_htbl.t
   (** The store path of each path added, so that each is only hashed once *)
-  ; added : (string, Added.t) Portable_lockfree_htbl.t
+  ; added : (Store_path.t, Added.t) Portable_lockfree_htbl.t
   (** Everything added, by store path. A read-only store doesn't write anything, so this
       is the only record of what was added. *)
   }
@@ -21,7 +21,7 @@ type t =
 let read_only () =
   { added_paths =
       Portable_lockfree_htbl.create ~shrinking_allowed:false (module File_path.Absolute)
-  ; added = Portable_lockfree_htbl.create ~shrinking_allowed:false (module String)
+  ; added = Portable_lockfree_htbl.create ~shrinking_allowed:false (module Store_path)
   }
 ;;
 
@@ -33,16 +33,7 @@ let record t path added =
 let find_added t ~loc path =
   match Portable_lockfree_htbl.find t.added path with
   | This added -> added
-  | Null -> Diagnostic.raise ~loc [%string "path '%{path}' is not valid"]
-;;
-
-let check_name ~loc ~name path =
-  match Store_path.Name.error name with
-  | Null -> path
-  | This error ->
-    Diagnostic.raise
-      ~loc
-      [%string "path '%{Store_path.base_name path}' is not a valid store path: %{error}"]
+  | Null -> Diagnostic.raise ~loc [%string "path '%{path#Store_path}' is not valid"]
 ;;
 
 (* The store path of [path] serialised as a NAR, which is a fixed-output path with
@@ -69,8 +60,7 @@ let compute_path_store_path ~loc path =
     | Some part -> File_path.Part.to_string part
     | None -> ""
   in
-  Store_path.make ~type_:"source" ~hash:(Nix_hash.Incremental.finish hasher) ~name
-  |> check_name ~loc ~name
+  Store_path.make ~loc ~type_:"source" ~hash:(Nix_hash.Incremental.finish hasher) ~name
 ;;
 
 let add_path t ~loc path =
@@ -87,7 +77,7 @@ let add_path t ~loc path =
 ;;
 
 let add_text t ~loc ~name ~contents ~references =
-  let path = Store_path.make_text ~name ~contents ~references |> check_name ~loc ~name in
+  let path = Store_path.make_text ~loc ~name ~contents ~references in
   record t path { references; output_hashes = Null };
   path
 ;;
@@ -95,15 +85,15 @@ let add_text t ~loc ~name ~contents ~references =
 let derivation_hashes t ~loc drv_path =
   match (find_added t ~loc drv_path).output_hashes with
   | This hashes -> hashes
-  | Null -> Diagnostic.raise ~loc [%string "path '%{drv_path}' is not a derivation"]
+  | Null ->
+    Diagnostic.raise ~loc [%string "path '%{drv_path#Store_path}' is not a derivation"]
 ;;
 
 let add_derivation t ~loc (drv : Derivation.t) =
   let name = drv.name ^ ".drv" in
   let references = Derivation.references drv in
   let path =
-    Store_path.make_text ~name ~contents:(Derivation.to_aterm drv) ~references
-    |> check_name ~loc ~name
+    Store_path.make_text ~loc ~name ~contents:(Derivation.to_aterm drv) ~references
   in
   (* Computed now, since in read-only mode the derivation can't be read back to compute it
      when another derivation depends on it *)
@@ -117,14 +107,19 @@ let add_derivation t ~loc (drv : Derivation.t) =
 ;;
 
 let closure t ~loc path =
-  let rec visit seen path =
-    if Set.mem seen path
-    then seen
+  let rec visit ((seen, paths) as acc) path =
+    if Set.mem seen (Store_path.to_string path)
+    then acc
     else
-      Iarray.fold (find_added t ~loc path).references ~init:(Set.add seen path) ~f:visit
+      Iarray.fold
+        (find_added t ~loc path).references
+        ~init:(Set.add seen (Store_path.to_string path), path :: paths)
+        ~f:visit
   in
-  visit
-    (Portability_hacks.magic_uncontended__promise_deeply_immutable String.Set.empty)
-    path
-  |> Set.to_list
+  let _, paths =
+    visit
+      (Portability_hacks.magic_uncontended__promise_deeply_immutable String.Set.empty, [])
+      path
+  in
+  List.sort paths ~compare:Store_path.compare
 ;;

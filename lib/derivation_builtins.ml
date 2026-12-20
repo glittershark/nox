@@ -248,16 +248,6 @@ let inputs store ~loc context =
     #(!drvs, !srcs)
 ;;
 
-let check_output_path ~loc ~drv_name ~output hash =
-  let path = Derivation.input_addressed_path ~drv_name ~output hash in
-  match Store_path.Name.error (Derivation.output_path_name ~drv_name ~output) with
-  | Null -> path
-  | This error ->
-    Diagnostic.raise
-      ~loc
-      [%string "path '%{Store_path.base_name path}' is not a valid store path: %{error}"]
-;;
-
 (* Nix's [prim_derivationStrict] *)
 let derivation_strict par ~env ~loc arg =
   let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc arg in
@@ -303,7 +293,7 @@ let derivation_strict par ~env ~loc arg =
   in
   let builder = required ~loc "builder" described.builder in
   let platform = required ~loc "system" described.system in
-  if Store_path.is_derivation drv_name
+  if Store_path.Name.is_derivation drv_name
   then
     Diagnostic.raise
       ~loc
@@ -334,7 +324,7 @@ let derivation_strict par ~env ~loc arg =
            ~loc
            "multiple outputs are not supported in fixed-output derivations");
       let hash = parse_output_hash ~loc output_hash ~algorithm:output_hash_algo in
-      let path = Derivation.fixed_output_path ~name:drv_name method_ hash in
+      let path = Derivation.fixed_output_path ~loc ~name:drv_name method_ hash in
       create [: "out", Derivation.Output.Fixed { path; method_; hash } :]
     | Null ->
       (* The output paths are computed from the derivation without them *)
@@ -346,7 +336,7 @@ let derivation_strict par ~env ~loc arg =
       Derivation.hash_modulo drv ~loc ~mask_outputs:true ~input_hashes:(fun drv_path ->
         Store.derivation_hashes store ~loc drv_path)
       |> Iarray.map ~f:(fun (output, hash) ->
-        check_output_path ~loc ~drv_name ~output hash)
+        Derivation.input_addressed_path ~loc ~drv_name ~output hash)
       |> Derivation.with_input_addressed_paths drv
   in
   let drv_path = Store.add_derivation store ~loc drv in
@@ -354,7 +344,7 @@ let derivation_strict par ~env ~loc arg =
     (Value.Attrs.of_alist_exn
        (( Ident.Predef.drv_path
         , Value.create_string_with_context
-            drv_path
+            (Store_path.to_string drv_path)
             (String_context.of_list [ Drv_deep { drv_path } ]) )
         :: Iarray.fold_right drv.outputs ~init:[] ~f:(fun (output, o) acc ->
           ( Ident.of_string output

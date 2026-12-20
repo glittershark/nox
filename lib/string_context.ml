@@ -5,18 +5,23 @@ module Element = struct
   (* The order of the constructors matters: it's the order of [NixStringContextElem]'s
      variants, which decides which element is named in errors *)
   type t =
-    | Opaque of { path : string }
-    | Drv_deep of { drv_path : string }
+    | Opaque of { path : Store_path.t }
+    | Drv_deep of { drv_path : Store_path.t }
     | Built of
-        { drv_path : string
+        { drv_path : Store_path.t
         ; output : string
         }
   [@@deriving compare, equal, sexp_of, quickcheck ~portable]
 
   let to_string = function
+    | Opaque { path } -> Store_path.to_string path
+    | Drv_deep { drv_path } -> "=" ^ Store_path.to_string drv_path
+    | Built { drv_path; output } -> [%string "!%{output}!%{drv_path#Store_path}"]
+  ;;
+
+  let path = function
     | Opaque { path } -> path
-    | Drv_deep { drv_path } -> "=" ^ drv_path
-    | Built { drv_path; output } -> [%string "!%{output}!%{drv_path}"]
+    | Drv_deep { drv_path } | Built { drv_path; output = _ } -> drv_path
   ;;
 end
 
@@ -120,7 +125,7 @@ let union_or_null t1 t2 =
 
 module By_path = struct
   type t =
-    { path : string
+    { path : Store_path.t
     ; opaque : bool
     ; drv_deep : bool
     ; outputs : string iarray
@@ -163,16 +168,20 @@ let by_path t : By_path.t iarray =
     let #(drv_path, _) = built i in
     drv_path
   in
-  (* There are at most as many paths as elements *)
+  (* There are at most as many paths as elements. Filled with a path that's replaced. *)
   let result =
     Array.create
       ~len:n
-      { By_path.path = ""; opaque = false; drv_deep = false; outputs = [::] }
+      { By_path.path = Element.path (first t)
+      ; opaque = false
+      ; drv_deep = false
+      ; outputs = [::]
+      }
   in
   let min_path p1 p2 =
     match p1 with
     | Null -> This p2
-    | This p1 -> This (if String.compare p1 p2 <= 0 then p1 else p2)
+    | This p1 -> This (if Store_path.compare p1 p2 <= 0 then p1 else p2)
   in
   let rec go i j k count =
     let path = Null in
@@ -182,11 +191,11 @@ let by_path t : By_path.t iarray =
     match path with
     | Null -> count
     | This path ->
-      let opaque = i < drv_deep_start && String.equal (opaque_path i) path in
-      let drv_deep = j < built_start && String.equal (drv_deep_path j) path in
+      let opaque = i < drv_deep_start && Store_path.equal (opaque_path i) path in
+      let drv_deep = j < built_start && Store_path.equal (drv_deep_path j) path in
       let outputs_end =
         first_not k ~f:(function
-          | Built { drv_path; output = _ } -> String.equal drv_path path
+          | Built { drv_path; output = _ } -> Store_path.equal drv_path path
           | Opaque _ | Drv_deep _ -> false)
       in
       let outputs =
@@ -247,7 +256,7 @@ let of_by_path (paths : By_path.t iarray) : t or_null =
   in
   let is_in_order =
     is_strictly_increasing paths ~compare:(fun (p1 : By_path.t) (p2 : By_path.t) ->
-      String.compare p1.path p2.path)
+      Store_path.compare p1.path p2.path)
   in
   if not is_in_order
   then
@@ -271,7 +280,10 @@ let of_by_path (paths : By_path.t iarray) : t or_null =
     if count = 0
     then Null
     else (
-      let result = Array.create ~len:count (Element.Opaque { path = "" }) in
+      (* Filled with an element that's replaced *)
+      let result =
+        Array.create ~len:count (Element.Opaque { path = (Iarray.get paths 0).path })
+      in
       let k =
         Iarray.fold paths ~init:0 ~f:(fun k (p : By_path.t) ->
           if p.opaque

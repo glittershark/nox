@@ -8,6 +8,11 @@ let store_dir = "/nix/store"
 let hash_len = 32
 let store_dir_prefix = store_dir ^ "/"
 
+type t = string [@@deriving equal ~localize, hash, sexp_of]
+
+let[@zero_alloc] compare (a : t) (b : t) = (String.compare [@mode local]) a b
+let to_string t = t
+
 (* Tables of which characters are allowed, indexed by character, which is cheaper than
    comparing each character with ranges *)
 let char_table ~f =
@@ -57,7 +62,7 @@ module Name = struct
   ;;
 
   (* Nix's [checkName]. Checks are in the same order, so the message is the same. *)
-  let error name =
+  let error (name @ local) =
     let len = String.length name in
     let not_valid = [%string "name '%{name}' is not valid"] in
     let first_component component =
@@ -73,15 +78,17 @@ module Name = struct
     then This not_valid
     else if String.is_prefix name ~prefix:".-"
     then first_component "."
-    else if len = 2 && String.equal name ".."
+    else if len = 2 && (String.equal [@mode local]) name ".."
     then This not_valid
     else if String.is_prefix name ~prefix:"..-"
     then first_component ".."
     else (
-      match String.find name ~f:(fun c -> not (is_char c)) with
+      match (String.find [@mode local]) name ~f:(fun c -> not (is_char c)) with
       | Some c -> This [%string "name '%{name}' contains illegal character '%{c#Char}'"]
       | None -> Null)
   ;;
+
+  let is_derivation (name @ local) = String.is_suffix name ~suffix:".drv"
 end
 
 (* Whether [path] is [store_dir], a slash and a valid base name, so that it's a store path
@@ -122,10 +129,42 @@ let parse path =
     if is_canonical_store_path path then This path else Null)
 ;;
 
-let base_name path = String.chop_prefix_if_exists path ~prefix:store_dir_prefix
+let of_string_exn path =
+  match parse path with
+  | This t -> t
+  | Null -> raise_s [%message "not a store path" (path : string)]
+;;
+
+let base_name (t @ local) =
+  let pos = String.length store_dir_prefix in
+  let len = String.length t - pos in
+  let bytes = Bytes.create len in
+  Bytes.From_string.blit ~src:t ~src_pos:pos ~dst:bytes ~dst_pos:0 ~len;
+  Bytes.unsafe_to_string ~no_mutation_while_string_reachable:bytes
+;;
+
+(* One character repeated for the hash, from a few, and a short name, so that there aren't
+   many paths, and equal ones are likely *)
+let quickcheck_generator =
+  (Quickcheck.Generator.map [@mode portable])
+    ((String.gen_with_length [@mode portable])
+       2
+       ((Quickcheck.Generator.of_list [@mode portable]) [ 'a'; 'b'; 'c'; 'd' ]))
+    ~f:(fun s ->
+      String.concat
+        [ store_dir_prefix; String.make hash_len s.[0]; "-"; String.make 1 s.[1] ])
+;;
+
+let quickcheck_observer = String.quickcheck_observer
+
+(* A smaller string isn't a store path *)
+let quickcheck_shrinker =
+  (Quickcheck.Shrinker.filter [@mode portable]) String.quickcheck_shrinker ~f:(fun _ ->
+    false)
+;;
 
 (* Nix's [StoreDirConfig::makeStorePath] *)
-let make ~type_ ~hash ~name =
+let make ~loc ~type_ ~hash ~(name @ local) =
   let fingerprint =
     (String.concat [@alloc stack])
       [ type_
@@ -142,22 +181,30 @@ let make ~type_ ~hash ~name =
       (Nix_hash.digest_string Sha256 fingerprint)
       ~size:20
   in
-  String.concat
-    [ store_dir_prefix; (Nix_hash.nix32 [@alloc stack]) hash; "-"; name ] [@nontail]
+  let t =
+    String.concat [ store_dir_prefix; (Nix_hash.nix32 [@alloc stack]) hash; "-"; name ]
+  in
+  (* Nix makes the path before checking its name, so that the error has the path *)
+  match Name.error name with
+  | Null -> t
+  | This error ->
+    Diagnostic.raise
+      ~loc
+      [%string "path '%{base_name t}' is not a valid store path: %{error}"]
 ;;
 
 (* Nix's [StoreDirConfig::makeTextPath]. The type includes the references, in order. *)
-let make_text ~name ~contents ~references =
+let make_text ~loc ~(name @ local) ~(contents @ local) ~(references @ local) =
   (* ["text"], then [":"] and each reference *)
   let type_ =
     let length =
-      Iarray.fold references ~init:4 ~f:(fun length reference ->
+      Iarray.Local.fold references ~init:4 ~f:(fun length reference ->
         length + 1 + String.length reference)
     in
     let type_ = (Bytes.create [@alloc stack]) length in
     Bytes.From_string.blit ~src:"text" ~src_pos:0 ~dst:type_ ~dst_pos:0 ~len:4;
     ignore
-      (Iarray.fold references ~init:4 ~f:(fun pos reference ->
+      (Iarray.Local.fold references ~init:4 ~f:(fun pos reference ->
          let len = String.length reference in
          Bytes.unsafe_set type_ pos ':';
          Bytes.From_string.blit
@@ -170,7 +217,7 @@ let make_text ~name ~contents ~references =
        : int);
     Bytes.unsafe_to_string ~no_mutation_while_string_reachable:type_
   in
-  make ~type_ ~hash:(Nix_hash.digest_string Sha256 contents) ~name [@nontail]
+  make ~loc ~type_ ~hash:(Nix_hash.digest_string Sha256 contents) ~name [@nontail]
 ;;
 
-let is_derivation path = String.is_suffix path ~suffix:".drv"
+let is_derivation = Name.is_derivation

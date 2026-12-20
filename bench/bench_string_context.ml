@@ -3,12 +3,14 @@ module String_context = Nox.Value.String_context
 
 (* Store paths with realistic hashes, so comparing them costs what it does in nixpkgs:
    they share the [/nix/store/] prefix and differ in the hash *)
-let store_path i =
+let store_path_string i =
   let hash =
     String.init 32 ~f:(fun j -> "0123456789abcdfghijklmnpqrsvwxyz".[((i * 7) + j) % 32])
   in
   [%string "/nix/store/%{hash}-package-%{i#Int}"]
 ;;
+
+let store_path i = Nox.Store_path.of_string_exn (store_path_string i)
 
 let of_elements elements =
   match String_context.of_list elements with
@@ -89,7 +91,8 @@ module%bench Eval = struct
     let s =
       if with_context
       then
-        [%string {|builtins.appendContext "x" { "%{store_path 0}" = { path = true; }; }|}]
+        [%string
+          {|builtins.appendContext "x" { "%{store_path_string 0}" = { path = true; }; }|}]
       else {|"x"|}
     in
     Nox.Parser.parse_string
@@ -120,7 +123,7 @@ module%bench Eval = struct
       then
         List.init 3 ~f:(fun i ->
           [%string
-            {|(builtins.appendContext "x" { "%{store_path i}" = { path = true; }; })|}])
+            {|(builtins.appendContext "x" { "%{store_path_string i}" = { path = true; }; })|}])
         |> String.concat ~sep:" "
       else {|"x" "y" "z"|}
     in
@@ -188,7 +191,7 @@ module%bench Get_context = struct
           | 2 -> {|outputs = [ "out" "dev" ];|}
           | _ -> {|path = true; outputs = [ "out" ];|}
         in
-        [%string {|"%{store_path i}.drv" = { %{info} };|}])
+        [%string {|"%{store_path_string i}.drv" = { %{info} };|}])
       |> String.concat ~sep:" "
     in
     Nox.Parser.parse_string
@@ -212,10 +215,10 @@ module%bench Get_context = struct
 end
 
 module%bench Store_path = struct
-  let canonical = store_path 0
+  let canonical = store_path_string 0
 
   let not_canonical =
-    "/nix//store/./" ^ String.chop_prefix_exn (store_path 0) ~prefix:"/nix/store/"
+    "/nix//store/./" ^ String.chop_prefix_exn (store_path_string 0) ~prefix:"/nix/store/"
   ;;
 
   let%bench "parse a canonical path" = Nox.Store_path.parse canonical
@@ -234,7 +237,8 @@ module%bench To_string = struct
     let s =
       if with_context
       then
-        [%string {|builtins.appendContext "x" { "%{store_path 0}" = { path = true; }; }|}]
+        [%string
+          {|builtins.appendContext "x" { "%{store_path_string 0}" = { path = true; }; }|}]
       else {|"x"|}
     in
     Nox.Parser.parse_string

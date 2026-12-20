@@ -15,10 +15,10 @@ end
 
 module Output : sig
   type t =
-    | Input_addressed of { path : string }
+    | Input_addressed of { path : Store_path.t }
     (** A path computed from the derivation, with its outputs left out *)
     | Fixed of
-        { path : string
+        { path : Store_path.t
         ; method_ : Method.t
         ; hash : Nix_hash.t
         } (** A path computed from the output's hash, which is given in advance *)
@@ -31,10 +31,10 @@ end
 type t = private
   { name : string (** Not part of the derivation, but output paths are named after it *)
   ; outputs : (string * Output.t) iarray (** Sorted by name *)
-  ; input_drvs : (string * string iarray) iarray
+  ; input_drvs : (Store_path.t * string iarray) iarray
   (** The outputs of other derivations that this one uses, sorted by derivation path, each
       with sorted outputs *)
-  ; input_srcs : string iarray (** Store paths that this one uses, sorted *)
+  ; input_srcs : Store_path.t iarray (** Store paths that this one uses, sorted *)
   ; platform : string
   ; builder : string
   ; args : string iarray
@@ -48,8 +48,8 @@ type t = private
 val create
   :  name:string
   -> outputs:(string * Output.t) iarray
-  -> input_drvs:(string * string) list
-  -> input_srcs:string list
+  -> input_drvs:(Store_path.t * string) list
+  -> input_srcs:Store_path.t list
   -> platform:string
   -> builder:string
   -> args:string iarray
@@ -58,14 +58,14 @@ val create
 
 (** [t] with each output's path filled in from [paths], which has a path for each output,
     in order *)
-val with_input_addressed_paths : t -> string iarray -> t
+val with_input_addressed_paths : t -> Store_path.t iarray -> t
 
 (** The derivation in Nix's ATerm format, as it's written to the store *)
 val to_aterm : t -> string
 
 (** The store paths that the derivation refers to: its sources and input derivations,
     sorted, without duplicates *)
-val references : t -> string iarray
+val references : t -> Store_path.t iarray
 
 (** Nix's [hashDerivationModulo]: a hash for each output, in order, which input-addressed
     output paths are computed from. The hash of a fixed output covers only its path and
@@ -78,14 +78,27 @@ val hash_modulo
   :  t
   -> loc:Location.t
   -> mask_outputs:bool
-  -> input_hashes:(string -> (string * string) iarray) @ local
+  -> input_hashes:(Store_path.t -> (string * string) iarray) @ local
   -> (string * Nix_hash.t) iarray
 
 (** Nix's [outputPathName]: the name of the store path of [output] *)
 val output_path_name : drv_name:string -> output:string -> string
 
-(** Nix's [makeOutputPath]: the path of an input-addressed output, from its {!hash_modulo} *)
-val input_addressed_path : drv_name:string -> output:string -> Nix_hash.t -> string
+(** Nix's [makeOutputPath]: the path of an input-addressed output, from its
+    {!hash_modulo}. Raises a diagnostic at [loc] if {!output_path_name} isn't valid in a
+    store path. *)
+val input_addressed_path
+  :  loc:Location.t
+  -> drv_name:string
+  -> output:string
+  -> Nix_hash.t
+  -> Store_path.t
 
-(** Nix's [makeFixedOutputPath], for an output named [name] without references *)
-val fixed_output_path : name:string -> Method.t -> Nix_hash.t -> string
+(** Nix's [makeFixedOutputPath], for an output named [name] without references. Raises a
+    diagnostic at [loc] if [name] isn't valid in a store path. *)
+val fixed_output_path
+  :  loc:Location.t
+  -> name:string
+  -> Method.t
+  -> Nix_hash.t
+  -> Store_path.t

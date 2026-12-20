@@ -16,16 +16,16 @@ end
 
 module Output = struct
   type t =
-    | Input_addressed of { path : string }
+    | Input_addressed of { path : Store_path.t }
     | Fixed of
-        { path : string
+        { path : Store_path.t
         ; method_ : Method.t
         ; hash : Nix_hash.t
         }
     | Deferred
 
   let path = function
-    | Input_addressed { path } | Fixed { path; _ } -> path
+    | Input_addressed { path } | Fixed { path; _ } -> Store_path.to_string path
     | Deferred -> ""
   ;;
 end
@@ -33,8 +33,8 @@ end
 type t =
   { name : string
   ; outputs : (string * Output.t) iarray
-  ; input_drvs : (string * string iarray) iarray
-  ; input_srcs : string iarray
+  ; input_drvs : (Store_path.t * string iarray) iarray
+  ; input_srcs : Store_path.t iarray
   ; platform : string
   ; builder : string
   ; args : string iarray
@@ -90,9 +90,12 @@ let add_output_env env outputs =
 ;;
 
 (* [(key, value)] pairs grouped by key, with the values of each sorted, without duplicates *)
-let group_by_key pairs =
-  Iarray.dedup_and_sort pairs ~compare:[%compare: string * string]
-  |> Iarray.group ~break:(fun (a, _) (b, _) -> not (String.equal a b))
+let group_by_key (type key : immutable_data) (pairs : (key * string) iarray) ~compare =
+  Iarray.dedup_and_sort pairs ~compare:(fun (a, x) (b, y) ->
+    match compare a b with
+    | 0 -> String.compare x y
+    | c -> c)
+  |> Iarray.group ~break:(fun (a, _) (b, _) -> compare a b <> 0)
   |> Iarray.map ~f:(fun group -> fst (Iarray.get group 0), Iarray.map group ~f:snd)
 ;;
 
@@ -100,8 +103,9 @@ let create ~name ~outputs ~input_drvs ~input_srcs ~platform ~builder ~args ~env 
   let outputs = Iarray.sort outputs ~compare:compare_name in
   { name
   ; outputs
-  ; input_drvs = group_by_key (Iarray.of_list input_drvs)
-  ; input_srcs = Iarray.dedup_and_sort (Iarray.of_list input_srcs) ~compare:String.compare
+  ; input_drvs = group_by_key (Iarray.of_list input_drvs) ~compare:Store_path.compare
+  ; input_srcs =
+      Iarray.dedup_and_sort (Iarray.of_list input_srcs) ~compare:Store_path.compare
   ; platform
   ; builder
   ; args
@@ -119,7 +123,7 @@ let with_input_addressed_paths t paths =
   let env =
     Iarray.map t.env ~f:(fun ((name, _) as var) ->
       match Iarray.findi_or_null outputs ~f:(fun _ (o, _) -> String.equal o name) with
-      | This (i, _) -> name, Iarray.get paths i
+      | This (i, _) -> name, Store_path.to_string (Iarray.get paths i)
       | Null -> var)
   in
   { t with outputs; env }
@@ -128,7 +132,7 @@ let with_input_addressed_paths t paths =
 let references t =
   Iarray.dedup_and_sort
     (Iarray.append t.input_srcs (Iarray.map t.input_drvs ~f:fst))
-    ~compare:String.compare
+    ~compare:Store_path.compare
 ;;
 
 (* [s] from [i] on, escaped, where the characters from [start] to [i] don't need escaping
@@ -218,7 +222,7 @@ let unparse t ~mask_outputs ~input_drvs =
       (add_pair buf ~f:add_unquoted ~g:(fun buf outputs ->
          add_list buf outputs ~f:(add_unquoted buf)));
   Buffer.add_char buf ',';
-  add_list buf t.input_srcs ~f:(add_unquoted buf);
+  add_list buf (t.input_srcs :> string iarray) ~f:(add_unquoted buf);
   Buffer.add_char buf ',';
   add_unquoted buf t.platform;
   Buffer.add_char buf ',';
@@ -233,25 +237,33 @@ let unparse t ~mask_outputs ~input_drvs =
   Buffer.contents buf
 ;;
 
-let to_aterm t = unparse t ~mask_outputs:false ~input_drvs:t.input_drvs
+let to_aterm t =
+  unparse
+    t
+    ~mask_outputs:false
+    ~input_drvs:(t.input_drvs :> (string * string iarray) iarray)
+;;
+
 let sha256 s = Nix_hash.globalize (Nix_hash.digest_string Sha256 s) [@nontail]
 
 let output_path_name ~drv_name ~output =
   if String.equal output "out" then drv_name else drv_name ^ "-" ^ output
 ;;
 
-let input_addressed_path ~drv_name ~output hash =
+let input_addressed_path ~loc ~drv_name ~output hash =
   Store_path.make
+    ~loc
     ~type_:("output:" ^ output)
     ~hash
     ~name:(output_path_name ~drv_name ~output)
 ;;
 
-let fixed_output_path ~name (method_ : Method.t) hash =
+let fixed_output_path ~loc ~name (method_ : Method.t) hash =
   match method_, Nix_hash.algorithm hash with
-  | Nar, Sha256 -> Store_path.make ~type_:"source" ~hash ~name
+  | Nar, Sha256 -> Store_path.make ~loc ~type_:"source" ~hash ~name
   | _ ->
     Store_path.make
+      ~loc
       ~type_:"output:out"
       ~hash:
         (sha256
@@ -277,7 +289,8 @@ let hash_modulo t ~loc ~mask_outputs ~input_hashes =
         , sha256
             [%string
               "fixed:out:%{Method.prefix method_}%{Nix_hash.Algorithm.to_string \
-               (Nix_hash.algorithm hash)}:%{Nix_hash.to_string hash Base16}:%{path}"] )
+               (Nix_hash.algorithm hash)}:%{Nix_hash.to_string hash \
+               Base16}:%{path#Store_path}"] )
       | Input_addressed _ | Deferred -> assert false)
   else (
     (* Each input derivation is replaced by the base 16 hash of the outputs used *)
@@ -294,7 +307,7 @@ let hash_modulo t ~loc ~mask_outputs ~input_hashes =
             Diagnostic.raise
               ~loc
               [%string "no hash for output '%{output}' of derivation '%{t.name}'"]))
-      |> group_by_key
+      |> group_by_key ~compare:String.compare
     in
     let hash = sha256 (unparse t ~mask_outputs ~input_drvs) in
     Iarray.map t.outputs ~f:(fun (name, _) -> name, hash))
