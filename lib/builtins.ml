@@ -1077,6 +1077,32 @@ let builtins =
   ; Ident.of_string "nixPath", Search_path.to_value Search_path.from_environment
   ; (* The version of nix whose behaviour we implement *)
     Ident.of_string "nixVersion", String "2.34.9"
+  ; (mk1 "parseDrvName"
+     @@ fun par ~env:_ ~loc s ->
+     let s = Value.string_without_context_exn par ~loc s in
+     (* The version starts after the first [-] that isn't followed by a letter. A [-] at
+        the end of the string doesn't count. *)
+     let rec version_dash pos =
+       match String.index_from s pos '-' with
+       | None -> Null
+       | Some i when i + 1 >= String.length s -> Null
+       | Some i ->
+         if Char.is_alpha (String.unsafe_get s (i + 1))
+         then version_dash (i + 1)
+         else This i
+     in
+     let #(name, version) =
+       match version_dash 0 with
+       | Null -> #(s, "")
+       | This i -> #(String.prefix s i, String.drop_prefix s (i + 1))
+     in
+     Value.Attrs
+       { attrs =
+           Ident.Map.of_alist_exn
+             [ Ident.Predef.name, Value.String name
+             ; Ident.Predef.version, Value.String version
+             ]
+       })
   ; (mk2 "partition"
      @@ strict2
      @@ fun par ~env ~loc #(pred, list) ->

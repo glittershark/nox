@@ -173,6 +173,41 @@ let%expect_test "builtins.concatLists" =
     |}]
 ;;
 
+let%expect_test "builtins.parseDrvName" =
+  test_parse_and_eval {|builtins.parseDrvName "hello-2.12.3"|};
+  [%expect {| { name = "hello"; version = "2.12.3"; } |}];
+  (* The version starts after the first dash that isn't followed by a letter *)
+  test_parse_and_eval {|builtins.parseDrvName "gtk-doc-1.33.2-rc1"|};
+  [%expect {| { name = "gtk-doc"; version = "1.33.2-rc1"; } |}];
+  test_parse_and_eval {|builtins.parseDrvName "foo-_bar"|};
+  [%expect {| { name = "foo"; version = "_bar"; } |}];
+  (* No version *)
+  test_parse_and_eval {|builtins.parseDrvName "hello"|};
+  [%expect {| { name = "hello"; version = ""; } |}];
+  test_parse_and_eval {|builtins.parseDrvName "hello-world"|};
+  [%expect {| { name = "hello-world"; version = ""; } |}];
+  test_parse_and_eval {|builtins.parseDrvName ""|};
+  [%expect {| { name = ""; version = ""; } |}];
+  (* A dash at the end doesn't start a version *)
+  test_parse_and_eval {|builtins.parseDrvName "hello-"|};
+  [%expect {| { name = "hello-"; version = ""; } |}];
+  test_parse_and_eval {|builtins.parseDrvName "hello--"|};
+  [%expect {| { name = "hello"; version = "-"; } |}];
+  (* An empty name *)
+  test_parse_and_eval {|builtins.parseDrvName "-1.0"|};
+  [%expect {| { name = ""; version = "1.0"; } |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.parseDrvName 1|});
+  [%expect
+    {|
+    error: expected a string but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.parseDrvName 1
+        │  ^^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
+    |}]
+;;
+
 let%expect_test "builtins.partition" =
   test_parse_and_eval "builtins.partition (x: true) [ ]";
   [%expect {| { right = [ ]; wrong = [ ]; } |}];
@@ -2921,6 +2956,16 @@ let%expect_test "strings that can't have context" =
         ┌─ «string»:5:11
       5 │         in b.getAttr s { }
         │            ^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () -> with_contexts "b.parseDrvName s");
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:11
+      5 │         in b.parseDrvName s
+        │            ^^^^^^^^^^^^^^^^
     (Nox.Diagnostic.Error
      "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
     |}];

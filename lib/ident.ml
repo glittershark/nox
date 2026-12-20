@@ -195,5 +195,6 @@ module Predef = struct
   let to_string = of_string "__toString"
   let type_ = of_string "type"
   let value = of_string "value"
+  let version = of_string "version"
   let wrong = of_string "wrong"
 end

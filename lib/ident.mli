@@ -69,5 +69,6 @@ module Predef : sig
   val to_string : t
   val type_ : t
   val value : t
+  val version : t
   val wrong : t
 end
