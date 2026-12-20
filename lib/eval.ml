@@ -246,33 +246,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     Attrs { attrs = eval_attrset par ~env ~recursive layout }
   | Select { source = source_expr; path; default } ->
     let source = eval par ~env source_expr in
-    Iarray.fold_until
-      path
-      (* The value selected so far, and the location of the expression for it, like [a.b]
-         in [a.b.c] *)
-      ~init:(source, source_expr.loc)
-      ~f:(fun (res, res_loc) (attr : Ast.attr) ->
-        let name = eval_attr par ~env attr in
-        let continue value =
-          Continue_or_stop.Continue (value, Location.span res_loc attr.loc)
-        in
-        match default with
-        | Null ->
-          continue
-            (Value.Attrs.find_exn
-               (Value.to_attrs_exn par ~loc:res_loc res)
-               ~loc:attr.loc
-               name)
-        | This default ->
-          (* The default is used if any step isn't an attrset, as well as if it doesn't
-             have the attribute *)
-          (match Value.recursive_force par res with
-           | Attrs attrs ->
-             (match Map.find_or_null attrs.attrs name with
-              | This value -> continue value
-              | Null -> Stop (eval par ~env default))
-           | _ -> Stop (eval par ~env default)))
-      ~finish:fst [@nontail]
+    select par ~env ~source_loc:source_expr.loc path default source 0
   | Path_lit { parts } ->
     let #(raw, context) = eval_string_parts par ~env parts in
     (match context with
@@ -295,6 +269,41 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     if cond |> eval par ~env |> Value.to_bool_exn par ~loc:cond.loc
     then eval par ~env body
     else Diagnostic.raise ~catchable:true ~loc:cond.loc "assertion failed"
+
+(* Select the attributes of [path] from [index] on, from [value], which is what the
+   attributes before [index] selected from the value of the expression at [source_loc] *)
+and select par ~env ~source_loc path default value index =
+  if index = Iarray.length path
+  then value
+  else (
+    let (attr : Ast.attr) = Iarray.unsafe_get path index in
+    let name = eval_attr par ~env attr in
+    match default with
+    | Null ->
+      let attrs =
+        match Value.recursive_force par value with
+        | Attrs attrs -> attrs
+        | value ->
+          (* The error is at the expression that was selected from, like [a.b] in [a.b.c].
+             Its location is only made here, where it's needed. *)
+          let loc =
+            if index = 0
+            then source_loc
+            else Location.span source_loc (Iarray.get path (index - 1)).loc
+          in
+          Value.to_attrs_exn par ~loc value
+      in
+      let value = Value.Attrs.find_exn attrs ~loc:attr.loc name in
+      select par ~env ~source_loc path default value (index + 1)
+    | This default_expr ->
+      (* The default is used if any step isn't an attrset, as well as if it doesn't have
+         the attribute *)
+      (match Value.recursive_force par value with
+       | Attrs attrs ->
+         (match Map.find_or_null attrs.attrs name with
+          | This value -> select par ~env ~source_loc path default value (index + 1)
+          | Null -> eval par ~env default_expr)
+       | _ -> eval par ~env default_expr))
 
 and eval_apply par ~env ~loc func args =
   (* Arguments are lazy, so we can't evaluate them in parallel with [func] without risking
