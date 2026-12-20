@@ -2117,15 +2117,7 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-fromTOML-timestamps.nix)
         (err
-         "eval-okay-fromTOML-timestamps.nix:LINE:COL: error: attribute 'fromTOML' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-fromTOML.nix)
-        (err
-         "eval-okay-fromTOML.nix:LINE:COL: error: attribute 'fromTOML' missing"))
+         "eval-okay-fromTOML-timestamps.nix:LINE:COL: error: while parsing TOML: Dates and times are not supported"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

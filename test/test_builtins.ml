@@ -2210,6 +2210,221 @@ let%expect_test "builtins.add" =
     |}]
 ;;
 
+let%expect_test "builtins.fromTOML" =
+  test_parse_and_eval {|builtins.fromTOML ""|};
+  [%expect {| { } |}];
+  (* It's in scope without [builtins.] *)
+  test_parse_and_eval {|fromTOML "a = 1"|};
+  [%expect {| { a = 1; } |}];
+  test_parse_and_eval
+    {|fromTOML ''
+        # A comment
+        int = -17
+        hex = 0xdead_beef
+        float = 6.626e-34
+        "quoted key" = true
+        string = "a\tb \u00e9"
+        literal = 'a\tb'
+      ''|};
+  [%expect
+    {| { float = 6.626e-34; hex = 3735928559; int = -17; literal = "a\\tb"; "quoted key" = true; string = "a\tb é"; } |}];
+  (* Strings that span lines *)
+  test_parse_and_eval
+    {|fromTOML ''
+        basic = """
+        one \
+          two"""
+      ''|};
+  [%expect {| { basic = "one two"; } |}];
+  (* Arrays, which can span lines, and inline tables *)
+  test_parse_and_eval
+    {|fromTOML ''
+        array = [ 1, "two", [ 3.0 ],
+          { four = 4 }, # A comment
+        ]
+        table = { a.b = 1, c = [ ] }
+      ''|};
+  [%expect
+    {| { array = [ 1 "two" [ 3 ] { four = 4; } ]; table = { a = { b = 1; }; c = [ ]; }; } |}];
+  (* Dotted keys and tables *)
+  test_parse_and_eval
+    {|fromTOML ''
+        a.b = 1
+        a.c = 2
+        [t]
+        x = 1
+        [t.u.v]
+        y = 2
+        [t.u]
+        z = 3
+      ''|};
+  [%expect
+    {| { a = { b = 1; c = 2; }; t = { u = { v = { y = 2; }; z = 3; }; x = 1; }; } |}];
+  (* Arrays of tables *)
+  test_parse_and_eval
+    {|fromTOML ''
+        [[fruit]]
+        name = "apple"
+        [fruit.physical]
+        color = "red"
+        [[fruit.variety]]
+        name = "red delicious"
+        [[fruit]]
+        name = "banana"
+      ''|};
+  [%expect
+    {| { fruit = [ { name = "apple"; physical = { color = "red"; }; variety = [ { name = "red delicious"; } ]; } { name = "banana"; } ]; } |}];
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "a = 1\na = 2"|});
+  [%expect
+    {|
+    error: while parsing TOML: line 2: key 'a' is already defined
+        ┌─ «string»:1:1
+      1 │  fromTOML "a = 1\na = 2"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: while parsing TOML: line 2: key 'a' is already defined")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "[t]\n[t]"|});
+  [%expect
+    {|
+    error: while parsing TOML: line 2: table 't' is already defined
+        ┌─ «string»:1:1
+      1 │  fromTOML "[t]\n[t]"
+        │  ^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: while parsing TOML: line 2: table 't' is already defined")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "a = { b = 1 }\na.c = 2"|});
+  [%expect
+    {|
+    error: while parsing TOML: line 2: key 'a.c' is in something that isn't a table
+        ┌─ «string»:1:1
+      1 │  fromTOML "a = { b = 1 }\na.c = 2"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: while parsing TOML: line 2: key 'a.c' is in something that isn't a table")
+    |}];
+  (* A key with dots can't add to a table that a header made *)
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "[a.b]\n[a]\nb.c = 1"|});
+  [%expect
+    {|
+    error: while parsing TOML: line 3: key 'b.c' is in a table that a header made
+        ┌─ «string»:1:1
+      1 │  fromTOML "[a.b]\n[a]\nb.c = 1"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: while parsing TOML: line 3: key 'b.c' is in a table that a header made")
+    |}];
+  (* But a header can add a table to one that a key with dots made *)
+  test_parse_and_eval {|fromTOML "[a]\nb.c = 1\n[a.b.d]\ne = 2"|};
+  [%expect {| { a = { b = { c = 1; d = { e = 2; }; }; }; } |}];
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "a = 01"|});
+  [%expect
+    {|
+    error: while parsing TOML: line 1: invalid value '01'
+        ┌─ «string»:1:1
+      1 │  fromTOML "a = 01"
+        │  ^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: while parsing TOML: line 1: invalid value '01'")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {|fromTOML "a = 9223372036854775808"|});
+  [%expect
+    {|
+    error: while parsing TOML: line 1: integer '9223372036854775808' is out of range
+        ┌─ «string»:1:1
+      1 │  fromTOML "a = 9223372036854775808"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: while parsing TOML: line 1: integer '9223372036854775808' is out of range")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "a = 1e400"|});
+  [%expect
+    {|
+    error: while parsing TOML: line 1: float '1e400' is out of range
+        ┌─ «string»:1:1
+      1 │  fromTOML "a = 1e400"
+        │  ^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: while parsing TOML: line 1: float '1e400' is out of range")
+    |}];
+  (* Numbers in each base, with underscores, and floats *)
+  test_parse_and_eval
+    {|fromTOML "a = 0xdead_BEEF\nb = 0o755\nc = 0b1101\nd = 1_000\ne = -1_0.2_5e1\nf = -inf"|};
+  [%expect {| { a = 3735928559; b = 493; c = 13; d = 1000; e = -102.5; f = -inf; } |}];
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "a = 1__0"|});
+  [%expect
+    {|
+    error: while parsing TOML: line 1: underscores in '1__0' have to be between digits
+        ┌─ «string»:1:1
+      1 │  fromTOML "a = 1__0"
+        │  ^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: while parsing TOML: line 1: underscores in '1__0' have to be between digits")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "a = 0x8000000000000000"|});
+  [%expect
+    {|
+    error: while parsing TOML: line 1: integer '0x8000000000000000' is out of range
+        ┌─ «string»:1:1
+      1 │  fromTOML "a = 0x8000000000000000"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: while parsing TOML: line 1: integer '0x8000000000000000' is out of range")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "a = \"x"|});
+  [%expect
+    {|
+    error: while parsing TOML: line 1: unterminated string
+        ┌─ «string»:1:1
+      1 │  fromTOML "a = \"x"
+        │  ^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: while parsing TOML: line 1: unterminated string")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "a = 1 b = 2"|});
+  [%expect
+    {|
+    error: while parsing TOML: line 1: expected the end of the line but found 'b'
+        ┌─ «string»:1:1
+      1 │  fromTOML "a = 1 b = 2"
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: while parsing TOML: line 1: expected the end of the line but found 'b'")
+    |}];
+  (* Dates and times aren't supported *)
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "a = 1979-05-27"|});
+  [%expect
+    {|
+    error: while parsing TOML: Dates and times are not supported
+        ┌─ «string»:1:1
+      1 │  fromTOML "a = 1979-05-27"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: while parsing TOML: Dates and times are not supported")
+    |}];
+  (* Nix strings can't contain NUL *)
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML "a = \"\\u0000\""|});
+  [%expect
+    {|
+    error: while parsing TOML: input string '␀' cannot be represented as Nix string because it contains null bytes
+        ┌─ «string»:1:1
+      1 │  fromTOML "a = \"\\u0000\""
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: while parsing TOML: input string '\226\144\128' cannot be represented as Nix string because it contains null bytes")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|fromTOML 1|});
+  [%expect
+    {|
+    error: expected a string but found an integer
+        ┌─ «string»:1:1
+      1 │  fromTOML 1
+        │  ^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
+    |}]
+;;
+
 let%expect_test "builtins.getAttr" =
   test_parse_and_eval {|builtins.getAttr "a" { a = 1; b = 2; }|};
   [%expect {| 1 |}];

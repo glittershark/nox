@@ -19,6 +19,7 @@ module Report = Report
 module Nix_hash = Nix_hash
 module Store_path = Store_path
 module Store = Store
+module From_toml = From_toml
 
 module Env : sig
   type t = Types.env

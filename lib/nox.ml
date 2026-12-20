@@ -14,6 +14,7 @@ module Report = Report
 module Nix_hash = Nix_hash
 module Store_path = Store_path
 module Store = Store
+module From_toml = From_toml
 
 (* Referring to a value in [Import_cache] makes sure it's linked, so that it registers
    [import] with [Builtins]. A module alias isn't enough: it doesn't count as a dependency
