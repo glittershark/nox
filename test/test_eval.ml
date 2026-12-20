@@ -2044,21 +2044,6 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-attrnames.nix)
-        (err
-         "eval-okay-attrnames.nix:LINE:COL: error: attribute 'getAttr' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-attrs2.nix)
-        (err "eval-okay-attrs2.nix:LINE:COL: error: attribute 'getAttr' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
       ("Wrong result"
         (path eval-okay-attrs6.nix)
         (expected
@@ -2292,14 +2277,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-search-path.nix)
         (err "eval-okay-search-path.nix:LINE:COL: error: assertion failed"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-strings-as-attrs-names.nix)
-        (err
-         "eval-okay-strings-as-attrs-names.nix:LINE:COL: error: attribute 'getAttr' missing"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

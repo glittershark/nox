@@ -2156,6 +2156,53 @@ let%expect_test "builtins.addErrorContext" =
     |}]
 ;;
 
+let%expect_test "builtins.getAttr" =
+  test_parse_and_eval {|builtins.getAttr "a" { a = 1; b = 2; }|};
+  [%expect {| 1 |}];
+  (* Other attributes' values aren't evaluated *)
+  test_parse_and_eval {|builtins.getAttr "a" { a = 1; b = throw "oh no"; }|};
+  [%expect {| 1 |}];
+  test_parse_and_eval {|builtins.getAttr "${"a"}" { a = 1; }|};
+  [%expect {| 1 |}];
+  test_parse_and_eval {|builtins.getAttr "or" { or = 1; }|};
+  [%expect {| 1 |}];
+  (* A name that can't be written without quotes *)
+  test_parse_and_eval {|builtins.getAttr "a b" { "a b" = 1; }|};
+  [%expect {| 1 |}];
+  (* Partially applied *)
+  test_parse_and_eval {|map (builtins.getAttr "a") [ { a = 1; } { a = 2; } ]|};
+  [%expect {| [ 1 2 ] |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.getAttr "b" { a = 1; }|});
+  [%expect
+    {|
+    error: attribute 'b' missing
+        ┌─ «string»:1:1
+      1 │  builtins.getAttr "b" { a = 1; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: attribute 'b' missing")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.getAttr 1 { }|});
+  [%expect
+    {|
+    error: expected a string but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.getAttr 1 { }
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:1: expected a string but found an integer")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.getAttr "a" 1|});
+  [%expect
+    {|
+    error: expected a set but found an integer
+        ┌─ «string»:1:1
+      1 │  builtins.getAttr "a" 1
+        │  ^^^^^^^^^^^^^^^^^^^^^^
+        = value: 1
+    (Nox.Diagnostic.Error "1:1: expected a set but found an integer")
+    |}]
+;;
+
 let%expect_test "builtins.hasAttr" =
   test_parse_and_eval {|builtins.hasAttr "a" { a = 1; }|};
   [%expect {| true |}];
@@ -2594,6 +2641,16 @@ let%expect_test "strings that can't have context" =
     error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
         ┌─ «string»:5:11
       5 │         in b.hasAttr s { }
+        │            ^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")
+    |}];
+  require_does_raise (fun () -> with_contexts "b.getAttr s { }");
+  [%expect
+    {|
+    error: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')
+        ┌─ «string»:5:11
+      5 │         in b.getAttr s { }
         │            ^^^^^^^^^^^^^^^
     (Nox.Diagnostic.Error
      "5:11: the string 's' is not allowed to refer to a store path (such as '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-foo')")

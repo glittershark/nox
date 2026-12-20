@@ -868,6 +868,15 @@ let builtins =
        add_new par start_set;
        loop par ~level_start:0;
        List (Vec.to_iarray found)))
+  ; (mk2 "getAttr"
+     @@ fun par ~env:_ ~loc #(name, attrs) ->
+     let #(name, attrs) =
+       Parallel.fork_join2
+         par
+         (fun par -> Value.string_without_context_exn par ~loc name)
+         (fun par -> Value.to_attrs_exn par ~loc attrs)
+     in
+     Value.Attrs.find_exn attrs ~loc (Ident.of_string name))
   ; (mk1 "getContext"
      @@ fun par ~env:_ ~loc s ->
      let s = Value.recursive_force par s in
