@@ -2245,6 +2245,61 @@ let%expect_test "builtins.add" =
     |}]
 ;;
 
+let%expect_test "builtins.div" =
+  test_parse_and_eval "builtins.div 7 2";
+  [%expect {| 3 |}];
+  (* Integer division rounds towards zero *)
+  test_parse_and_eval "builtins.div (-7) 2";
+  [%expect {| -3 |}];
+  test_parse_and_eval "builtins.div 7 2.0";
+  [%expect {| 3.5 |}];
+  test_parse_and_eval "builtins.div 7.0 2";
+  [%expect {| 3.5 |}];
+  test_parse_and_eval "builtins.div 1.5 0.25";
+  [%expect {| 6 |}];
+  (* Partially applied *)
+  test_parse_and_eval "map (builtins.div 100) [ 1 2 3 ]";
+  [%expect {| [ 100 50 33 ] |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.div 1 0");
+  [%expect
+    {|
+    error: division by zero
+        ┌─ «string»:1:1
+      1 │  builtins.div 1 0
+        │  ^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: division by zero")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval "builtins.div 1.0 0.0");
+  [%expect
+    {|
+    error: division by zero
+        ┌─ «string»:1:1
+      1 │  builtins.div 1.0 0.0
+        │  ^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: division by zero")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval "builtins.div (-9223372036854775807 - 1) (-1)");
+  [%expect
+    {|
+    error: integer overflow in dividing -9223372036854775808 / -1
+        ┌─ «string»:1:1
+      1 │  builtins.div (-9223372036854775807 - 1) (-1)
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:1: integer overflow in dividing -9223372036854775808 / -1")
+    |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.div "a" 2|});
+  [%expect
+    {|
+    error: cannot divide a string by an integer
+        ┌─ «string»:1:1
+      1 │  builtins.div "a" 2
+        │  ^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error "1:1: cannot divide a string by an integer")
+    |}]
+;;
+
 let%expect_test "builtins.fromTOML" =
   test_parse_and_eval {|builtins.fromTOML ""|};
   [%expect {| { } |}];

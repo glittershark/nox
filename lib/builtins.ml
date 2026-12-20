@@ -684,6 +684,7 @@ let builtins =
             ~loc:Location.none
             "TODO: builtins.currentSystem isn't known for the platform nox was built for")
     )
+  ; (mk2 "div" @@ strict2 @@ fun par ~env:_ ~loc #(a, b) -> Value.div par ~loc a b)
   ; (mk2 "deepSeq"
      @@ fun par ~env:_ ~loc #(first, second) ->
      ignore (Value.deep_force par ~loc first : Value.t);
