@@ -71,3 +71,12 @@ val coerce_to_path
   -> loc:Location.t
   -> Value.t
   -> File_path.Absolute.t
+
+(** [coerce_to_path], and the context of the string that was coerced, if it was a string
+    with context *)
+val coerce_to_path_with_context
+  :  Parallel.t @ local
+  -> env:Env.t
+  -> loc:Location.t
+  -> Value.t
+  -> #(File_path.Absolute.t * String_context.t or_null)

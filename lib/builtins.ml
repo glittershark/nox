@@ -1362,6 +1362,30 @@ let builtins =
      in
      Value.List (Iarray.of_list_rev (components 0 [])))
   ; Ident.of_string "storeDir", String Store_path.store_dir
+  ; (mk1 "storePath"
+     @@ fun par ~env ~loc arg ->
+     let #(path, context) = Eval.coerce_to_path_with_context par ~env ~loc arg in
+     (* Symlinks are resolved, unless the path is itself a store path *)
+     let path =
+       match Store_path.parse (File_path.Absolute.to_string path) with
+       | This (_ : Store_path.t) -> path
+       | Null -> Filesystem.resolve_symlinks ~loc path
+     in
+     let path = File_path.Absolute.to_string path in
+     match Store_path.containing path with
+     | Null ->
+       Diagnostic.raise
+         ~loc
+         (if String.is_prefix path ~prefix:(Store_path.store_dir ^ "/")
+          then [%string "path '%{path}' is not a valid store path"]
+          else [%string "path '%{path}' is not in the Nix store"])
+     | This store_path ->
+       (* The string is the whole path, and refers to the store path that it's in *)
+       Value.create_string_with_context
+         path
+         (String_context.union_or_null
+            context
+            (String_context.of_list [ Opaque { path = store_path } ])))
   ; (mk1 "stringLength"
      @@ fun par ~env ~loc s ->
      Eval.coerce_to_string

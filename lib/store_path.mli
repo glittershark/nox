@@ -22,6 +22,10 @@ val compare : t @ local -> t @ local -> int [@@zero_alloc]
 (** If [path] is a valid store path, the path without [.], [..] or repeated slashes *)
 val parse : string -> t or_null
 
+(** The store path that [path] is, or is in. [path] must be without [.], [..] or repeated
+    slashes. *)
+val containing : string -> t or_null
+
 (** [parse], raising if [path] isn't a valid store path, for paths written in tests *)
 val of_string_exn : string -> t
 

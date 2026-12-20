@@ -856,12 +856,23 @@ and coerce_to_string_with_context
      | Lambda _ | Builtin _ -> cannot_coerce "a function"
      | String _ | String_with_context _ | Thunk _ -> assert false)
 
-and coerce_to_path par ~env ~loc (v : Value.t) =
+and coerce_to_path par ~env ~loc v =
+  let #(path, (_ : String_context.t or_null)) =
+    coerce_to_path_with_context par ~env ~loc v
+  in
+  path
+
+and coerce_to_path_with_context par ~env ~loc (v : Value.t) =
   match Value.recursive_force par v with
-  | Path p -> p
+  | Path p -> #(p, Null)
   | v ->
-    let s =
-      coerce_to_string par ~env ~loc ~kind:{ strong = false; import_paths = false } v
+    let #(s, context) =
+      coerce_to_string_with_context
+        par
+        ~env
+        ~loc
+        ~kind:{ strong = false; import_paths = false }
+        v
     in
     if not (String.is_prefix s ~prefix:"/")
     then
@@ -879,7 +890,7 @@ and coerce_to_path par ~env ~loc (v : Value.t) =
         | part, _ -> part :: parts)
       |> List.rev
     in
-    File_path.Absolute.of_string ("/" ^ String.concat ~sep:"/" parts)
+    #(File_path.Absolute.of_string ("/" ^ String.concat ~sep:"/" parts), context)
 
 and thunk ~env expr = Value.thunk (fun par -> eval par ~env expr)
 

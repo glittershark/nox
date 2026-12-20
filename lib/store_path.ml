@@ -129,6 +129,18 @@ let parse path =
     if is_canonical_store_path path then This path else Null)
 ;;
 
+let containing path =
+  if not (String.is_prefix path ~prefix:store_dir_prefix)
+  then Null
+  else (
+    let store_path =
+      match String.index_from path (String.length store_dir_prefix) '/' with
+      | Some stop -> String.sub path ~pos:0 ~len:stop
+      | None -> path
+    in
+    if is_canonical_store_path store_path then This store_path else Null)
+;;
+
 let of_string_exn path =
   match parse path with
   | This t -> t
