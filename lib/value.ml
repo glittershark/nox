@@ -136,7 +136,8 @@ module Lambda = struct
 end
 
 let force par : t -> t = function
-  | Thunk thunk -> Thunk.force par [%atomic.loc thunk.state]
+  (* Not a tail call, so that the handle on the thunk's state is on the stack *)
+  | Thunk thunk -> Thunk.force par [%atomic.loc thunk.state] [@nontail]
   | t -> t
 ;;
 
