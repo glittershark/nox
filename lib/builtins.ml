@@ -1170,25 +1170,22 @@ let builtins =
      @@ strict2
      @@ fun par ~env ~loc #(pred, list) ->
      let list = Value.to_list_exn par ~loc list in
-     let length = Iarray.length list in
-     let arr = Parallel.Arrays.Iarray.of_iarray list in
-     let trues = Capsule.Sync.With_mutex.create (fun () -> Vec.create ()) in
-     let falses = Capsule.Sync.With_mutex.create (fun () -> Vec.create ()) in
-     Parallel.for_ par ~start:0 ~stop:length ~f:(fun par i ->
-       let elt = Parallel.Arrays.Iarray.get arr i in
-       let res = Eval.apply1 par ~env ~loc pred elt |> Value.to_bool_exn par ~loc in
-       let push_to = if res then trues else falses in
-       Capsule.Sync.With_mutex.with_lock (Parallel.sync par) push_to ~f:(fun _sync v ->
-         Vec.push_back v elt)
-       [@nontail]);
-     let extract v_mut =
-       v_mut |> Capsule.Sync.With_mutex.destroy (Parallel.sync par) |> Vec.to_iarray
+     (* The predicate is applied to the elements in parallel, and then they're split in
+        order, so that each list is in the original order *)
+     let results =
+       list
+       |> Parallel.Arrays.Iarray.of_iarray
+       |> Parallel.Arrays.Iarray.map par ~f:(fun par elt ->
+         Eval.apply1 par ~env ~loc pred elt |> Value.to_bool_exn par ~loc)
+       |> Parallel.Arrays.Iarray.to_iarray
      in
+     let trues = Iarray.filteri list ~f:(fun i _ -> Iarray.get results i) in
+     let falses = Iarray.filteri list ~f:(fun i _ -> not (Iarray.get results i)) in
      Value.Attrs
        { attrs =
            Ident.Map.of_alist_exn
-             [ Ident.Predef.right, Value.List (extract trues)
-             ; Ident.Predef.wrong, Value.List (extract falses)
+             [ Ident.Predef.right, Value.List trues
+             ; Ident.Predef.wrong, Value.List falses
              ]
        })
   ; (mk1 "path"
