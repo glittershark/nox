@@ -2092,7 +2092,7 @@ module%test Lang_tests = struct
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
         (path eval-okay-closure.nix)
-        (err "lib.nix:LINE:COL: error: undefined variable 'lessThan'"))
+        (err "lib.nix:LINE:COL: error: undefined variable 'div'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2292,13 +2292,6 @@ module%test Lang_tests = struct
       ("Unexpected error"
         (path eval-okay-search-path.nix)
         (err "eval-okay-search-path.nix:LINE:COL: error: assertion failed"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-sort.nix)
-        (err "eval-okay-sort.nix:LINE:COL: error: undefined variable 'lessThan'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

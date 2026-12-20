@@ -47,6 +47,51 @@ let%expect_test "builtins.head" =
     |}]
 ;;
 
+let%expect_test "builtins.lessThan" =
+  test_parse_and_eval "builtins.lessThan 1 4";
+  [%expect {| true |}];
+  test_parse_and_eval "builtins.lessThan 4 1";
+  [%expect {| false |}];
+  test_parse_and_eval "builtins.lessThan 1 1";
+  [%expect {| false |}];
+  require_does_raise (fun () -> test_parse_and_eval {|builtins.lessThan 1 "foo"|});
+  [%expect
+    {|
+    error: cannot compare an integer with a string
+        ┌─ «string»:1:1
+      1 │  builtins.lessThan 1 "foo"
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^
+        = values: 1 and "foo"
+    (Nox.Diagnostic.Error "1:1: cannot compare an integer with a string")
+    |}];
+  test_parse_and_eval "builtins.lessThan [1] [4]";
+  [%expect {| true |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval "let f = x: x; in builtins.lessThan f f");
+  [%expect
+    {|
+    error: cannot compare a function with a function; values of that type are incomparable
+        ┌─ «string»:1:18
+      1 │  let f = x: x; in builtins.lessThan f f
+        │                   ^^^^^^^^^^^^^^^^^^^^^
+        = values: <lambda> and <lambda>
+    (Nox.Diagnostic.Error
+     "1:18: cannot compare a function with a function; values of that type are incomparable")
+    |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval "builtins.lessThan {x = 1;} { x = 2; }");
+  [%expect
+    {|
+    error: cannot compare a set with a set; values of that type are incomparable
+        ┌─ «string»:1:1
+      1 │  builtins.lessThan {x = 1;} { x = 2; }
+        │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        = values: { x = 1; } and { x = 2; }
+    (Nox.Diagnostic.Error
+     "1:1: cannot compare a set with a set; values of that type are incomparable")
+    |}]
+;;
+
 let%expect_test "map" =
   test_parse_and_eval "map (x: x) [ ]";
   [%expect {| [ ] |}];
