@@ -110,9 +110,7 @@ let search_path = '<' path_char+ ('/' path_char+)* '>'
 
 rule token st = parse
   | eof { EOF }
-  | whitespace+
-    { token st lexbuf }
-  | newline
+  | (whitespace | newline)+
     { token st lexbuf }
   | '#' { comment st lexbuf }
   | "/*" { open_delimiter st lexbuf ~length:2; block_comment st lexbuf }
@@ -259,10 +257,193 @@ and path_token st = parse
   | eof { end_path st }
 
 {
-let next_token (st : State.t) lexbuf =
+(* [next_token] handles the commonest input with the plain loops below before falling
+   back to the rules above, which look up each character in ocamllex's tables. This
+   matters because about half of nixpkgs' source is whitespace and comments. The loops
+   give the same tokens as the rules, and leave anything they can't be sure of, like an
+   error, to them. *)
+
+(* Move the current position to [pos] *)
+let[@inline] set_curr_pos (lexbuf : Lexing.lexbuf) pos =
+  lexbuf.lex_curr_pos <- pos;
+  lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_cnum = lexbuf.lex_abs_pos + pos }
+
+(* Make the [len] characters at the current position the current token *)
+let advance (lexbuf : Lexing.lexbuf) len =
+  lexbuf.lex_start_pos <- lexbuf.lex_curr_pos;
+  lexbuf.lex_start_p <- lexbuf.lex_curr_p;
+  set_curr_pos lexbuf (lexbuf.lex_curr_pos + len)
+
+(* [advance], returning the token's characters *)
+let take (lexbuf : Lexing.lexbuf) len =
+  let pos = lexbuf.lex_curr_pos in
+  advance lexbuf len;
+  Bytes.To_string.sub lexbuf.lex_buffer ~pos ~len
+
+(* Skip the whitespace and comments before a token in [token]'s mode. A block comment
+   that's never closed is left for [token] to report. *)
+let skip_whitespace_and_comments (lexbuf : Lexing.lexbuf) =
+  let buf = lexbuf.lex_buffer in
+  let len = lexbuf.lex_buffer_len in
+  let rec whitespace pos =
+    if pos >= len
+    then pos
+    else (
+      match Bytes.unsafe_get buf pos with
+      | ' ' | '\t' | '\n' | '\r' -> whitespace (pos + 1)
+      | '#' -> line_comment (pos + 1)
+      | '/' when pos + 1 < len && Char.equal (Bytes.unsafe_get buf (pos + 1)) '*' ->
+        block_comment ~start:pos (pos + 2)
+      | _ -> pos)
+  and line_comment pos =
+    if pos >= len
+    then pos
+    else (
+      match Bytes.unsafe_get buf pos with
+      | '\n' | '\r' -> whitespace pos
+      | _ -> line_comment (pos + 1))
+  and block_comment ~start pos =
+    if pos + 1 >= len
+    then start
+    else if Char.equal (Bytes.unsafe_get buf pos) '*'
+            && Char.equal (Bytes.unsafe_get buf (pos + 1)) '/'
+    then whitespace (pos + 2)
+    else block_comment ~start (pos + 1)
+  in
+  let pos = whitespace lexbuf.lex_curr_pos in
+  (* Positions are allocated, so leave it alone if there's nothing to skip *)
+  if pos <> lexbuf.lex_curr_pos then set_curr_pos lexbuf pos
+
+(* Character classes, as bits of a byte per character, so a loop can test them with one
+   load *)
+let ident_start_char = 1
+let ident_char = 2
+let path_char = 4
+let ident_and_path_char = 8
+let plain_string_char = 16 (* Needs no special treatment in a string *)
+
+let char_classes =
+  String.init 256 ~f:(fun i ->
+    let c = Char.of_int_exn i in
+    let bit cls cond = if cond then cls else 0 in
+    let both = Char.is_alphanum c || Char.(c = '_' || c = '-') in
+    Char.of_int_exn
+      (bit ident_start_char (Char.is_alpha c || Char.(c = '_'))
+       lor bit ident_char (both || Char.(c = '\''))
+       lor bit path_char (both || Char.(c = '.' || c = '+'))
+       lor bit ident_and_path_char both
+       lor bit
+             plain_string_char
+             (match c with
+              | '"' | '\\' | '$' | '\r' | '\n' | '\000' -> false
+              | _ -> true)))
+
+let[@inline] has_class c cls =
+  Char.to_int (String.unsafe_get char_classes (Char.to_int c)) land cls <> 0
+
+(* The first position from [pos] whose character isn't in [cls] *)
+let[@inline] skip_class (lexbuf : Lexing.lexbuf) pos cls =
+  let buf = lexbuf.lex_buffer in
+  let len = lexbuf.lex_buffer_len in
+  let mutable i = pos in
+  while i < len && has_class (Bytes.unsafe_get buf i) cls do
+    i <- i + 1
+  done;
+  i
+
+(* Whether the characters at [pos] are [s]. The buffer must have room for them. *)
+let[@inline] is_at (lexbuf : Lexing.lexbuf) pos s =
+  let len = String.length s in
+  let mutable i = 0 in
+  while
+    i < len
+    && Char.equal (Bytes.unsafe_get lexbuf.lex_buffer (pos + i)) (String.unsafe_get s i)
+  do
+    i <- i + 1
+  done;
+  i = len
+
+(* An identifier or keyword in [token]'s mode, when the current character can start one *)
+let ident_or_keyword st (lexbuf : Lexing.lexbuf) =
+  let pos = lexbuf.lex_curr_pos in
+  let common_end = skip_class lexbuf pos ident_and_path_char in
+  let ident_end = skip_class lexbuf common_end ident_char in
+  let path_end = skip_class lexbuf common_end path_char in
+  if path_end < lexbuf.lex_buffer_len
+     && Char.equal (Bytes.unsafe_get lexbuf.lex_buffer path_end) '/'
+  then (* Possibly a path *)
+    token st lexbuf
+  else (
+    let n = ident_end - pos in
+    let is s = is_at lexbuf pos s in
+    let keyword : token or_null =
+      match n with
+      | 2 ->
+        if is "in"
+        then This IN
+        else if is "if"
+        then This IF
+        else if is "or"
+        then This OR
+        else Null
+      | 3 -> if is "let" then This LET else if is "rec" then This REC else Null
+      | 4 ->
+        if is "then"
+        then This THEN
+        else if is "else"
+        then This ELSE
+        else if is "with"
+        then This WITH
+        else Null
+      | 6 -> if is "assert" then This ASSERT else Null
+      | 7 -> if is "inherit" then This INHERIT else Null
+      | _ -> Null
+    in
+    match keyword with
+    | This keyword ->
+      advance lexbuf n;
+      keyword
+    | Null -> IDENT (take lexbuf n))
+
+(* The end of the [STRING_PART] at [pos] in an indented string: the characters other than
+   ['$'] and ['\''], or those followed by a character that doesn't make them special *)
+let ind_string_part_end (lexbuf : Lexing.lexbuf) pos =
+  let buf = lexbuf.lex_buffer in
+  let len = lexbuf.lex_buffer_len in
+  let rec go pos =
+    if pos >= len
+    then pos
+    else (
+      match Bytes.unsafe_get buf pos with
+      | '\000' -> pos
+      | ('$' | '\'') as c ->
+        if pos + 1 >= len
+        then pos
+        else (
+          match c, Bytes.unsafe_get buf (pos + 1) with
+          | _, ('\'' | '\000') | '$', '{' | '\'', '$' -> pos
+          | _ -> go (pos + 2))
+      | _ -> go (pos + 1))
+  in
+  go pos
+
+let next_token (st : State.t) (lexbuf : Lexing.lexbuf) =
+  let pos = lexbuf.lex_curr_pos in
   match Vec.last st.modes with
-  | This String -> string_token st lexbuf
-  | This Ind_string -> ind_string_token st lexbuf
+  | This String ->
+    (match skip_class lexbuf pos plain_string_char - pos with
+     | 0 -> string_token st lexbuf
+     | len -> STRING_PART (take lexbuf len))
+  | This Ind_string ->
+    (match ind_string_part_end lexbuf pos - pos with
+     | 0 -> ind_string_token st lexbuf
+     | len -> STRING_PART (take lexbuf len))
   | This (Path | Path_slash) -> path_token st lexbuf
-  | Null | This (Brace | Interp) -> token st lexbuf
+  | Null | This (Brace | Interp) ->
+    skip_whitespace_and_comments lexbuf;
+    let pos = lexbuf.lex_curr_pos in
+    if pos < lexbuf.lex_buffer_len
+       && has_class (Bytes.unsafe_get lexbuf.lex_buffer pos) ident_start_char
+    then ident_or_keyword st lexbuf
+    else token st lexbuf
 }

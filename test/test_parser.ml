@@ -142,6 +142,53 @@ let%expect_test "identifiers" =
   [%expect {| ((desc (Ident foo'))) |}]
 ;;
 
+let%expect_test "identifiers that start like keywords or paths" =
+  test "letx";
+  [%expect {| ((desc (Ident letx))) |}];
+  test "inherit'";
+  [%expect {| ((desc (Ident inherit'))) |}];
+  test "x: x.or";
+  [%expect
+    {|
+    ((
+      desc (
+        Lam
+        (args ((Plain x)))
+        (body ((
+          desc (
+            Select
+            (source ((desc (Ident x))))
+            (path (((name (Ident_attr or)))))
+            (default ()))))))))
+    |}];
+  test "a.b";
+  [%expect
+    {|
+    ((
+      desc (
+        Select
+        (source ((desc (Ident a))))
+        (path (((name (Ident_attr b)))))
+        (default ()))))
+    |}];
+  test "a.b/c";
+  [%expect {| ((desc (Path_lit (parts ((Lit a.b/c)))))) |}];
+  test "a-b+c/d";
+  [%expect {| ((desc (Path_lit (parts ((Lit a-b+c/d)))))) |}];
+  test "a/ b";
+  [%expect
+    {| ((desc (Bin_op (lhs ((desc (Ident a)))) (op Div) (rhs ((desc (Ident b))))))) |}];
+  test "a'/b";
+  [%expect
+    {|
+    ((
+      desc (
+        Apply
+        (func ((desc (Ident a'))))
+        (args (((desc (Path_lit (parts ((Lit /b)))))))))))
+    |}]
+;;
+
 let%expect_test "dynamic attrs" =
   test "foo.${bar}";
   [%expect
