@@ -20,7 +20,15 @@ end
 
    TODO: Errors from the full application should point at the call that completes it,
    rather than at the partial application, which is all we know about here. *)
-let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
+let partially_apply
+  ~env
+  ~loc
+  func_v
+  ~arity
+  (args_vs : Value.t global iarray @ local)
+  ~first_arg
+  : Value.t
+  =
   let nargs_in_apply = Iarray.length args_vs - first_arg in
   let nextra = arity - nargs_in_apply in
   let extra_args =
@@ -38,8 +46,9 @@ let partially_apply ~env ~loc func_v ~arity args_vs ~first_arg : Value.t =
                   Iarray.init arity ~f:(fun i : Ast.expr ->
                     { desc =
                         (if i < nargs_in_apply
-                         then (* TODO: unsafe *)
-                           Lit (Iarray.get args_vs (first_arg + i))
+                         then
+                           (* TODO: unsafe *)
+                           Lit (Iarray.get args_vs (first_arg + i)).global
                          else (
                            (* Each parameter has a frame, and the last is innermost *)
                            let extra = i - nargs_in_apply in
@@ -314,8 +323,12 @@ and eval_apply par ~env ~loc func args =
   if Iarray.length args = 1
   then apply1 par ~env ~loc func_v (delay par ~env (Iarray.unsafe_get args 0))
   else (
-    let args_vs = Iarray.map args ~f:(fun arg -> delay par ~env arg) in
-    apply par ~env ~loc func_v args_vs ~first_arg:0)
+    (* The arguments are only in an array for the call, so it's on the stack *)
+    let args_vs =
+      (Iarray.map [@alloc stack]) args ~f:(fun arg : Value.t global ->
+        { global = delay par ~env arg })
+    in
+    apply par ~env ~loc func_v args_vs ~first_arg:0 [@nontail])
 
 (* Like [apply] with a single argument, but without allocating an array for it in the
    common cases *)
@@ -324,10 +337,11 @@ and apply1 par ~env ~loc func_v arg =
   | Lambda { args = [: Plain _ :]; body; env = lambda_env; loc = _ } ->
     eval par ~env:(Env.bind1 lambda_env arg) body
   | Builtin (Builtin1 { name = _; impl }) -> impl par ~env ~loc arg
-  | _ -> apply par ~env ~loc func_v [: arg :] ~first_arg:0
+  | _ ->
+    apply par ~env ~loc func_v (stack_ [: { global = arg } :]) ~first_arg:0 [@nontail]
 
 (* Apply [func_v] to the elements of [args_vs] from index [first_arg] onwards *)
-and apply ?(first_arg = 0) par ~env ~loc func_v args_vs =
+and apply ~first_arg par ~env ~loc func_v (args_vs : Value.t global iarray @ local) =
   match Value.recursive_force par func_v with
   | Lambda lambda -> apply_lambda par ~env ~loc lambda args_vs ~first_arg
   | Builtin builtin -> apply_builtin par ~env ~loc func_v builtin args_vs ~first_arg
@@ -343,7 +357,7 @@ and apply ?(first_arg = 0) par ~env ~loc func_v args_vs =
              ~env
              ~loc
              functor_
-             [: func_v; Iarray.get args_vs first_arg :]
+             (stack_ [: { global = func_v }; Iarray.get args_vs first_arg :])
              ~first_arg:0
          with
          | Diagnostic.Error diagnostic ->
@@ -369,7 +383,7 @@ and apply_lambda
   ~env
   ~loc
   { Value.Lambda.args = arg_names; body; env = lambda_env; loc = lambda_loc }
-  args_vs
+  (args_vs : Value.t global iarray @ local)
   ~first_arg
   =
   let nargs_in_lambda = Iarray.length arg_names in
@@ -379,7 +393,7 @@ and apply_lambda
     let mutable lambda_env = lambda_env in
     (* TODO: do this in parallel? *)
     for i = 0 to nargs_bound - 1 do
-      let value = Iarray.unsafe_get args_vs (first_arg + i) in
+      let value = (Iarray.unsafe_get args_vs (first_arg + i)).global in
       lambda_env
       <- (match Iarray.unsafe_get arg_names i with
           | Plain _ -> Env.bind1 lambda_env value
@@ -474,7 +488,15 @@ and bind_formals
    | Null -> ());
   env
 
-and apply_builtin par ~env ~loc func_v (builtin : Builtin.t) args_vs ~first_arg =
+and apply_builtin
+  par
+  ~env
+  ~loc
+  func_v
+  (builtin : Builtin.t)
+  (args_vs : Value.t global iarray @ local)
+  ~first_arg
+  =
   let arity =
     match builtin with
     | Builtin1 _ -> 1
@@ -485,7 +507,7 @@ and apply_builtin par ~env ~loc func_v (builtin : Builtin.t) args_vs ~first_arg 
   if nargs_in_apply >= arity
   then (
     (* [nargs_in_apply >= arity], so these are in bounds *)
-    let arg i = Iarray.unsafe_get args_vs (first_arg + i) in
+    let arg i = (Iarray.unsafe_get args_vs (first_arg + i)).global in
     let res =
       match builtin with
       | Builtin1 { name = _; impl } -> impl par ~env ~loc (arg 0)
@@ -794,7 +816,7 @@ and coerce_to_string_with_context
      | Attrs { attrs } as self ->
        (match Map.find attrs Ident.Predef.to_string with
         | Some to_string ->
-          apply par ~env ~loc to_string [: self :]
+          apply par ~env ~loc to_string (stack_ [: { global = self } :]) ~first_arg:0
           |> coerce_to_string_with_context par ~env ~loc ~kind
         | None ->
           (match Map.find attrs Ident.Predef.out_path with
@@ -937,13 +959,13 @@ let maybe_autocall par ~loc value ~args =
          ~env:lambda.env
          ~loc
          lambda
-         [: Attrs { attrs = autocall_args } :]
-         ~first_arg:0
+         (stack_ [: { global = Attrs { attrs = autocall_args } } :])
+         ~first_arg:0 [@nontail]
      | _ -> value)
   | _ -> value
 ;;
 
-let apply par ~env ~loc func args = apply par ~env ~loc func args
+let apply par ~env ~loc func (args @ local) = apply par ~env ~loc func args ~first_arg:0
 
 let eval par ~env expr =
   match (env : Env.t) with

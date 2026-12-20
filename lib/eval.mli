@@ -15,13 +15,14 @@ val maybe_autocall
   -> args:Value.t Ident.Map.t
   -> Value.t
 
-(** [loc] is the location of the application, where errors are reported *)
+(** [loc] is the location of the application, where errors are reported. The arguments are
+    global, in an array that can be on the stack. *)
 val apply
   :  Parallel.t @ local
   -> env:Env.t
   -> loc:Location.t
   -> Value.t
-  -> Value.t iarray
+  -> Value.t global iarray @ local
   -> Value.t
 
 val apply1

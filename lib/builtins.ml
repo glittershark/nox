@@ -255,7 +255,10 @@ let add_path par ~env ~loc ~name ~method_ ~(filter : Value.t or_null) ~hash path
             ~env
             ~loc
             filter
-            [: String path; String (Filesystem.Entry_kind.to_string kind) :]
+            (stack_
+              [: { global = String path }
+               ; { global = String (Filesystem.Entry_kind.to_string kind) }
+              :])
           |> Value.to_bool_exn par ~loc)
   in
   let store_path =
@@ -807,7 +810,8 @@ let builtins =
      (* Each step's result is forced before the next step, and so is [nul] if the list is
         empty *)
      Iarray.fold list ~init:nul ~f:(fun acc elt ->
-       Eval.apply par ~env ~loc op [: acc; elt :] |> Value.recursive_force par)
+       Eval.apply par ~env ~loc op (stack_ [: { global = acc }; { global = elt } :])
+       |> Value.recursive_force par)
      |> Value.recursive_force par)
   ; (mk1 "fromJSON"
      @@ fun par ~env:_ ~loc arg ->
@@ -1124,7 +1128,14 @@ let builtins =
             Map.mapi attrs ~f:(fun ~key ~data ->
               Value.thunk (fun par ->
                 let env, loc, f = ctx in
-                Eval.apply par ~env ~loc f [: Value.String (Ident.name key); data :])))
+                Eval.apply
+                  par
+                  ~env
+                  ~loc
+                  f
+                  (stack_
+                    [: { global = Value.String (Ident.name key) }; { global = data } :])
+                [@nontail])))
        })
   ; Ident.of_string "nixPath", Search_path.to_value Search_path.from_environment
   ; (* The version of nix whose behaviour we implement *)
@@ -1331,7 +1342,7 @@ let builtins =
           works out, with one call to [less_than] *)
        list
        |> Parallel.Arrays.Iarray.stable_sort par ~compare:(fun par a b ->
-         if Eval.apply par ~env ~loc less_than [: b.global; a.global :]
+         if Eval.apply par ~env ~loc less_than (stack_ [: b; a :])
             |> Value.to_bool_exn par ~loc
          then 1
          else 0)
