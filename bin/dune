@@ -2,5 +2,7 @@
  (public_name nox)
  (name main)
  (libraries nox core_unix.command_unix memtrace)
+ (link_flags
+  (:standard -ocamlrunparam o=1000,s=256k))
  (preprocess
   (pps ppx_jane)))
