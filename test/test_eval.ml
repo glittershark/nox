@@ -228,6 +228,21 @@ let%expect_test "adding to a path" =
         │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     (Nox.Diagnostic.Error
      "1:2: a string that refers to a store path cannot be appended to a path")
+    |}];
+  (* A path interpolated into a path isn't added to the store, so it needn't exist *)
+  test_parse_and_eval {| let p = /foo/bar; in /${p}/baz |};
+  [%expect {| /foo/bar/baz |}];
+  test_parse_and_eval {| let p = /foo; in /${p}/${p} |};
+  [%expect {| /foo/foo |}];
+  require_does_raise (fun () -> test_parse_and_eval {| /${builtins.toFile "a" "b"}/baz |});
+  [%expect
+    {|
+    error: a string that refers to a store path cannot be appended to a path
+        ┌─ «string»:1:2
+      1 │   /${builtins.toFile "a" "b"}/baz
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    (Nox.Diagnostic.Error
+     "1:2: a string that refers to a store path cannot be appended to a path")
     |}]
 ;;
 

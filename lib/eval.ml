@@ -140,7 +140,9 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
   | Var { depth; index; ident = _ } -> Env.lookup env ~depth ~index
   | With_var { ident; withs } -> Env.find_with par env ~loc:expr.loc ~ident ~withs
   | String_lit { parts } ->
-    let #(s, context) = eval_string_parts par ~env parts in
+    let #(s, context) =
+      eval_string_parts par ~env ~kind:Value.Coercion_kind.for_string_interpolation parts
+    in
     Value.create_string_with_context s context
   (* short-circuiting binops *)
   | Bin_op { lhs; op = (And | Or | Imply) as op; rhs } ->
@@ -257,7 +259,10 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     let source = eval par ~env source_expr in
     select par ~env ~source_loc:source_expr.loc path default source 0
   | Path_lit { parts } ->
-    let #(raw, context) = eval_string_parts par ~env parts in
+    (* A path that's interpolated into a path isn't added to the store *)
+    let #(raw, context) =
+      eval_string_parts par ~env ~kind:Value.Coercion_kind.without_importing_paths parts
+    in
     (match context with
      | Null -> ()
      | This _ ->
@@ -682,27 +687,25 @@ and eval_attr par ~env (attr : Ast.attr) =
   match attr.name with
   | Ident_attr i -> i
   | String_attr parts ->
-    let #(s, context) = eval_string_parts par ~env parts in
+    let #(s, context) =
+      eval_string_parts par ~env ~kind:Value.Coercion_kind.for_string_interpolation parts
+    in
     (* Attribute names can't refer to store paths *)
     Value.check_no_context ~loc:attr.loc s context;
     Ident.of_string s
 
-and eval_interp par ~env (expr : Ast.expr) : Value.t =
-  eval ~env par expr
-  |> coerce_to_string_value
-       par
-       ~env
-       ~loc:expr.loc
-       ~kind:Value.Coercion_kind.for_string_interpolation
+and eval_interp par ~env ~kind (expr : Ast.expr) : Value.t =
+  eval ~env par expr |> coerce_to_string_value par ~env ~loc:expr.loc ~kind
 
-and eval_string_parts par ~env parts : #(string * String_context.t or_null) =
+(* [parts] concatenated, with each interpolation coerced to a string as [kind] says *)
+and eval_string_parts par ~env ~kind parts : #(string * String_context.t or_null) =
   (* Forking only helps with more than one interpolation *)
   if Iarray.count parts ~f:is_interp <= 1
   then (
     let value =
       match first_interp parts 0 with
       | Null -> Value.Null
-      | This expr -> eval_interp par ~env expr
+      | This expr -> eval_interp par ~env ~kind expr
     in
     #(concat_parts parts ~value_at:(fun _ -> value), Value.context value))
   else (
@@ -712,7 +715,7 @@ and eval_string_parts par ~env parts : #(string * String_context.t or_null) =
       |> Parallel.Arrays.Iarray.map par ~f:(fun par (part : Ast.string_part) ->
         match part with
         | Lit _ -> Value.Null
-        | Interp expr -> eval_interp par ~env expr)
+        | Interp expr -> eval_interp par ~env ~kind expr)
       |> Parallel.Arrays.Iarray.to_iarray
     in
     let context =
