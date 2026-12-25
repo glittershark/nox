@@ -269,6 +269,12 @@ let fetch_tarball par t ~loc ~name ~url ~hash =
       path)
 ;;
 
+let tree_path t ~loc ~nar_hash =
+  let path = Derivation.fixed_output_path ~loc ~name:"source" Nar nar_hash in
+  record t path { references = [::]; output_hashes = Null };
+  path
+;;
+
 let derivation_hashes t ~loc drv_path =
   match (find_added t ~loc drv_path).output_hashes with
   | This hashes -> hashes

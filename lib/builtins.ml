@@ -465,6 +465,143 @@ let toplevel_builtins =
      Value.create_string_with_context
        (Store_path.to_string path)
        (String_context.of_list [ Opaque { path } ]))
+  ; (mk1 "fetchTree"
+     @@ fun par ~env ~loc input ->
+     (* TODO: Actually fetch trees. Until then, we use [narHash] to compute the store path *)
+     let attrs =
+       match Value.recursive_force par input with
+       | Attrs { attrs } -> attrs
+       | _ ->
+         Diagnostic.raise
+           ~loc
+           "'fetchTree' with a URL is not supported; pass a set with a 'narHash'"
+     in
+     let #(type_, attrs) =
+       Parallel.fork_join2
+         par
+         (fun par ->
+           match Map.find_or_null attrs Ident.Predef.type_ with
+           | This type_ -> Value.string_without_context_exn par ~loc type_
+           | Null ->
+             Diagnostic.raise ~loc "argument 'type' is missing in call to 'fetchTree'")
+         (fun par ->
+           (* Every attribute is forced, and has to be a string, a Boolean or an integer *)
+           Parallel.Map.map par attrs ~f:(fun par ~key ~data ->
+             let name = Ident.name key in
+             match Value.recursive_force par data with
+             | (String _ | String_with_context _ | Path _ | True | False) as v -> v
+             | Integer i as v ->
+               if I64.O.(i < #0L)
+               then
+                 Diagnostic.raise
+                   ~loc
+                   [%string
+                     "negative value given for 'fetchTree' argument '%{name}': \
+                      %{I64.to_string i}"];
+               v
+             | v when String.equal name "publicKeys" -> v
+             | v ->
+               Diagnostic.raise
+                 ~loc
+                 ~notes:[ Value.describe_for_note v ]
+                 [%string
+                   "argument '%{name}' to 'fetchTree' is %{Value.type_name v} while a \
+                    string, Boolean or integer is expected"])
+           [@nontail])
+     in
+     if Map.mem attrs Ident.Predef.name
+     then Diagnostic.raise ~loc "argument 'name' isn’t supported in call to 'fetchTree'";
+     let find_attr name = Map.find_or_null attrs name in
+     let string_attr par name =
+       match find_attr name with
+       | This ((String _ | String_with_context _ | Path _) as v) ->
+         This
+           (Eval.coerce_to_string
+              par
+              ~env
+              ~loc
+              ~kind:Value.Coercion_kind.without_importing_paths
+              v)
+       | This v ->
+         (match (Value.type_error ~loc ~expected:"a string" v : Nothing.t) with
+          | _ -> .)
+       | Null -> Null
+     in
+     let integer_attr name =
+       match find_attr name with
+       | This (Integer _ as v) -> This v
+       | This v ->
+         (match (Value.type_error ~loc ~expected:"an integer" v : Nothing.t) with
+          | _ -> .)
+       | Null -> Null
+     in
+     let nar_hash =
+       match string_attr par Ident.Predef.nar_hash with
+       | This nar_hash ->
+         Nix_hash.parse_exn ~loc nar_hash ~algorithm:Null |> [%globalize: Nix_hash.t]
+       | Null ->
+         Diagnostic.raise
+           ~loc
+           "'fetchTree' without a 'narHash' is not supported, since nox doesn't fetch \
+            trees yet"
+     in
+     let path = Store.tree_path (Env.store env) ~loc ~nar_hash in
+     let mutable result =
+       Ident.Map.of_alist_exn
+         [ ( Ident.Predef.out_path
+           , Value.create_string_with_context
+               (Store_path.to_string path)
+               (String_context.of_list [ Opaque { path } ]) )
+         ; Ident.Predef.nar_hash, Value.String (Nix_hash.to_string nar_hash Sri)
+         ]
+     in
+     if [%equal: string] type_ "git"
+     then (
+       let submodules =
+         match find_attr Ident.Predef.submodules with
+         | This v -> Value.to_bool_exn par ~loc v |> Value.of_bool
+         | Null -> False
+       in
+       result <- Map.add_exn result ~key:Ident.Predef.submodules ~data:submodules);
+     (match string_attr par Ident.Predef.rev with
+      | Null -> ()
+      | This rev ->
+        result <- Map.add_exn result ~key:Ident.Predef.rev ~data:(String rev);
+        result
+        <- Map.add_exn
+             result
+             ~key:Ident.Predef.short_rev
+             ~data:(String (String.prefix rev 7)));
+     (match integer_attr Ident.Predef.rev_count with
+      | Null -> ()
+      | This count -> result <- Map.add_exn result ~key:Ident.Predef.rev_count ~data:count);
+     (match
+        #( string_attr par Ident.Predef.dirty_rev
+         , string_attr par Ident.Predef.dirty_short_rev )
+      with
+      | #(This rev, This short_rev) ->
+        result <- Map.add_exn result ~key:Ident.Predef.dirty_rev ~data:(String rev);
+        result
+        <- Map.add_exn result ~key:Ident.Predef.dirty_short_rev ~data:(String short_rev)
+      | _ -> ());
+     (match integer_attr Ident.Predef.last_modified with
+      | Null -> ()
+      | This time ->
+        let tm = Core_unix.gmtime (Float.of_int (Value.to_int_exn par ~loc time)) in
+        let date =
+          sprintf
+            "%04d%02d%02d%02d%02d%02d"
+            (tm.tm_year + 1900)
+            (tm.tm_mon + 1)
+            tm.tm_mday
+            tm.tm_hour
+            tm.tm_min
+            tm.tm_sec
+        in
+        result <- Map.add_exn result ~key:Ident.Predef.last_modified ~data:time;
+        result
+        <- Map.add_exn result ~key:Ident.Predef.last_modified_date ~data:(String date));
+     Value.Attrs { attrs = result })
   ; (mk1 "fromTOML"
      @@ fun par ~env:_ ~loc arg ->
      From_toml.from_toml par ~loc (Value.string_without_context_exn par ~loc arg))

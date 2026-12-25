@@ -41,6 +41,8 @@ module Predef : sig
   val args : t
   val builder : t
   val content_addressed : t
+  val dirty_rev : t
+  val dirty_short_rev : t
   val drv_attrs : t
   val drv_path : t
   val functor_ : t
@@ -50,7 +52,10 @@ module Predef : sig
   val impure : t
   val json : t
   val key : t
+  val last_modified : t
+  val last_modified_date : t
   val name : t
+  val nar_hash : t
   val operator : t
   val out_path : t
   val output_hash : t
@@ -60,9 +65,13 @@ module Predef : sig
   val outputs : t
   val path : t
   val prefix : t
+  val rev : t
+  val rev_count : t
   val right : t
+  val short_rev : t
   val start_set : t
   val structured_attrs : t
+  val submodules : t
   val success : t
   val system : t
   val to_hash_format : t

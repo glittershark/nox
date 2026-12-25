@@ -69,6 +69,10 @@ val fetch_tarball
   -> hash:Nix_hash.t or_null
   -> Store_path.t
 
+(** The store path of a tree fetched by [builtins.fetchTree] whose NAR hash is [nar_hash].
+    Nothing is fetched, so the path might not exist. *)
+val tree_path : t -> loc:Location.t -> nar_hash:Nix_hash.t -> Store_path.t
+
 (** Nix's [writeDerivation]: add a derivation, and return its store path, which is named
     after the derivation with [.drv] appended. *)
 val add_derivation : t -> loc:Location.t -> Derivation.t -> Store_path.t
