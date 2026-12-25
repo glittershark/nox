@@ -31,7 +31,7 @@ let do_parse_string ?file contents parse =
   let source = Location.Source.create ~file:(Or_null.of_option file) contents in
   (* All of the lexer's state is in [lexbuf] and [state], which belong to this parse *)
   let state = Lexer.State.create () in
-  let loc ~start ~end_ : Location.t = { source; start; end_ } in
+  let loc ~start ~end_ = Location.create source ~start ~end_ in
   (* The location of the token which was being lexed or parsed *)
   let error msg =
     Diagnostic.raise

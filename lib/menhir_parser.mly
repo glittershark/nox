@@ -21,7 +21,7 @@
 open! Core
 
 let location ((start : Lexing.position), (end_ : Lexing.position)) : Location.t =
-  { source = S.source; start = start.pos_cnum; end_ = end_.pos_cnum }
+  Location.create S.source ~start:start.pos_cnum ~end_:end_.pos_cnum
 
 let expr loc (desc : Types.expr_desc) : Types.expr =
   { desc; loc = location loc }

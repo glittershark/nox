@@ -202,7 +202,7 @@ let[@inline] rec uncurry_lambda (expr : expr) : expr =
            Lam
              { args = Iarray.concat [: args; body_args :]
              ; body
-             ; args_loc = { args_loc with end_ = body_args_loc.end_ }
+             ; args_loc = Location.span args_loc body_args_loc
              }
        }
      | _ -> expr)

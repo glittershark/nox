@@ -1491,7 +1491,8 @@ let%expect_test "error locations" =
 let test_locations ?file source =
   let open Nox.Ast in
   let print depth ?(what = "") (loc : Nox.Location.t) =
-    let text = String.sub source ~pos:loc.start ~len:(loc.end_ - loc.start) in
+    let #(start, end_) = Nox.Location.start_and_end loc in
+    let text = String.sub source ~pos:start ~len:(end_ - start) in
     printf
       "%s%s%s %S\n"
       (String.make (2 * depth) ' ')

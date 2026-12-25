@@ -10,7 +10,7 @@ let source_ = Nox.Location.Source.create ~file:Null source
 (* The location of [sub] (which must appear exactly once) in [source] *)
 let loc sub : Nox.Location.t =
   let start = String.substr_index_exn source ~pattern:sub in
-  { source = source_; start; end_ = start + String.length sub }
+  Nox.Location.create source_ ~start ~end_:(start + String.length sub)
 ;;
 
 let diagnostic =

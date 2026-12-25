@@ -59,8 +59,9 @@ module Sources = struct
       | Some (`String { Grace.Source.content; name = _ } as source) ->
         (* Clamp to the source, in case it has changed since it was parsed *)
         let length = String.length content in
-        let start = Int.min loc.start length in
-        let stop = Int.clamp_exn loc.end_ ~min:start ~max:length in
+        let #(start, stop) = Location.start_and_end loc in
+        let start = Int.min start length in
+        let stop = Int.clamp_exn stop ~min:start ~max:length in
         Some
           (Grace.Range.create
              ~source

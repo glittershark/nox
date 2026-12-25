@@ -71,7 +71,7 @@ let partially_apply
    reported at the call site [loc]. Unless the call site is the function itself, as when
    autocalling a file's function. *)
 let defined_here ~(loc : Location.t) ~(lambda_loc : Location.t) : Diagnostic.Label.t list =
-  if lambda_loc.start = loc.start
+  if Location.same_start lambda_loc loc
   then []
   else [ { loc = lambda_loc; message = "the function is defined here" } ]
 ;;
