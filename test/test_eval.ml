@@ -1122,6 +1122,40 @@ let%expect_test "lexical scoping" =
   [%expect {| [ 5 16 ] |}]
 ;;
 
+let%expect_test "merging attrset literals" =
+  test_parse_and_eval {| { a = { x = { p = 1; }; }; a.x.q = 2; } |};
+  [%expect {| { a = { x = { p = 1; q = 2; }; }; } |}];
+  test_parse_and_eval {| { a.x.q = 2; a = { x = { p = 1; }; }; } |};
+  [%expect {| { a = { x = { p = 1; q = 2; }; }; } |}];
+  test_parse_and_eval {| { a = { x = 1; }; a = { y = 2; }; } |};
+  [%expect {| { a = { x = 1; y = 2; }; } |}];
+  test_parse_and_eval {| let a = { x = { p = 1; }; }; a.x.q = 2; in a |};
+  [%expect {| { x = { p = 1; q = 2; }; } |}];
+  test_parse_and_eval {| { "a" = ({ x = { p = 1; }; }); a.${"x"}.q = 2; } |};
+  [%expect {| { a = { x = { p = 1; q = 2; }; }; } |}];
+  test_parse_and_eval
+    {| let k = "z"; in { a = { inherit ({ p = 1; }) p; }; a.${k} = 2; a = { inherit k; }; } |};
+  [%expect {| { a = { k = "z"; p = 1; z = 2; }; } |}];
+  (* If the first definition is recursive, the others are in its scope *)
+  test_parse_and_eval {| let x = 9; in { a = rec { x = 1; }; a.y = x; } |};
+  [%expect {| { a = { x = 1; y = 1; }; } |}];
+  (* Otherwise, none of them are recursive *)
+  test_parse_and_eval {| let x = 9; in { a.y = x; a = rec { x = 1; z = x; }; } |};
+  [%expect {| { a = { x = 1; y = 9; z = 9; }; } |}];
+  require_does_raise (fun () ->
+    test_parse_and_eval {| { a = { b = 1; }; a.b.c = 2; }.a |});
+  [%expect
+    {|
+    error: attribute 'b' already defined
+        ┌─ «string»:1:20
+      1 │   { a = { b = 1; }; a.b.c = 2; }.a
+        │           -         ^^^
+        │           │
+        │           also defined here
+    (Nox.Diagnostic.Error "1:20: attribute 'b' already defined")
+    |}]
+;;
+
 let%expect_test "variables in nested scopes" =
   (* Each kind of scope has a frame: arguments, [let], [with] and [rec] *)
   test_parse_and_eval
@@ -2009,13 +2043,6 @@ module%test Lang_tests = struct
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
-      ("Unexpected ok"
-        (path eval-fail-dup-dynamic-attrs.nix)
-        (value (Attrs ((attrs ((set (Thunk (Attrs ((attrs ((b (Integer 2))))))))))))))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
       ("Skipped test" (file eval-fail-infinite-recursion-builtin.skip.nix))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
@@ -2159,17 +2186,7 @@ module%test Lang_tests = struct
         (expected
          "[ 1 2 { __overrides = { y = { d = [ ]; }; }; c = [ ]; d = 4; x = { c = [ ]; }; y = \194\171repeated\194\187; } { inner = { c = 3; d = 4; }; } ]")
         (actual
-         "[ 1 2 { __overrides = { y = { d = [ ]; }; }; c = [ ]; d = 4; x = { c = [ ]; }; } { inner = { c = 3; }; } ]"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Wrong result"
-        (path eval-okay-merge-dynamic-attrs.nix)
-        (expected
-         "{ set1 = { a = 1; b = 2; }; set2 = { a = 1; b = 2; }; set3 = { a = 1; b = 2; }; set4 = { a = 1; b = 2; }; }")
-        (actual
-         "{ set1 = { b = 2; }; set2 = { a = 1; }; set3 = { a = 1; b = 2; }; set4 = { a = 1; b = 2; }; }"))
+         "[ 1 2 { __overrides = { y = { d = [ ]; }; }; c = [ ]; d = 4; x = { c = [ ]; }; } { inner = { c = 3; d = 4; }; } ]"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see
@@ -2217,14 +2234,6 @@ module%test Lang_tests = struct
         (path eval-okay-readFileType.nix)
         (err
          "eval-okay-readFileType.nix:LINE:COL: error: attribute 'readFileType' missing"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-regrettable-rec-attrset-merge.nix)
-        (err
-         "eval-okay-regrettable-rec-attrset-merge.nix:LINE:COL: error: undefined variable 'c'"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

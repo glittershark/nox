@@ -196,6 +196,101 @@ let binding_names ~in_let (bindings : Ast.bindings) =
     Iarray.unsafe_of_array__promise_no_mutation names)
 ;;
 
+(* [bindings] with the attrset literals that define the same name merged, as Nix does when
+   parsing. [a = { x = 1; }; a.y = 2; a = { z = 3; };] is [a = { x = 1; y = 2; z = 3; };].
+
+   The merged attrset is recursive if the first definition is a recursive literal. The
+   other definitions are then in its scope, so [y] in [a = rec { x = 1; }; a.y = x;] is 1.
+   If a later literal is recursive, that's ignored.
+
+   This only merges one level. Resolving the merged attrset merges the ones in it. Names
+   whose definitions aren't all literals or longer paths are left alone. *)
+let merge_literals (bindings : Ast.bindings) : Ast.bindings =
+  let is_literal (e : Ast.expr) =
+    match e.desc with
+    | Attrset _ -> true
+    | _ -> false
+  in
+  let can_merge (binding : Ast.binding) =
+    match binding with
+    | Plain (path, e) -> Iarray.length path > 1 || is_literal e
+    | Inherit _ | Inherit_from _ -> false
+  in
+  let has_literal (binding : Ast.binding) =
+    match binding with
+    | Plain (_, e) -> is_literal e
+    | Inherit _ | Inherit_from _ -> false
+  in
+  let name (binding : Ast.binding) : Ident.t or_null =
+    match binding with
+    | Plain (path, _) -> static_name (Iarray.get path 0)
+    | Inherit _ | Inherit_from _ -> Null
+  in
+  (* Most bindings have nothing to merge, which this finds without grouping them *)
+  if Iarray.count bindings ~f:can_merge < 2 || not (Iarray.exists bindings ~f:has_literal)
+  then bindings
+  else (
+    (* The bindings of each name, last first *)
+    let groups =
+      Iarray.fold
+        bindings
+        ~init:(Map.empty (module Ident))
+        ~f:(fun groups binding ->
+          match name binding with
+          | Null -> groups
+          | This key -> Map.add_multi groups ~key ~data:binding)
+    in
+    let merged =
+      Map.filter groups ~f:(fun group ->
+        List.length group > 1
+        && List.for_all group ~f:can_merge
+        && List.exists group ~f:has_literal)
+    in
+    let merge group : Ast.binding =
+      let attrs =
+        List.concat_map group ~f:(fun (binding : Ast.binding) ->
+          match binding with
+          | Plain ([: _ :], { desc = Attrset { attrs; recursive = _ }; loc = _ }) ->
+            Iarray.to_list attrs
+          | Plain (path, e) ->
+            let rest = Iarray.sub path ~pos:1 ~len:(Iarray.length path - 1) in
+            (* Attributes are defined where the whole path starts *)
+            let start = (Iarray.get path 0).loc in
+            let rest =
+              Iarray.mapi rest ~f:(fun i (attr : Ast.attr) ->
+                if i = 0 then { attr with loc = Location.span start attr.loc } else attr)
+            in
+            [ Ast.Plain (rest, e) ]
+          | Inherit _ | Inherit_from _ -> assert false)
+        |> Iarray.of_list
+      in
+      match (List.hd_exn group : Ast.binding) with
+      | Plain (path, first) ->
+        let recursive =
+          match first.desc with
+          | Attrset { recursive; attrs = _ } -> recursive && Iarray.length path = 1
+          | _ -> false
+        in
+        Plain ([: Iarray.get path 0 :], { first with desc = Attrset { attrs; recursive } })
+      | Inherit _ | Inherit_from _ -> assert false
+    in
+    if Map.is_empty merged
+    then bindings
+    else
+      (* Each merged binding replaces the first one that it's made from *)
+      Iarray.to_list bindings
+      |> List.filter_map ~f:(fun binding ->
+        match name binding with
+        | Null -> Some binding
+        | This name ->
+          (match Map.find merged name with
+           | None -> Some binding
+           | Some group ->
+             let group = List.rev group in
+             if phys_equal (List.hd_exn group) binding then Some (merge group) else None))
+      |> Iarray.of_list)
+;;
+
 (* A binding of a [let] or an attrset, while [layout] groups them *)
 module Entry = struct
   type value =
@@ -291,6 +386,7 @@ let rec expr scope (e : Ast.expr) : Ast.expr =
       (phys_equal func func' && phys_equal args args')
       (Apply { func = func'; args = args' })
   | Let { bindings; body } ->
+    let bindings = merge_literals bindings in
     let inner =
       Bindings { names = binding_names ~in_let:true bindings; parent = scope }
     in
@@ -332,6 +428,7 @@ let rec expr scope (e : Ast.expr) : Ast.expr =
     let elts' = map_sharing elts ~f:(fun elt -> expr scope elt) in
     unchanged_if (phys_equal elts elts') (List elts')
   | Attrset { attrs = bindings; recursive } ->
+    let bindings = merge_literals bindings in
     let inner =
       if recursive
       then Bindings { names = binding_names ~in_let:false bindings; parent = scope }

@@ -46,6 +46,20 @@ definitions is where the first one is:
   $ nox eval -file literal.nix
   [ "add:14:24 dyn:7:5 dynn:8:5 k:13:13 m:10:5 q:6:5 sub:15:7 z:4:5" "b:4:5 d:5:5" "c:4:5" "z:8:5" "dyn:12:5 w:10:18 x:10:11 y:11:5" "a:17:13 b:18:5" ]
 
+Merging literals keeps where each attribute is defined:
+
+  $ cat > merged.nix <<'EOF'
+  > let
+  >   s = {
+  >     a = { x = { p = 1; }; };
+  >     a.x.q = 2;
+  >     a = { y = 3; };
+  >   };
+  > in map (import ./positions.nix) [ s s.a s.a.x ]
+  > EOF
+  $ nox eval -file merged.nix
+  [ "a:3:5" "x:3:11 y:5:11" "p:3:17 q:4:5" ]
+
 An attribute of a // b is where it's defined in b, if b has it, even if that has no
 position:
 

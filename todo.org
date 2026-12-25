@@ -34,8 +34,9 @@ CLOSED: [2026-11-30 Mon 14:48]
 ~{ a = 1; a = 2; }~ and ~let a = 1; a = 2; in a~ keep the last binding, but Nix rejects
 them with "attribute 'a' already defined" when parsing, as it does when one of them is
 ~${"a"}~. ~Resolve.group_bindings~ already raises that for a clash with an ~inherit~, and
-the same check would cover these, but it needs to still allow a plain binding followed by
-nested ones, like ~a = { }; a.b = 1;~.
+the same check would cover these: ~Resolve.merge_literals~ has already merged the
+definitions that are allowed, like ~a = { }; a.b = 1;~. Then ~Ast.Nested~ wouldn't need
+~plain~.
 * Builtins
 ** DONE ~import~
 CLOSED: [2026-12-06 Sun 17:06]
