@@ -134,15 +134,7 @@ module Eval = struct
       ~summary:"Evaluate and print the result of a nix expression"
       (let%map_open.Command () = return ()
        and input = Input.param
-       and attr =
-         flag
-           "attr"
-           ~aliases:[ "-A" ]
-           (optional (Arg_type.create Parser.Attr_path.parse_string))
-           ~doc:
-             "ATTR_PATH Select an attribute from the top-level Nix expression being \
-              evaluated. The attribute path ATTR_PATH is a sequence of atribute names \
-              separated by dots."
+       and attr = anon (maybe ("ATTR" %: Parser.Attr_path.arg_type))
        and autocall_args = Autocall_args.param
        and error_on_function_equality =
          flag

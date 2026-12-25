@@ -75,4 +75,6 @@ module Attr_path = struct
   let parse_string contents =
     do_parse_string contents (fun (module Parser : P) -> Parser.attr_path_eof)
   ;;
+
+  let arg_type = (Command.Arg_type.create [@mode portable]) parse_string
 end

@@ -15,4 +15,5 @@ val parse_file : File_path.Absolute.t -> Ast.expr
 
 module Attr_path : sig
   val parse_string : string -> Ast.attr_path
+  val arg_type : Ast.attr_path Command.Arg_type.t
 end
