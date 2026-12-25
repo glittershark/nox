@@ -168,52 +168,11 @@ let add_text t ~loc ~name ~contents ~references =
   path
 ;;
 
-(* Run [nix-prefetch-url] with [args], and return what it prints. Raises a diagnostic at
-   [loc] with the last line of what it writes to stderr, which is its error, if it fails. *)
 let nix_prefetch_url ~loc ~url args =
-  let prog = "nix-prefetch-url" in
-  let fail reason =
+  match Process.run ~prog:"nix-prefetch-url" ~args () with
+  | Ok output -> output
+  | Error reason ->
     Diagnostic.raise ~loc [%string "cannot fetch %{Diagnostic.quote url}: %{reason}"]
-  in
-  (* stderr goes to a file, not a pipe, so that the process can't block writing to it
-     while we're reading stdout *)
-  let stderr_path = Filename_unix.temp_file "nox-fetch" ".stderr" in
-  let stderr = Core_unix.openfile stderr_path ~mode:[ O_RDWR ] in
-  Core_unix.unlink stderr_path;
-  Exn.protect
-    ~finally:(fun () -> Core_unix.close stderr)
-    ~f:(fun () ->
-      match
-        Core_unix.create_process_with_fds
-          ~prog
-          ~args
-          ~stdin:Generate
-          ~stdout:Generate
-          ~stderr:(Use_this stderr)
-          ()
-      with
-      | exception Core_unix.Unix_error (error, _, _) ->
-        fail [%string "cannot run %{prog}: %{Core_unix.Error.message error}"]
-      | { pid; stdin; stdout; stderr = `Did_not_create_fd } ->
-        Core_unix.close stdin;
-        let output =
-          let channel = Core_unix.in_channel_of_descr stdout in
-          Exn.protect
-            ~finally:(fun () -> In_channel.close channel)
-            ~f:(fun () -> In_channel.input_all channel)
-        in
-        (match Core_unix.waitpid pid with
-         | Ok () -> output
-         | Error _ ->
-           let (_ : int64) = Core_unix.lseek stderr 0L ~mode:SEEK_SET in
-           let errors = In_channel.input_all (Core_unix.in_channel_of_descr stderr) in
-           (match
-              String.split_lines errors
-              |> List.filter ~f:(fun line -> not (String.is_empty (String.strip line)))
-              |> List.last
-            with
-            | Some line -> fail (String.chop_prefix_if_exists line ~prefix:"error: ")
-            | None -> fail [%string "%{prog} failed"])))
 ;;
 
 (* The store path of [fetch], which [f] fetches if it hasn't been fetched already *)
