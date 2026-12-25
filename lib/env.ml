@@ -64,7 +64,7 @@ let find_with par t ~loc ~ident ~withs =
     Iarray.find_map_or_null withs ~f:(fun depth ->
       (* TODO: A [with] of something that isn't an attrset should be reported at the
          [with] expression, not at the identifier that made us force it. *)
-      let { Value.Attrs.attrs } =
+      let #{ Value.Attrs.attrs; origin = _ } =
         Value.to_attrs_exn par ~loc (lookup t ~depth ~index:0)
       in
       Map.find_or_null attrs ident)

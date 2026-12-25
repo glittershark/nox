@@ -117,17 +117,21 @@ and layout = Types.layout =
   ; dynamic : dynamic_binding iarray
   (** The bindings whose first name is dynamic, in order. They're added after the static
       ones, and aren't merged with any other binding. *)
+  ; origin : Types.origin
+  (** Where the static bindings are defined, made once for every attrset with this layout *)
   }
 [@@deriving sexp_of]
 
 and static_binding = Types.static_binding =
   { name : Ident.t
+  ; loc : Location.t (** The start of the first [name = e] or [name.rest = e] *)
   ; value : binding_value
   }
 [@@deriving sexp_of]
 
 and dynamic_binding = Types.dynamic_binding =
   { attr : attr
+  ; loc : Location.t (** The start of the whole attribute path *)
   ; value : binding_value
   }
 [@@deriving sexp_of]
@@ -196,6 +200,7 @@ and argument = Types.argument =
 
 and formal = Types.formal =
   { name : Ident.t
+  ; loc : Location.t (** The name's *)
   ; default : expr or_null
   }
 [@@deriving sexp_of]

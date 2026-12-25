@@ -84,7 +84,7 @@ let of_value par ~env ~loc value =
            ~kind:{ strong = false; import_paths = false }
     in
     let prefix =
-      match Map.find_or_null entry.attrs Ident.Predef.prefix with
+      match Map.find_or_null entry.#attrs Ident.Predef.prefix with
       | Null -> ""
       | This prefix -> Value.string_without_context_exn par ~loc prefix
     in
@@ -96,12 +96,13 @@ let to_value entries =
   Value.List
     (Iarray.map entries ~f:(fun { Entry.prefix; path } ->
        Value.Attrs
-         { attrs =
-             Ident.Map.of_alist_exn
-               [ Ident.Predef.path, Value.String path
-               ; Ident.Predef.prefix, Value.String prefix
-               ]
-         }))
+         #{ origin = Unknown
+          ; attrs =
+              Ident.Map.of_alist_exn
+                [ Ident.Predef.path, Value.String path
+                ; Ident.Predef.prefix, Value.String prefix
+                ]
+          }))
 ;;
 
 module Lookup_result = struct

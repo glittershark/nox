@@ -40,11 +40,13 @@ module Predef : sig
   val all_outputs : t
   val args : t
   val builder : t
+  val column : t
   val content_addressed : t
   val dirty_rev : t
   val dirty_short_rev : t
   val drv_attrs : t
   val drv_path : t
+  val file : t
   val functor_ : t
   val hash : t
   val hash_algo : t
@@ -54,6 +56,7 @@ module Predef : sig
   val key : t
   val last_modified : t
   val last_modified_date : t
+  val line : t
   val name : t
   val nar_hash : t
   val operator : t

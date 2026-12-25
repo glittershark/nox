@@ -19,6 +19,40 @@ let mk3 name impl =
   name, Value.Builtin (Builtin.make3 name impl)
 ;;
 
+(* The origin of [builtins.listToAttrs list], whose elements, which have been forced, have
+   [names]. Each attribute is defined where its element's [value] is. That's worked out
+   immediately, since the elements would otherwise be retained. *)
+let list_to_attrs_origin par ~loc list ~names : Origin.t =
+  let location i =
+    Value.Attrs.location
+      (Value.to_attrs_exn par ~loc (Iarray.get list i))
+      Ident.Predef.value
+  in
+  if Iarray.is_empty list
+  then Unknown
+  else (
+    (* The elements are usually all made by the same expression, so have the same location *)
+    let first = location 0 in
+    let mutable same = true in
+    for i = 1 to Iarray.length list - 1 do
+      if same && not (phys_equal (location i) first) then same <- false
+    done;
+    match first with
+    | Null when same -> Unknown
+    | This loc when same -> Same loc
+    | _ ->
+      let mutable locations = Map.empty (module Ident) in
+      (* The first element with a name is used, so it's set last *)
+      for i = Iarray.length list - 1 downto 0 do
+        let key = Iarray.get names i in
+        locations
+        <- (match location i with
+            | This data -> Map.set locations ~key ~data
+            | Null -> Map.remove locations key)
+      done;
+      Located { locations; rest = Unknown })
+;;
+
 (* Wrap the implementation of a builtin which is strict in all of its arguments, to force
    them in parallel. If more than one argument raises, the exception from the first one is
    raised. *)
@@ -383,7 +417,7 @@ let toplevel_builtins =
      let #(attrs, list) =
        Parallel.fork_join2
          par
-         (fun par -> Value.to_attrs_exn par ~loc set)
+         (fun par -> Value.force_attrs_exn par ~loc set)
          (fun par ->
            Value.to_list_exn par ~loc list
            |> Parallel.Arrays.Iarray.of_iarray
@@ -391,10 +425,11 @@ let toplevel_builtins =
              Ident.of_string (Value.string_without_context_exn par ~loc v))
            |> Parallel.Arrays.Iarray.to_iarray)
      in
+     let #{ Value.Attrs.attrs; origin } = Value.to_attrs_exn par ~loc attrs in
      Attrs
-       { attrs =
-           Iarray.fold list ~init:attrs.attrs ~f:(fun set attr -> Map.remove set attr)
-       })
+       #{ attrs = Iarray.fold list ~init:attrs ~f:(fun set attr -> Map.remove set attr)
+        ; origin
+        })
   ; mk1 "derivation" Derivation_builtins.derivation
   ; mk1 "derivationStrict" Derivation_builtins.derivation_strict
   ; (mk1 "placeholder"
@@ -411,7 +446,7 @@ let toplevel_builtins =
      let string v = Value.string_without_context_exn par ~loc v in
      let #(url, sha256, name) =
        match Value.recursive_force par args with
-       | Attrs { attrs } ->
+       | Attrs #{ attrs; origin = _ } ->
          Map.iter_keys attrs ~f:(fun key ->
            match Ident.name key with
            | "url" | "sha256" | "name" -> ()
@@ -470,7 +505,7 @@ let toplevel_builtins =
      (* TODO: Actually fetch trees. Until then, we use [narHash] to compute the store path *)
      let attrs =
        match Value.recursive_force par input with
-       | Attrs { attrs } -> attrs
+       | Attrs #{ attrs; origin = _ } -> attrs
        | _ ->
          Diagnostic.raise
            ~loc
@@ -601,7 +636,7 @@ let toplevel_builtins =
         result <- Map.add_exn result ~key:Ident.Predef.last_modified ~data:time;
         result
         <- Map.add_exn result ~key:Ident.Predef.last_modified_date ~data:(String date));
-     Value.Attrs { attrs = result })
+     Value.Attrs #{ origin = Unknown; attrs = result })
   ; (mk1 "fromTOML"
      @@ fun par ~env:_ ~loc arg ->
      From_toml.from_toml par ~loc (Value.string_without_context_exn par ~loc arg))
@@ -654,7 +689,9 @@ let builtins =
      @@ fun par ~env:_ ~loc #(s, contexts) ->
      let s = Value.recursive_force par s in
      let string = Value.string_exn par ~loc s in
-     let { Value.Attrs.attrs = contexts } = Value.to_attrs_exn par ~loc contexts in
+     let #{ Value.Attrs.attrs = contexts; origin = _ } =
+       Value.to_attrs_exn par ~loc contexts
+     in
      (* The elements for each key. Keys are in order, and are usually canonical store
         paths, so the paths are usually in order already. *)
      let parse_key key =
@@ -689,7 +726,9 @@ let builtins =
                  "tried to add %{what} context of %{key}, which is not a derivation, to \
                   a string"]
            in
-           let { Value.Attrs.attrs = info } = Value.to_attrs_exn par ~loc info in
+           let #{ Value.Attrs.attrs = info; origin = _ } =
+             Value.to_attrs_exn par ~loc info
+           in
            let opaque =
              match Map.find_or_null info Ident.Predef.path with
              | This v -> Value.to_bool_exn par ~loc v
@@ -722,13 +761,13 @@ let builtins =
                (Iarray.unsafe_of_array__promise_no_mutation paths))))
   ; (mk1 "attrNames"
      @@ fun par ~env:_ ~loc attrs ->
-     let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
+     let #{ Value.Attrs.attrs; origin = _ } = Value.to_attrs_exn par ~loc attrs in
      Map.keys attrs
      |> Iarray.of_list_map ~f:(fun name -> Value.String (Ident.name name))
      |> Value.List)
   ; (mk1 "attrValues"
      @@ fun par ~env:_ ~loc attrs ->
-     let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
+     let #{ Value.Attrs.attrs; origin = _ } = Value.to_attrs_exn par ~loc attrs in
      Value.List (Iarray.of_list (Map.data attrs)))
   ; (mk1 "concatLists"
      @@ fun par ~env:_ ~loc lists ->
@@ -748,7 +787,7 @@ let builtins =
      Value.to_list_exn par ~loc list
      |> Parallel.Arrays.Iarray.of_iarray
      |> Parallel.Arrays.Iarray.filter_map par ~f:(fun par elt ->
-       let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc elt in
+       let #{ Value.Attrs.attrs; origin = _ } = Value.to_attrs_exn par ~loc elt in
        Map.find_or_null attrs name)
      |> Parallel.Arrays.Iarray.to_iarray
      |> Value.List)
@@ -784,7 +823,7 @@ let builtins =
        |> Value.string_without_context_exn par ~loc
      in
      let algorithm =
-       match Map.find_or_null args.attrs Ident.Predef.hash_algo with
+       match Map.find_or_null args.#attrs Ident.Predef.hash_algo with
        | This algorithm ->
          This
            (Value.string_without_context_exn par ~loc algorithm
@@ -958,21 +997,22 @@ let builtins =
      match Value.recursive_force par arg with
      | Lambda { args; _ } ->
        (match Iarray.get args 0 with
-        | Formals { formals; _ } ->
+        | Formals formals ->
           Attrs
-            (Iarray.fold
-               formals
-               ~init:(Value.Attrs.get_empty ())
-               ~f:(fun acc { name; default } ->
-                 { attrs =
+            #{ attrs =
+                 Iarray.fold
+                   formals.formals
+                   ~init:(Map.empty (module Ident))
+                   ~f:(fun acc formal ->
                      Map.set
-                       acc.attrs
-                       ~key:name
-                       ~data:(Value.of_bool (Or_null.is_this default))
-                 }))
-        | Plain _ -> Attrs Value.Attrs.empty)
+                       acc
+                       ~key:formal.name
+                       ~data:(Value.of_bool (Or_null.is_this formal.default)))
+             ; origin = Formals formals
+             }
+        | Plain _ -> Value.empty_attrs)
        (* TODO: Are there builtins that have formals? *)
-     | Builtin _ -> Attrs Value.Attrs.empty
+     | Builtin _ -> Value.empty_attrs
      | _ -> Diagnostic.raise ~loc "'functionArgs' requires a function")
   ; (mk2 "genList"
      @@ fun par ~env ~loc #(f, length) ->
@@ -1069,15 +1109,16 @@ let builtins =
        Parallel.fork_join2
          par
          (fun par -> Value.string_without_context_exn par ~loc name)
-         (fun par -> Value.to_attrs_exn par ~loc attrs)
+         (fun par -> Value.force_attrs_exn par ~loc attrs)
      in
-     Value.Attrs.find_exn attrs ~loc (Ident.of_string name))
+     Value.Attrs.find_exn (Value.to_attrs_exn par ~loc attrs) ~loc (Ident.of_string name)
+    )
   ; (mk1 "getContext"
      @@ fun par ~env:_ ~loc s ->
      let s = Value.recursive_force par s in
      let (_ : string) = Value.string_exn par ~loc s in
      match Value.context s with
-     | Null -> Value.Attrs Value.Attrs.empty
+     | Null -> Value.empty_attrs
      | This context ->
        let paths = String_context.by_path context in
        let info ({ path = _; opaque; drv_deep; outputs } : String_context.By_path.t) =
@@ -1100,14 +1141,15 @@ let builtins =
        in
        (* Paths are in order, so the result is built from them directly *)
        Value.Attrs
-         { attrs =
-             Ident.Map.of_increasing_iterator_unchecked
-               ~len:(Iarray.length paths)
-               ~f:(fun n ->
-                 let (by_path : String_context.By_path.t) = Iarray.get paths n in
-                 ( Ident.of_string (Store_path.to_string by_path.path)
-                 , Value.Attrs { attrs = info by_path } ))
-         })
+         #{ origin = Unknown
+          ; attrs =
+              Ident.Map.of_increasing_iterator_unchecked
+                ~len:(Iarray.length paths)
+                ~f:(fun n ->
+                  let (by_path : String_context.By_path.t) = Iarray.get paths n in
+                  ( Ident.of_string (Store_path.to_string by_path.path)
+                  , Value.Attrs #{ origin = Unknown; attrs = info by_path } ))
+          })
   ; (mk1 "getEnv"
      @@ fun par ~env:_ ~loc name ->
      (* An unset variable is the same as an empty one *)
@@ -1139,12 +1181,14 @@ let builtins =
      in
      (* [add_multi] puts each element at the front of its group *)
      Value.Attrs
-       { attrs = Map.map groups ~f:(fun elts -> Value.List (Iarray.of_list_rev elts)) })
+       #{ origin = Unknown
+        ; attrs = Map.map groups ~f:(fun elts -> Value.List (Iarray.of_list_rev elts))
+        })
   ; (mk2 "hasAttr"
      @@ strict2
      @@ fun par ~env:_ ~loc #(name, attrs) ->
      let name = Value.string_without_context_exn par ~loc name in
-     let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
+     let #{ Value.Attrs.attrs; origin = _ } = Value.to_attrs_exn par ~loc attrs in
      (* TODO: [Ident.of_string] interns [name] even if it isn't an attribute, so checking
         for many different missing names grows the intern table forever. A lookup that
         doesn't intern would avoid that. *)
@@ -1179,11 +1223,12 @@ let builtins =
         the smaller one, since subtrees without matches aren't traversed, and the other
         can be much bigger, as in nixpkgs' [callPackage], which intersects a function's
         arguments with every package. *)
-     let { Value.Attrs.attrs = left } = Value.to_attrs_exn par ~loc left in
-     let { Value.Attrs.attrs = right } = Value.to_attrs_exn par ~loc right in
+     let #{ Value.Attrs.attrs = left; origin = _ } = Value.to_attrs_exn par ~loc left in
+     let #{ Value.Attrs.attrs = right; origin } = Value.to_attrs_exn par ~loc right in
      Value.Attrs
-       { attrs = Map.merge_by_case left right ~first:Drop ~second:Drop ~both:Keep_second }
-    )
+       #{ attrs = Map.merge_by_case left right ~first:Drop ~second:Drop ~both:Keep_second
+        ; origin
+        })
   ; type_check "isAttrs" (function
       | Attrs _ -> true
       | _ -> false)
@@ -1238,42 +1283,45 @@ let builtins =
               (attr_exn (Value.to_attrs_exn par ~loc elt) "name")))
        |> Parallel.Arrays.Iarray.to_iarray
      in
+     let origin = list_to_attrs_origin par ~loc list ~names in
      (* The first element with a name wins, and later ones don't need a value *)
      Value.Attrs
-       { attrs =
-           Iarray.foldi
-             list
-             ~init:(Map.empty (module Ident))
-             ~f:(fun i result elt ->
-               let name = Iarray.get names i in
-               if Map.mem result name
-               then result
-               else
-                 (* Already forced, above *)
-                 Map.set
-                   result
-                   ~key:name
-                   ~data:(attr_exn (Value.to_attrs_exn par ~loc elt) "value"))
-       })
+       #{ origin
+        ; attrs =
+            Iarray.foldi
+              list
+              ~init:(Map.empty (module Ident))
+              ~f:(fun i result elt ->
+                let name = Iarray.get names i in
+                if Map.mem result name
+                then result
+                else
+                  (* Already forced, above *)
+                  Map.set
+                    result
+                    ~key:name
+                    ~data:(attr_exn (Value.to_attrs_exn par ~loc elt) "value"))
+        })
   ; (mk2 "mapAttrs"
      @@ fun par ~env ~loc #(f, attrs) ->
-     let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc attrs in
+     let #{ Value.Attrs.attrs; origin = _ } = Value.to_attrs_exn par ~loc attrs in
      Value.Attrs
-       { attrs =
-           (* TODO: evaluate whether parallelism helps here *)
-           (let ctx = env, loc, f in
-            Map.mapi attrs ~f:(fun ~key ~data ->
-              Value.thunk (fun par ->
-                let env, loc, f = ctx in
-                Eval.apply
-                  par
-                  ~env
-                  ~loc
-                  f
-                  (stack_
-                    [: { global = Value.String (Ident.name key) }; { global = data } :])
-                [@nontail])))
-       })
+       #{ origin = Unknown
+        ; attrs =
+            (* TODO: evaluate whether parallelism helps here *)
+            (let ctx = env, loc, f in
+             Map.mapi attrs ~f:(fun ~key ~data ->
+               Value.thunk (fun par ->
+                 let env, loc, f = ctx in
+                 Eval.apply
+                   par
+                   ~env
+                   ~loc
+                   f
+                   (stack_
+                     [: { global = Value.String (Ident.name key) }; { global = data } :])
+                 [@nontail])))
+        })
   ; Ident.of_string "nixPath", Search_path.to_value Search_path.from_environment
   ; (* The version of nix whose behaviour we implement *)
     Ident.of_string "nixVersion", String "2.34.9"
@@ -1297,12 +1345,13 @@ let builtins =
        | This i -> #(String.prefix s i, String.drop_prefix s (i + 1))
      in
      Value.Attrs
-       { attrs =
-           Ident.Map.of_alist_exn
-             [ Ident.Predef.name, Value.String name
-             ; Ident.Predef.version, Value.String version
-             ]
-       })
+       #{ origin = Unknown
+        ; attrs =
+            Ident.Map.of_alist_exn
+              [ Ident.Predef.name, Value.String name
+              ; Ident.Predef.version, Value.String version
+              ]
+        })
   ; (mk2 "partition"
      @@ strict2
      @@ fun par ~env ~loc #(pred, list) ->
@@ -1319,15 +1368,16 @@ let builtins =
      let trues = Iarray.filteri list ~f:(fun i _ -> Iarray.get results i) in
      let falses = Iarray.filteri list ~f:(fun i _ -> not (Iarray.get results i)) in
      Value.Attrs
-       { attrs =
-           Ident.Map.of_alist_exn
-             [ Ident.Predef.right, Value.List trues
-             ; Ident.Predef.wrong, Value.List falses
-             ]
-       })
+       #{ origin = Unknown
+        ; attrs =
+            Ident.Map.of_alist_exn
+              [ Ident.Predef.right, Value.List trues
+              ; Ident.Predef.wrong, Value.List falses
+              ]
+        })
   ; (mk1 "path"
      @@ fun par ~env ~loc args ->
-     let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc args in
+     let #{ Value.Attrs.attrs; origin = _ } = Value.to_attrs_exn par ~loc args in
      Map.iter_keys attrs ~f:(fun key ->
        match Ident.name key with
        | "path" | "name" | "filter" | "recursive" | "sha256" -> ()
@@ -1403,12 +1453,13 @@ let builtins =
        Filesystem.resolve_symlinks ~loc (Eval.coerce_to_path par ~env ~loc arg)
      in
      Value.Attrs
-       { attrs =
-           Filesystem.read_directory ~loc path
-           |> List.map ~f:(fun (name, kind) ->
-             Ident.of_string name, Value.String (Filesystem.Entry_kind.to_string kind))
-           |> Ident.Map.of_alist_exn
-       })
+       #{ origin = Unknown
+        ; attrs =
+            Filesystem.read_directory ~loc path
+            |> List.map ~f:(fun (name, kind) ->
+              Ident.of_string name, Value.String (Filesystem.Entry_kind.to_string kind))
+            |> Ident.Map.of_alist_exn
+        })
   ; (mk1 "readFile"
      @@ fun par ~env ~loc arg ->
      let path =
@@ -1642,10 +1693,11 @@ let builtins =
        | exception Diagnostic.Error { catchable = true; _ } -> false, Value.False
      in
      Value.Attrs
-       { attrs =
-           Ident.Map.of_alist_exn
-             [ Ident.Predef.success, Value.of_bool success; Ident.Predef.value, value ]
-       })
+       #{ origin = Unknown
+        ; attrs =
+            Ident.Map.of_alist_exn
+              [ Ident.Predef.success, Value.of_bool success; Ident.Predef.value, value ]
+        })
   ; (mk1 "typeOf"
      @@ fun par ~env:_ ~loc:_ v ->
      Value.String
@@ -1702,11 +1754,22 @@ let builtins =
   ; (mk2 "unsafeGetAttrPos"
      @@ strict2
      @@ fun par ~env:_ ~loc #(name, set) ->
-     (* Attributes don't have positions yet, so this is always null, where Nix gives where
-        the attribute was defined *)
-     let (_ : string) = Value.string_without_context_exn par ~loc name in
-     let (_ : Value.Attrs.t) = Value.to_attrs_exn par ~loc set in
-     Value.Null)
+     let name = Value.string_without_context_exn par ~loc name in
+     let set = Value.to_attrs_exn par ~loc set in
+     match Value.Attrs.location set (Ident.of_string name) with
+     | Null -> Value.Null
+     | This location ->
+       (match Location.file location with
+        (* Like Nix, attributes that aren't defined in a file have no position *)
+        | Null -> Value.Null
+        | This file ->
+          let line, column = Location.start_line_and_column location in
+          Value.Attrs
+            (Value.Attrs.of_alist_exn
+               [ Ident.Predef.column, Value.of_int column
+               ; Ident.Predef.file, Value.String (File_path.Absolute.to_string file)
+               ; Ident.Predef.line, Value.of_int line
+               ])))
   ]
   @ toplevel_builtins
   |> Value.Attrs.of_alist_exn
@@ -1717,7 +1780,7 @@ let builtins =
    Every builtin that isn't in [toplevel_builtins] should be in scope with a [__] prefix. *)
 let underscore_builtins =
   match builtins with
-  | Attrs { attrs } ->
+  | Attrs #{ attrs; origin = _ } ->
     List.map [ "findFile"; "nixPath" ] ~f:(fun name ->
       Ident.of_string ("__" ^ name), Map.find_exn attrs (Ident.of_string name))
   | _ -> assert false

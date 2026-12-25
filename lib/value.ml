@@ -32,7 +32,10 @@ module T = struct
     | Builtin of Builtin.t [@quickcheck.do_not_generate]
     | Thunk of { mutable state : t Thunk.repr [@atomic] }
 
-  and attrs = Types.attrs = { attrs : t Map.M(Ident).t } [@@unboxed]
+  and attrs = Types.attrs =
+    #{ attrs : t Map.M(Ident).t
+     ; origin : Types.origin
+     }
 
   let rec sexp_of_t : t -> Sexp.t = function
     | Null -> Atom "Null"
@@ -54,7 +57,7 @@ module T = struct
     | Builtin b -> List [ Atom "Builtin"; [%sexp_of: Builtin.t] b ]
     | Thunk thunk -> List [ Atom "Thunk"; Thunk.sexp_of_repr sexp_of_t thunk.state ]
 
-  and sexp_of_attrs { attrs } =
+  and sexp_of_attrs #{ attrs; origin = _ } =
     Sexp.List [ List [ Atom "attrs"; [%sexp_of: t Map.M(Ident).t] attrs ] ]
   ;;
 end
@@ -87,7 +90,7 @@ let quickcheck_generator =
     [ ( 1.
       , (G.map [@mode portable])
           ((G.map_t_m [@mode portable]) (module Ident) Ident.quickcheck_generator sub)
-          ~f:(fun attrs -> Attrs { attrs }) )
+          ~f:(fun attrs -> Attrs #{ attrs; origin = Unknown }) )
     ; ( 1.
       , (G.map [@mode portable]) ((G.list [@mode portable]) sub) ~f:(fun l ->
           List (Iarray.of_list l)) )
@@ -100,19 +103,31 @@ let quickcheck_generator =
 let quickcheck_shrinker = Base_quickcheck.Shrinker.atomic
 
 module Attrs = struct
-  type t = Types.attrs = { attrs : T.t Map.M(Ident).t } [@@unboxed]
+  type t = Types.attrs =
+    #{ attrs : T.t Map.M(Ident).t
+     ; origin : Types.origin
+     }
 
   let sexp_of_t = T.sexp_of_attrs
-  let empty = { attrs = Ident.Map.empty }
+  let of_alist_exn alist = #{ attrs = Ident.Map.of_alist_exn alist; origin = Unknown }
 
-  let get_empty () =
-    Portability_hacks.magic_uncontended__promise_deeply_immutable
-      { attrs = Ident.Map.empty }
+  let update left right =
+    let attrs =
+      Map.merge_by_case
+        ~first:Keep
+        ~second:Keep
+        ~both:Keep_second
+        left.#attrs
+        right.#attrs
+    in
+    #{ attrs; origin = Origin.update ~left ~right attrs }
   ;;
 
-  let of_alist_exn alist = { attrs = Ident.Map.of_alist_exn alist }
+  let location #{ attrs; origin } ident =
+    if Map.mem attrs ident then Origin.find origin ident else Null
+  ;;
 
-  let find_exn ?notes { attrs } ~loc ident =
+  let find_exn ?notes #{ attrs; origin = _ } ~loc ident =
     match Map.find_or_null attrs ident with
     | This value -> value
     | Null ->
@@ -167,7 +182,7 @@ let rec deep_force_children ~loc par nesting v ~force : Thunk.Deep_force.t =
       ~f:(fun par acc v ->
         Thunk.Deep_force.combine acc (deep_force_children ~loc par nesting v ~force))
       ~combine:(fun _ a b -> Thunk.Deep_force.combine a b)
-  | Attrs { attrs } ->
+  | Attrs #{ attrs; origin = _ } ->
     Parallel.Map.fold
       par
       attrs
@@ -262,7 +277,7 @@ let rec describe t =
   | This s -> s
   | Null ->
     (match t with
-     | Attrs { attrs } -> attrs_to_string attrs ~f:describe
+     | Attrs #{ attrs; origin = _ } -> attrs_to_string attrs ~f:describe
      | List l -> list_to_string l ~f:describe
      | Thunk thunk ->
        (match Thunk.peek thunk.state with
@@ -287,7 +302,7 @@ let type_name : t -> string = function
 
 let is_callable = function
   | Lambda _ | Builtin _ -> true
-  | Attrs { attrs } -> Map.mem attrs Ident.Predef.functor_
+  | Attrs #{ attrs; origin = _ } -> Map.mem attrs Ident.Predef.functor_
   | Null
   | True
   | False
@@ -591,7 +606,7 @@ module Round_trippable = struct
     let nodes sub =
       [ map
           (map_t_m (module Ident) Ident.quickcheck_generator sub)
-          ~f:(fun attrs -> Attrs { attrs })
+          ~f:(fun attrs -> Attrs #{ attrs; origin = Unknown })
       ; map (list sub) ~f:(fun l -> List (Iarray.of_list l))
       ; map sub ~f:(fun v -> Thunk { state = Thunk.computed v })
       ]
@@ -621,7 +636,7 @@ let to_string_compound (par : Parallel.t @ local) t =
     | Null ->
       (match t with
        | Thunk _ -> add (force par t)
-       | Attrs { attrs } ->
+       | Attrs #{ attrs; origin = _ } ->
          if Map.is_empty attrs
          then Buffer.add_string buf "{ }"
          else if already_seen
@@ -675,6 +690,7 @@ module Coercion_kind = struct
 end
 
 let error_on_function_equality = Dynamic.make false
+let empty_attrs = Attrs #{ attrs = Ident.Map.empty; origin = Unknown }
 
 let is_null par v =
   match recursive_force par v with
@@ -712,20 +728,19 @@ let rec equal par ~loc a b =
   | (String _ | String_with_context _), _ -> false
   | Path p1, Path p2 -> File_path.Absolute.equal p1 p2
   | Path _, _ -> false
-  | Attrs a1, Attrs a2 ->
+  | Attrs #{ attrs = a1; origin = _ }, Attrs #{ attrs = a2; origin = _ } ->
     (* Derivations are equal if their outputs are, which also avoids comparing their
        cyclic attributes *)
     (match
-       #( Map.find_or_null a1.attrs Ident.Predef.out_path
-        , Map.find_or_null a2.attrs Ident.Predef.out_path )
+       #( Map.find_or_null a1 Ident.Predef.out_path
+        , Map.find_or_null a2 Ident.Predef.out_path )
      with
-     | #(This out1, This out2)
-       when is_derivation par a1.attrs && is_derivation par a2.attrs ->
+     | #(This out1, This out2) when is_derivation par a1 && is_derivation par a2 ->
        equal par ~loc out1 out2
      | _ ->
-       Map.length a1.attrs = Map.length a2.attrs
-       && (Map.for_alli a1.attrs ~f:(fun ~key ~data ->
-             match Map.find_or_null a2.attrs key with
+       Map.length a1 = Map.length a2
+       && (Map.for_alli a1 ~f:(fun ~key ~data ->
+             match Map.find_or_null a2 key with
              | Null -> false
              | This data2 -> equal_or_same par ~loc data data2)
        [@nontail]))
@@ -776,6 +791,14 @@ let to_list_exn par ~loc t =
 let to_attrs_exn par ~loc t =
   match recursive_force par t with
   | Attrs attrs -> attrs
+  | v ->
+    (match type_error ~loc ~expected:"a set" v with
+     | (_ : Nothing.t) -> .)
+;;
+
+let force_attrs_exn par ~loc t =
+  match recursive_force par t with
+  | Attrs _ as v -> v
   | v -> type_error ~loc ~expected:"a set" v
 ;;
 

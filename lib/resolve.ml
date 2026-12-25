@@ -311,14 +311,14 @@ let rec expr scope (e : Ast.expr) : Ast.expr =
           let scope = Formals { formals = arg_formals; parent = !inner } in
           inner := scope;
           let formals' =
-            map_sharing formals ~f:(fun ({ name; default } as formal) : Ast.formal ->
+            map_sharing formals ~f:(fun ({ name; loc; default } as formal) : Ast.formal ->
               match default with
               | Null -> formal
               | This default ->
                 let default' = expr scope default in
                 if phys_equal default default'
                 then formal
-                else { name; default = This default' })
+                else { name; loc; default = This default' })
           in
           if phys_equal formals formals'
           then arg
@@ -452,6 +452,15 @@ and group_bindings (entries : Entry.t array) ~depth ~pos ~len ~inherit_sources
     | This a, This b -> Ident.equal a b
     | _ -> assert false
   in
+  (* Nix's position for each attribute of a path is where the path starts *)
+  let path_loc ({ path; value = _; index = _ } : Entry.t) = (Iarray.get path 0).loc in
+  let first_defined ~start ~stop =
+    let mutable first = entries.(start) in
+    for i = start + 1 to stop - 1 do
+      if entries.(i).index < first.index then first <- entries.(i)
+    done;
+    path_loc first
+  in
   (* Where each group starts, then [static_stop] *)
   let group_starts =
     let mutable n_groups = 0 in
@@ -515,15 +524,19 @@ and group_bindings (entries : Entry.t array) ~depth ~pos ~len ~inherit_sources
            ; attrs = nested_layout ~pos:nested ~len:(stop - nested)
            })
   in
-  { static =
-      Iarray.init
-        (Array.length group_starts - 1)
-        ~f:(fun group ->
-          let start = group_starts.(group) in
-          let stop = group_starts.(group + 1) in
-          { Ast.name = Entry.name entries.(start) ~depth |> Or_null.value_exn
-          ; value = group_value ~start ~stop
-          })
+  let static =
+    Iarray.init
+      (Array.length group_starts - 1)
+      ~f:(fun group ->
+        let start = group_starts.(group) in
+        let stop = group_starts.(group + 1) in
+        { Ast.name = Entry.name entries.(start) ~depth |> Or_null.value_exn
+        ; loc = first_defined ~start ~stop
+        ; value = group_value ~start ~stop
+        })
+  in
+  { static
+  ; origin = Literal static
   ; inherit_sources
   ; dynamic =
       Iarray.init (stop - static_stop) ~f:(fun i ->
@@ -538,7 +551,7 @@ and group_bindings (entries : Entry.t array) ~depth ~pos ~len ~inherit_sources
             Nested
               { plain = Null; nested_loc = attr.loc; attrs = nested_layout ~pos:i ~len:1 }
         in
-        { Ast.attr; value })
+        { Ast.attr; loc = path_loc entries.(i); value })
   }
 ;;
 

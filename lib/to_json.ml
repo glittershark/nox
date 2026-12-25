@@ -84,7 +84,7 @@ let rec convert par ~env ~loc value : #(Jsonaf.t * String_context.t or_null) =
   | Path p ->
     let path = Store.add_path (Env.store env) ~loc p in
     #(string ~loc (Store_path.to_string path), String_context.of_list [ Opaque { path } ])
-  | Attrs { attrs } as v when Map.mem attrs Ident.Predef.to_string ->
+  | Attrs #{ attrs; origin = _ } as v when Map.mem attrs Ident.Predef.to_string ->
     let #(s, context) =
       Eval.coerce_to_string_with_context
         par
@@ -94,7 +94,7 @@ let rec convert par ~env ~loc value : #(Jsonaf.t * String_context.t or_null) =
         v
     in
     #(string ~loc s, context)
-  | Attrs { attrs } ->
+  | Attrs #{ attrs; origin = _ } ->
     (match Map.find_or_null attrs Ident.Predef.out_path with
      | This out_path -> convert par ~env ~loc out_path
      | Null ->

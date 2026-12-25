@@ -15,15 +15,24 @@ module Lambda : sig
 end
 
 module Attrs : sig
-  type t = Types.attrs = { attrs : Types.value Ident.Map.t }
-  [@@unboxed] [@@deriving sexp_of]
+  type t = Types.attrs =
+    #{ attrs : Types.value Ident.Map.t
+     ; origin : Origin.t (** Where the attributes are defined *)
+     }
+  [@@deriving sexp_of]
 
-  val empty : t
-  val get_empty : unit -> t
+  (** An attrset whose attributes have no locations *)
   val of_alist_exn : (Ident.t * Types.value) list -> t
 
   (** The value of the attribute [ident], raising an error at [loc] if there isn't one *)
   val find_exn : ?notes:string list -> t -> loc:Location.t -> Ident.t -> Types.value
+
+  (** Nix's [//]: the attributes of both, using the second's if a name is in both *)
+  val update : t -> t -> t
+
+  (** Where the attribute [ident] is defined, or [Null] if there isn't one or its location
+      isn't known *)
+  val location : t -> Ident.t -> Location.t or_null
 end
 
 type t = Types.value =
@@ -46,6 +55,9 @@ type t = Types.value =
 [@@deriving sexp_of, quickcheck ~generator ~shrinker]
 
 val thunk : (Parallel.t @ local -> t) @ once portable -> t
+
+(** [{ }] *)
+val empty_attrs : t
 
 (** [True] or [False] *)
 val of_bool : bool -> t
@@ -212,6 +224,11 @@ val to_bool_exn : Parallel.t @ local -> loc:Location.t -> t -> bool
 val to_int_exn : Parallel.t @ local -> loc:Location.t -> t -> int
 val to_list_exn : Parallel.t @ local -> loc:Location.t -> t -> t iarray
 val to_attrs_exn : Parallel.t @ local -> loc:Location.t -> t -> Attrs.t
+
+(** Like [to_attrs_exn], but returns the forced value, since [Parallel]'s functions can't
+    return an unboxed [Attrs.t] *)
+val force_attrs_exn : Parallel.t @ local -> loc:Location.t -> t -> t
+
 val to_path_exn : Parallel.t @ local -> loc:Location.t -> t -> File_path.Absolute.t
 
 (** Check that the value [is_callable], after forcing it *)

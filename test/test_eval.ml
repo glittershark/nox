@@ -2131,22 +2131,6 @@ module%test Lang_tests = struct
          which will make the CR disappear.  For more information, see
          [Expect_test_helpers_base.require]. *)
       ("Unexpected error"
-        (path eval-okay-getattrpos-functionargs.nix)
-        (err
-         "eval-okay-getattrpos-functionargs.nix:LINE:COL: error: expected a set but found null\n = value: null"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
-        (path eval-okay-getattrpos.nix)
-        (err
-         "eval-okay-getattrpos.nix:LINE:COL: error: expected a set but found null\n = value: null"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Unexpected error"
         (path eval-okay-hashfile.nix)
         (err
          "eval-okay-hashfile.nix:LINE:COL: error: attribute 'hashFile' missing"))
@@ -2166,15 +2150,6 @@ module%test Lang_tests = struct
         (path eval-okay-import.nix)
         (err
          "eval-okay-import.nix:LINE:COL: error: undefined variable 'scopedImport'"))
-      (* CR-soon require-failed: test_eval.ml:LINE:COL.
-         Do not 'X' this CR; instead make the required property true,
-         which will make the CR disappear.  For more information, see
-         [Expect_test_helpers_base.require]. *)
-      ("Wrong result"
-        (path eval-okay-inherit-attr-pos.nix)
-        (expected
-         "[ { column = 17; file = \"eval-okay-inherit-attr-pos.nix\"; line = 4; } { column = 19; file = \"eval-okay-inherit-attr-pos.nix\"; line = 4; } { column = 21; file = \"eval-okay-inherit-attr-pos.nix\"; line = 5; } { column = 23; file = \"eval-okay-inherit-attr-pos.nix\"; line = 5; } ]")
-        (actual "[ null null null null ]"))
       (* CR-soon require-failed: test_eval.ml:LINE:COL.
          Do not 'X' this CR; instead make the required property true,
          which will make the CR disappear.  For more information, see

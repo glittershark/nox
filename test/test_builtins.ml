@@ -3886,7 +3886,10 @@ let%expect_test "builtins.placeholder" =
 ;;
 
 let%expect_test "builtins.unsafeGetAttrPos" =
-  (* Only missing attributes are tested, since attributes don't have positions yet *)
+  (* Attributes that aren't defined in a file have no position. See test-get-attr-pos.t
+     for ones that are. *)
+  test_parse_and_eval {| builtins.unsafeGetAttrPos "a" { a = 1; } |};
+  [%expect {| null |}];
   test_parse_and_eval {| builtins.unsafeGetAttrPos "b" { a = 1; } |};
   [%expect {| null |}];
   require_does_raise (fun () -> test_parse_and_eval {| builtins.unsafeGetAttrPos 1 { } |});

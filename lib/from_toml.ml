@@ -673,11 +673,12 @@ and table_to_value table : Value.t =
   match table.attrs with
   | This attrs ->
     Attrs
-      { attrs =
-          List.fold table.subs ~init:attrs ~f:(fun attrs (key, sub) ->
-            Map.add_exn attrs ~key ~data:(sub_to_value sub))
-      }
-  | Null when len = 0 -> Attrs Value.Attrs.empty
+      #{ origin = Unknown
+       ; attrs =
+           List.fold table.subs ~init:attrs ~f:(fun attrs (key, sub) ->
+             Map.add_exn attrs ~key ~data:(sub_to_value sub))
+       }
+  | Null when len = 0 -> Value.empty_attrs
   | Null ->
     let entries =
       if table.sub_count = 0
@@ -691,10 +692,11 @@ and table_to_value table : Value.t =
     in
     sort_entries entries ~len;
     Attrs
-      { attrs =
-          Ident.Map.of_increasing_iterator_unchecked ~len ~f:(fun i ->
-            Array.unsafe_get entries i)
-      }
+      #{ origin = Unknown
+       ; attrs =
+           Ident.Map.of_increasing_iterator_unchecked ~len ~f:(fun i ->
+             Array.unsafe_get entries i)
+       }
 ;;
 
 let shown_key keys = String.concat ~sep:"." (List.map keys ~f:Ident.name)

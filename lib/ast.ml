@@ -102,17 +102,20 @@ and layout = Types.layout =
   { static : static_binding iarray
   ; inherit_sources : expr iarray
   ; dynamic : dynamic_binding iarray
+  ; origin : (Types.origin[@sexp.opaque]) [@sexp_drop_if Fn.const true]
   }
 [@@deriving sexp_of]
 
 and static_binding = Types.static_binding =
   { name : Ident.t
+  ; loc : Location.t [@sexp_drop_if Fn.const true]
   ; value : binding_value
   }
 [@@deriving sexp_of]
 
 and dynamic_binding = Types.dynamic_binding =
   { attr : attr
+  ; loc : Location.t [@sexp_drop_if Fn.const true]
   ; value : binding_value
   }
 [@@deriving sexp_of]
@@ -177,6 +180,7 @@ and argument = Types.argument =
 
 and formal = Types.formal =
   { name : Ident.t
+  ; loc : Location.t [@sexp_drop_if Fn.const true]
   ; default : expr or_null
   }
 [@@deriving sexp_of]

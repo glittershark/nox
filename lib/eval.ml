@@ -185,18 +185,12 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
        let #(lhs, rhs) =
          Parallel.fork_join2
            par
-           (fun par -> Value.to_attrs_exn par ~loc:lhs.loc lhs_v)
-           (fun par -> Value.to_attrs_exn par ~loc:rhs.loc rhs_v)
+           (fun par -> Value.force_attrs_exn par ~loc:lhs.loc lhs_v)
+           (fun par -> Value.force_attrs_exn par ~loc:rhs.loc rhs_v)
        in
-       Attrs
-         { attrs =
-             Map.merge_by_case
-               ~first:Keep
-               ~second:Keep
-               ~both:Keep_second
-               lhs.attrs
-               rhs.attrs
-         }
+       (match lhs, rhs with
+        | Attrs lhs, Attrs rhs -> Attrs (Value.Attrs.update lhs rhs)
+        | _ -> assert false)
      | Concat ->
        let #(lhs, rhs) =
          Parallel.fork_join2
@@ -217,7 +211,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
           |> Parallel.Arrays.Iarray.to_iarray)
     in
     (match Value.recursive_force par scrutinee with
-     | Attrs { attrs } ->
+     | Attrs #{ attrs; origin = _ } ->
        let rec has attrs i =
          if i >= Iarray.length attr_path
          then false
@@ -228,7 +222,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
            | This _ when i = Iarray.length attr_path - 1 -> true
            | This v ->
              (match Value.recursive_force par v with
-              | Attrs { attrs } -> has attrs (i + 1)
+              | Attrs #{ attrs; origin = _ } -> has attrs (i + 1)
               (* Not an attrset, but more attrs in the path *)
               | _ -> false))
        in
@@ -254,7 +248,7 @@ let rec eval par ~(env : Env.t) (expr : Ast.expr) =
     (* Elements are lazy. *)
     List (Iarray.map lst ~f:(fun expr -> delay par ~env expr))
   | Attrset_resolved { layout; recursive } ->
-    Attrs { attrs = eval_attrset par ~env ~recursive layout }
+    Attrs (eval_attrset par ~env ~recursive layout)
   | Select { source = source_expr; path; default } ->
     let source = eval par ~env source_expr in
     select par ~env ~source_loc:source_expr.loc path default source 0
@@ -314,7 +308,7 @@ and select par ~env ~source_loc path default value index =
          the attribute *)
       (match Value.recursive_force par value with
        | Attrs attrs ->
-         (match Map.find_or_null attrs.attrs name with
+         (match Map.find_or_null attrs.#attrs name with
           | This value -> select par ~env ~source_loc path default value (index + 1)
           | Null -> eval par ~env default_expr)
        | _ -> eval par ~env default_expr))
@@ -350,7 +344,7 @@ and apply ~first_arg par ~env ~loc func_v (args_vs : Value.t global iarray @ loc
   match Value.recursive_force par func_v with
   | Lambda lambda -> apply_lambda par ~env ~loc lambda args_vs ~first_arg
   | Builtin builtin -> apply_builtin par ~env ~loc func_v builtin args_vs ~first_arg
-  | Attrs { attrs } as v ->
+  | Attrs #{ attrs; origin = _ } as v ->
     (match Map.find_or_null attrs Ident.Predef.functor_ with
      | Null -> not_a_function ~loc v
      | This functor_ ->
@@ -432,11 +426,14 @@ and bind_formals
   ({ formals; ellipsis; as_ } : Ast.formals)
   value
   =
-  let%tydi { attrs } =
+  let #{ Value.Attrs.attrs; origin = _ } =
     match Value.recursive_force par value with
     | Attrs attrs -> attrs
     | v ->
-      Value.type_error ~loc ~labels:(defined_here ~loc ~lambda_loc) ~expected:"a set" v
+      (match
+         Value.type_error ~loc ~labels:(defined_here ~loc ~lambda_loc) ~expected:"a set" v
+       with
+       | (_ : Nothing.t) -> .)
   in
   if not ellipsis
   then
@@ -450,7 +447,7 @@ and bind_formals
            ^ Diagnostic.quote (Ident.name name)));
   (* Defaults can refer to any of the formals, and to [as_], so they're evaluated in the
      frame being made, which they reach through [frame] once it's set *)
-  let uses_default ({ name; default } : Ast.formal) =
+  let uses_default ({ name; default; loc = _ } : Ast.formal) =
     match default with
     | Null -> false
     | This _ -> not (Map.mem attrs name)
@@ -471,7 +468,7 @@ and bind_formals
       if i = nformals
       then value
       else (
-        let%tydi { name; default } = Iarray.unsafe_get formals i in
+        let%tydi { name; default; loc = _ } = Iarray.unsafe_get formals i in
         match Map.find_or_null attrs name with
         | This v -> v
         | Null ->
@@ -539,7 +536,7 @@ and bind_static par ~env (layout : Ast.layout) =
   let frame' = This frame in
   let sources = inherit_sources par ~env ~frame:frame' layout in
   let values =
-    Iarray.map layout.static ~f:(fun { name; value } ->
+    Iarray.map layout.static ~f:(fun { name; value; loc = _ } ->
       binding_value par ~env ~frame:frame' ~sources name value)
   in
   let frame_env = Env.bind env values in
@@ -559,15 +556,25 @@ and eval_attrset par ~env ~recursive (layout : Ast.layout) =
         (Iarray.unsafe_get static i).name, Iarray.unsafe_get values i)
     in
     (* The frame is set, so it's the environment *)
-    add_dynamic par ~env:frame_env ~frame:Null attrs layout.dynamic)
+    add_dynamic
+      par
+      ~env:frame_env
+      ~frame:Null
+      #{ Value.Attrs.attrs; origin = layout.origin }
+      layout.dynamic)
   else (
     let sources = inherit_sources par ~env ~frame:Null layout in
     let attrs =
       Ident.Map.of_increasing_iterator_unchecked ~len:(Iarray.length static) ~f:(fun i ->
-        let { Ast.name; value } = Iarray.unsafe_get static i in
+        let { Ast.name; value; loc = _ } = Iarray.unsafe_get static i in
         name, binding_value par ~env ~frame:Null ~sources name value)
     in
-    add_dynamic par ~env ~frame:Null attrs layout.dynamic)
+    add_dynamic
+      par
+      ~env
+      ~frame:Null
+      #{ Value.Attrs.attrs; origin = layout.origin }
+      layout.dynamic)
 
 (* Each [inherit (e)]'s [e] *)
 and inherit_sources par ~env ~frame (layout : Ast.layout) =
@@ -605,60 +612,68 @@ and binding_value par ~env ~frame ~sources name (value : Ast.binding_value) =
       Value.Attrs.find_exn (Value.to_attrs_exn par ~loc:source_loc from) ~loc name)
   | Nested { plain; nested_loc; attrs } ->
     Value.thunk (fun par ->
-      let init =
-        match plain with
-        | Null -> Ident.Map.empty
-        | This { value; loc } ->
-          (match Value.recursive_force par (delay_binding par ~env ~frame value) with
-           | Attrs { attrs } -> attrs
-           | _ ->
-             Diagnostic.raise
-               ~labels:[ { loc; message = "also defined here" } ]
-               ~loc:nested_loc
-               [%string "attribute %{Diagnostic.quote (Ident.name name)} already defined"])
-      in
-      Value.Attrs { attrs = nested_attrs par ~env ~frame ~init attrs })
+      match plain with
+      | Null -> Attrs (nested_attrs par ~env ~frame ~init:Null attrs)
+      | This { value; loc } ->
+        (match Value.recursive_force par (delay_binding par ~env ~frame value) with
+         | Attrs _ as init -> Attrs (nested_attrs par ~env ~frame ~init:(This init) attrs)
+         | _ ->
+           Diagnostic.raise
+             ~labels:[ { loc; message = "also defined here" } ]
+             ~loc:nested_loc
+             [%string "attribute %{Diagnostic.quote (Ident.name name)} already defined"]))
 
 (* The attrs of a nested attrset, like [{ b = 1; }] for [a.b = 1;], which is evaluated
    like a non-recursive attrset in the enclosing attrset's scope. Its static attributes
-   replace those in [init], but its dynamic ones can't. *)
-and nested_attrs par ~env ~frame ~init (layout : Ast.layout) =
+   replace those in the attrset [init], if there is one, but its dynamic ones can't. *)
+and nested_attrs par ~env ~frame ~(init : Value.t or_null) (layout : Ast.layout) =
   let static = layout.static in
   let attrs =
-    if Map.is_empty init
-    then
-      Ident.Map.of_increasing_iterator_unchecked ~len:(Iarray.length static) ~f:(fun i ->
-        let { Ast.name; value } = Iarray.unsafe_get static i in
-        name, binding_value par ~env ~frame ~sources:[::] name value)
-    else
-      Iarray.fold static ~init ~f:(fun attrs { name; value } ->
-        Map.set
-          attrs
-          ~key:name
-          ~data:(binding_value par ~env ~frame ~sources:[::] name value))
+    Ident.Map.of_increasing_iterator_unchecked ~len:(Iarray.length static) ~f:(fun i ->
+      let { Ast.name; value; loc = _ } = Iarray.unsafe_get static i in
+      name, binding_value par ~env ~frame ~sources:[::] name value)
+  in
+  let attrs = #{ Value.Attrs.attrs; origin = layout.origin } in
+  let attrs =
+    match init with
+    | This (Attrs init) -> Value.Attrs.update init attrs
+    | _ -> attrs
   in
   add_dynamic par ~env ~frame attrs layout.dynamic
 
 (* [attrs] with the bindings in [dynamic] added. Their names are evaluated in the
    attrset's scope, and can't be ones it already has. *)
-and add_dynamic par ~env ~frame attrs (dynamic : Ast.dynamic_binding iarray) =
+and add_dynamic
+  par
+  ~env
+  ~frame
+  (#{ attrs; origin } as unchanged : Value.Attrs.t)
+  (dynamic : Ast.dynamic_binding iarray)
+  : Value.Attrs.t
+  =
   if Iarray.is_empty dynamic
-  then attrs
+  then unchanged
   else (
     let name_env = binding_env ~env ~frame in
-    Iarray.fold dynamic ~init:attrs ~f:(fun attrs { attr; value } ->
+    let mutable attrs = attrs in
+    let mutable locations = Map.empty (module Ident) in
+    for i = 0 to Iarray.length dynamic - 1 do
+      let { Ast.attr; loc; value } = Iarray.unsafe_get dynamic i in
       match eval_binding_name par ~env:name_env attr with
-      | Null -> attrs
+      | Null -> ()
       | This key ->
         let data = binding_value par ~env ~frame ~sources:[::] key value in
         (match Map.add attrs ~key ~data with
-         | `Ok attrs -> attrs
+         | `Ok added ->
+           attrs <- added;
+           locations <- Map.set locations ~key ~data:loc
          | `Duplicate ->
            Diagnostic.raise
              ~loc:attr.loc
              [%string
-               "dynamic attribute %{Diagnostic.quote (Ident.name key)} already defined"]))
-    [@nontail])
+               "dynamic attribute %{Diagnostic.quote (Ident.name key)} already defined"])
+    done;
+    #{ attrs; origin = Located { locations; rest = origin } })
 
 (* The name bound by a binding in an attrset, or [Null] if the binding should be skipped.
    A dynamic name like [${e}] that evaluates to [null] skips the binding.
@@ -816,7 +831,7 @@ and coerce_to_string_with_context
        let path = Store.add_path (Env.store env) ~loc p in
        #(Store_path.to_string path, String_context.of_list [ Opaque { path } ])
      | Path p -> no_context (File_path.Absolute.to_string p)
-     | Attrs { attrs } as self ->
+     | Attrs #{ attrs; origin = _ } as self ->
        (match Map.find attrs Ident.Predef.to_string with
         | Some to_string ->
           apply par ~env ~loc to_string (stack_ [: { global = self } :]) ~first_arg:0
@@ -954,7 +969,7 @@ let maybe_autocall par ~loc value ~args =
      | Formals formals ->
        let autocall_args =
          Map.filter_keys args ~f:(fun arg_name ->
-           Iarray.exists formals.formals ~f:(fun { name; default = _ } ->
+           Iarray.exists formals.formals ~f:(fun { name; default = _; loc = _ } ->
              Ident.equal arg_name name))
        in
        apply_lambda
@@ -962,7 +977,7 @@ let maybe_autocall par ~loc value ~args =
          ~env:lambda.env
          ~loc
          lambda
-         (stack_ [: { global = Attrs { attrs = autocall_args } } :])
+         (stack_ [: { global = Attrs #{ origin = Unknown; attrs = autocall_args } } :])
          ~first_arg:0 [@nontail]
      | _ -> value)
   | _ -> value

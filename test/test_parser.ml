@@ -1509,7 +1509,7 @@ let test_locations ?file source =
         | Interp e -> go e)
     in
     let go_attr_path =
-      Iarray.iter ~f:(fun { name; loc } ->
+      Iarray.iter ~f:(fun ({ name; loc } : attr) ->
         print ~what:"attr " loc;
         match name with
         | Ident_attr _ -> ()

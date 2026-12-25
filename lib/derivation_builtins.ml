@@ -250,7 +250,7 @@ let inputs store ~loc context =
 
 (* Nix's [prim_derivationStrict] *)
 let derivation_strict par ~env ~loc arg =
-  let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc arg in
+  let #{ Value.Attrs.attrs; origin = _ } = Value.to_attrs_exn par ~loc arg in
   let drv_name =
     match Map.find_or_null attrs Ident.Predef.name with
     | Null -> Diagnostic.raise ~loc "attribute 'name' missing"
@@ -355,9 +355,9 @@ let derivation_strict par ~env ~loc arg =
 ;;
 
 let derivation par ~env ~loc arg =
-  let { Value.Attrs.attrs } = Value.to_attrs_exn par ~loc arg in
+  let arg_attrs = Value.to_attrs_exn par ~loc arg in
   let output_names =
-    match Map.find_or_null attrs Ident.Predef.outputs with
+    match Map.find_or_null arg_attrs.#attrs Ident.Predef.outputs with
     | This outputs ->
       Value.to_list_exn par ~loc outputs
       |> Parallel.Arrays.Iarray.of_iarray
@@ -383,30 +383,34 @@ let derivation par ~env ~loc arg =
       let output_name = Value.String (Iarray.get output_names i) in
       Value.thunk (fun _ ->
         match Set_once.Atomic.get_exn common with
-        | Value.Attrs { attrs } ->
+        | Value.Attrs common ->
           Value.Attrs
-            { attrs =
-                attrs
-                |> Map.set ~key:Ident.Predef.out_path ~data:out_path
-                |> Map.set ~key:Ident.Predef.drv_path ~data:drv_path
-                |> Map.set ~key:Ident.Predef.type_ ~data:(Value.String "derivation")
-                |> Map.set ~key:Ident.Predef.output_name ~data:output_name
-            }
+            (Value.Attrs.update
+               common
+               (Value.Attrs.of_alist_exn
+                  [ Ident.Predef.out_path, out_path
+                  ; Ident.Predef.drv_path, drv_path
+                  ; Ident.Predef.type_, Value.String "derivation"
+                  ; Ident.Predef.output_name, output_name
+                  ]))
         | _ -> assert false))
   in
   (* The first output of each name, as [listToAttrs] gives *)
-  let mutable attrs = attrs in
+  let mutable outputs = Map.empty (module Ident) in
   for i = Iarray.length output_idents - 1 downto 0 do
-    attrs
-    <- Map.set attrs ~key:(Iarray.get output_idents i) ~data:(Iarray.get output_values i)
+    outputs
+    <- Map.set
+         outputs
+         ~key:(Iarray.get output_idents i)
+         ~data:(Iarray.get output_values i)
   done;
+  let added =
+    outputs
+    |> Map.set ~key:Ident.Predef.all ~data:(Value.List output_values)
+    |> Map.set ~key:Ident.Predef.drv_attrs ~data:arg
+  in
   Set_once.Atomic.set_exn
     common
-    (Value.Attrs
-       { attrs =
-           attrs
-           |> Map.set ~key:Ident.Predef.all ~data:(Value.List output_values)
-           |> Map.set ~key:Ident.Predef.drv_attrs ~data:arg
-       });
+    (Value.Attrs (Value.Attrs.update arg_attrs #{ attrs = added; origin = Unknown }));
   Value.recursive_force par (Iarray.get output_values 0)
 ;;

@@ -124,11 +124,12 @@ let rec to_value ~loc (json : number Jsonaf_kernel.Expert.t) : Value.t =
   | `Object fields ->
     (* [Map.of_alist_reduce] passes duplicate keys' values in order, so the last wins *)
     Attrs
-      { attrs =
-          List.map fields ~f:(fun (name, v) ->
-            Ident.of_string (check_string ~loc name), to_value ~loc v)
-          |> Ident.Map.of_alist_reduce ~f:(fun _ last -> last)
-      }
+      #{ origin = Unknown
+       ; attrs =
+           List.map fields ~f:(fun (name, v) ->
+             Ident.of_string (check_string ~loc name), to_value ~loc v)
+           |> Ident.Map.of_alist_reduce ~f:(fun _ last -> last)
+       }
 ;;
 
 let from_json ~loc json =

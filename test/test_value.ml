@@ -112,10 +112,13 @@ module Small_value = struct
                   name, value)
              in
              (Nox.Value.Attrs
-                { attrs =
-                    List.fold entries ~init:Nox.Ident.Map.empty ~f:(fun acc (key, data) ->
-                      Map.set acc ~key ~data)
-                }
+                #{ origin = Unknown
+                 ; attrs =
+                     List.fold
+                       entries
+                       ~init:Nox.Ident.Map.empty
+                       ~f:(fun acc (key, data) -> Map.set acc ~key ~data)
+                 }
               : Nox.Value.t))
           ; (let%map value = sub in
              Nox.Value.thunk (fun _ -> value))
@@ -174,7 +177,7 @@ let rec thunkify (value : Nox.Value.t) : Nox.Value.t =
   let forced : Nox.Value.t =
     match value with
     | List l -> List (Iarray.map l ~f:thunkify)
-    | Attrs { attrs } -> Attrs { attrs = Map.map attrs ~f:thunkify }
+    | Attrs #{ attrs; origin } -> Attrs #{ attrs = Map.map attrs ~f:thunkify; origin }
     | ( Null
       | True
       | False

@@ -369,8 +369,9 @@ formals:
   | f=formal { [ f ] }
 
 formal:
-  | name=ident { { name; default = Null } }
-  | name=ident QUESTION default=expr { { name; default = This default } }
+  | name=ident { { name; loc = location $loc; default = Null } }
+  | name=ident QUESTION default=expr
+    { { name; loc = location $loc(name); default = This default } }
 
 ident: i=IDENT { Ident.of_string i }
 

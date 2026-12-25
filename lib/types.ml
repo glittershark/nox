@@ -22,7 +22,26 @@ type value =
   | Builtin of builtin
   | Thunk of { mutable state : value Thunk.repr [@atomic] }
 
-and attrs = { attrs : value Ident.Map.t } [@@unboxed]
+and attrs =
+  #{ attrs : value Ident.Map.t
+   ; origin : origin
+   }
+
+(* Where the attributes of an attrset are defined: see [Origin] *)
+and origin =
+  | Unknown
+  | Same of Location.t
+  | Literal of static_binding iarray
+  | Formals of formals
+  | Located of
+      { locations : Location.t Ident.Map.t
+      ; rest : origin
+      }
+  | Update of
+      { left : origin
+      ; right : attrs
+      ; size : int
+      }
 
 and lambda =
   { args : argument iarray
@@ -166,15 +185,18 @@ and layout =
   { static : static_binding iarray
   ; inherit_sources : expr iarray
   ; dynamic : dynamic_binding iarray
+  ; origin : origin
   }
 
 and static_binding =
   { name : Ident.t
+  ; loc : Location.t
   ; value : binding_value
   }
 
 and dynamic_binding =
   { attr : attr
+  ; loc : Location.t
   ; value : binding_value
   }
 
@@ -231,6 +253,7 @@ and argument =
 
 and formal =
   { name : Ident.t
+  ; loc : Location.t
   ; default : expr or_null
   }
 
@@ -254,7 +277,7 @@ let rec sexp_of_value : value -> Sexp.t = function
       ; List [ Atom "context"; [%sexp_of: String_context.t] context ]
       ]
   | Path p -> List [ Atom "Path"; [%sexp_of: File_path.Absolute.t] p ]
-  | Attrs { attrs } ->
+  | Attrs #{ attrs; origin = _ } ->
     List
       [ Atom "Attrs"
       ; List [ List [ Atom "attrs"; [%sexp_of: value Ident.Map.t] attrs ] ]
