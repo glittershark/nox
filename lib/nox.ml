@@ -152,9 +152,19 @@ module Eval = struct
              "raise an error when two functions are compared for equality. Nix considers \
               a value containing functions equal to itself, but nox doesn't, so this \
               finds comparisons that can differ."
+       and max_workers =
+         flag
+           "max-workers"
+           (optional int)
+           ~doc:
+             "WORKERS Maximum number of parallel workers to spawn. Defaults to the \
+              number of cores."
        in
        fun () ->
          Dynamic.set_root Value.error_on_function_equality error_on_function_equality;
+         let max_workers =
+           Option.value_or_thunk max_workers ~default:Multicore.max_domains
+         in
          let directory = Input.directory input in
          let file, input = Input.load input in
          let env =
@@ -176,7 +186,7 @@ module Eval = struct
            match Parser.parse_string ?file:(Or_null.to_option file) input with
            | exception exn -> Error (to_diagnostic exn)
            | expr ->
-             Parallel_scheduler.with_parallel (fun par ->
+             Parallel_scheduler.with_parallel ~max_workers (fun par ->
                match
                  eval par ~env expr
                  |> Eval.maybe_autocall par ~loc:expr.loc ~args:autocall_args
