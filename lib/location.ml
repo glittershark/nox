@@ -62,6 +62,7 @@ module Source = struct
   ;;
 
   let file t = t.file
+  let first_position t = t.base
 
   let find_exn position =
     match Map.closest_key (Atomic.get all) `Less_or_equal_to position with

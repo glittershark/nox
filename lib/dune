@@ -12,18 +12,20 @@
  (flags --external-tokens Tokens)
  (explain true))
 
-; Menhir can't mark the parser functor portable. So we compile the generated code a
-; second time, with the functor marked, for the compiler to check that it is. Use
+; Menhir can't mark the parser portable. So we compile the generated code a second time,
+; with an interface that says it is, for the compiler to check. Use
 ; [Menhir_parser_portable], not [Menhir_parser].
+
+(rule
+ (copy menhir_parser.ml menhir_parser_portable.ml))
 
 (rule
  (action
   (with-stdout-to
-   menhir_parser_portable.ml
-   (run
-    sed
-    "s/^module Make$/module (Make @ portable)/"
-    %{dep:menhir_parser.ml}))))
+   menhir_parser_portable.mli
+   (progn
+    (echo "@@ portable\n")
+    (cat menhir_parser.mli)))))
 
 (rule
  (action

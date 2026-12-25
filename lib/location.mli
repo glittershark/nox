@@ -12,6 +12,10 @@ module Source : sig
   val create : file:File_path.Absolute.t or_null -> string -> t
 
   val file : t -> File_path.Absolute.t or_null
+
+  (** The global position of the source's first byte. Every source has its own range of
+      global positions, so one is enough to say which source it's in. *)
+  val first_position : t -> int
 end
 
 (** A span of source code. It's an immediate, so it's free to store and pass around. Which
@@ -24,6 +28,9 @@ include Stringable.To_stringable with type t := t
 
 (** From byte offset [start] (inclusive) to [end_] (exclusive) of the source *)
 val create : Source.t -> start:int -> end_:int -> t
+
+(** Like [create], but with global positions, which must be in the same source *)
+val of_positions : start:int -> end_:int -> t
 
 (** The byte offsets of [t] in its source, as for [create], or [-1] for [none] *)
 val start_and_end : t -> #(int * int)

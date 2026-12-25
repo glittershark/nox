@@ -1,5 +1,5 @@
-(* The parser's tokens, separate so that the lexer can use them while the parser is a
-   functor (see menhir_parser.mly) *)
+(* The parser's tokens, separate so that both copies of the parser (see lib/dune) have the
+   same ones as the lexer *)
 
 %token EOF LPAR RPAR LCURLY RCURLY LSQUARE RSQUARE LET IN SEMI COLN PLUS
 %token MINUS IF THEN ELSE EQUAL DOT OR DOLLAR_CURLY WITH EQEQ NEQ

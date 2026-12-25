@@ -14,14 +14,12 @@
 %start <Types.expr> expr_eof
 %start <Types.attr_path> attr_path_eof
 
-(* The source being parsed, which locations point into *)
-%parameter<S : sig val source : Location.Source.t end>
-
 %{
 open! Core
 
+(* The lexer's positions are global ones: see [Location.Source.first_position] *)
 let location ((start : Lexing.position), (end_ : Lexing.position)) : Location.t =
-  Location.create S.source ~start:start.pos_cnum ~end_:end_.pos_cnum
+  Location.of_positions ~start:start.pos_cnum ~end_:end_.pos_cnum
 
 let expr loc (desc : Types.expr_desc) : Types.expr =
   { desc; loc = location loc }
